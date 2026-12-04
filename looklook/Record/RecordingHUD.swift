@@ -1,8 +1,11 @@
 import AppKit
 
-/// 录制时的悬浮控制条：计时、暂停/继续、停止、丢弃。
+/// 录制时的悬浮控制条：计时、暂停/继续、停止、丢弃、标注。
 ///
 /// 它是独立的高层窗口，创建后把 windowNumber 交给录制过滤器排除，保证不录进画面。
+///
+/// 布局原则（P5）：单行、全部垂直居中。计时用等宽 17pt，状态文案 11pt 跟在计时右侧，
+/// 控制按钮统一 28pt 圆形图标；不再把计时和状态叠成两行——那样两行文字都没法和左侧红点对齐。
 final class RecordingHUD: NSPanel {
 
     var onPauseToggle: (() -> Void)?
@@ -17,14 +20,27 @@ final class RecordingHUD: NSPanel {
 
     private let timeLabel = NSTextField(labelWithString: "00:00")
     private let statusLabel = NSTextField(labelWithString: "录制中")
-    private let pauseButton = NSButton(title: "暂停", target: nil, action: nil)
     private let dot = NSView()
     private let normalStack = NSStackView()
     private let markStack = NSStackView()
-    private let annotateButton = NSButton(title: "标注", target: nil, action: nil)
+    private let micIcon = NSImageView()
+
+    private let annotateButton: HUDIconButton
+    private let pauseButton: HUDIconButton
+    private let stopButton: HUDIconButton
+    private let discardButton: HUDIconButton
+
+    private let normalWidth: CGFloat = 340
+    /// 标注态按钮是四个文字胶囊，比图标宽一圈
+    private let markWidth: CGFloat = 404
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 44),
+        annotateButton = HUDIconButton(symbol: "pencil")
+        pauseButton = HUDIconButton(symbol: "pause.fill")
+        stopButton = HUDIconButton(symbol: "stop.fill", fill: Theme.Palette.error)
+        discardButton = HUDIconButton(symbol: "xmark")
+
+        super.init(contentRect: NSRect(x: 0, y: 0, width: normalWidth, height: HUDMetrics.height),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
                    defer: false)
@@ -44,94 +60,131 @@ final class RecordingHUD: NSPanel {
     override var canBecomeMain: Bool { false }
 
     private func build() {
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
-        root.layer?.cornerRadius = 10
+        let root = HUDSurface(frame: NSRect(x: 0, y: 0, width: normalWidth, height: HUDMetrics.height))
+        root.translatesAutoresizingMaskIntoConstraints = false
+        contentView = root
+        // 窗口会按 contentView 的 fittingSize 收缩，必须显式钉死悬浮条尺寸
+        widthConstraint = root.widthAnchor.constraint(equalToConstant: normalWidth)
+        NSLayoutConstraint.activate([
+            widthConstraint!,
+            root.heightAnchor.constraint(equalToConstant: HUDMetrics.height)
+        ])
 
         dot.wantsLayer = true
         dot.layer?.backgroundColor = NSColor.systemRed.cgColor
         dot.layer?.cornerRadius = 5
         dot.translatesAutoresizingMaskIntoConstraints = false
 
-        timeLabel.font = .monospacedDigitSystemFont(ofSize: 15, weight: .medium)
+        timeLabel.font = Theme.Typography.timer
         timeLabel.textColor = .white
+        timeLabel.alignment = .left
         timeLabel.translatesAutoresizingMaskIntoConstraints = false
+        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
 
-        statusLabel.font = .systemFont(ofSize: 11)
-        statusLabel.textColor = NSColor.white.withAlphaComponent(0.65)
+        statusLabel.font = Theme.Typography.caption
+        statusLabel.textColor = Theme.Palette.textOnDarkSecondary
+        statusLabel.alignment = .left
+        statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.setContentCompressionResistancePriority(NSLayoutConstraint.Priority(751), for: .horizontal)
+        statusLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        func smallButton(_ title: String, _ action: Selector) -> NSButton {
-            let button = NSButton(title: title, target: self, action: action)
-            button.bezelStyle = .rounded
-            button.controlSize = .small
-            button.translatesAutoresizingMaskIntoConstraints = false
-            return button
-        }
+        micIcon.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "麦克风已开启")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold))?
+            .tinted(with: Theme.Palette.textOnDarkSecondary)
+        micIcon.isHidden = true
+        micIcon.translatesAutoresizingMaskIntoConstraints = false
 
-        pauseButton.bezelStyle = .rounded
-        pauseButton.controlSize = .small
-        pauseButton.target = self
-        pauseButton.action = #selector(togglePause)
+        annotateButton.onTap = { [weak self] in self?.onAnnotateToggle?() }
+        pauseButton.onTap = { [weak self] in self?.onPauseToggle?() }
+        stopButton.onTap = { [weak self] in self?.onStop?() }
+        discardButton.onTap = { [weak self] in self?.onDiscard?() }
 
-        annotateButton.bezelStyle = .rounded
-        annotateButton.controlSize = .small
-        annotateButton.target = self
-        annotateButton.action = #selector(toggleAnnotate)
         annotateButton.toolTip = "在画面上画箭头/方框（会录进视频）"
+        pauseButton.toolTip = "暂停 / 继续"
+        stopButton.toolTip = "停止并导出"
+        discardButton.toolTip = "丢弃这段录制"
 
         normalStack.orientation = .horizontal
-        normalStack.spacing = 6
+        normalStack.spacing = HUDMetrics.buttonSpacing
         normalStack.translatesAutoresizingMaskIntoConstraints = false
-        for view in [annotateButton, pauseButton,
-                     smallButton("停止", #selector(stop)),
-                     smallButton("丢弃", #selector(discard))] {
+        for view in [annotateButton, pauseButton, stopButton, discardButton] {
             normalStack.addArrangedSubview(view)
         }
 
         markStack.orientation = .horizontal
-        markStack.spacing = 6
+        markStack.spacing = HUDMetrics.buttonSpacing
         markStack.translatesAutoresizingMaskIntoConstraints = false
         markStack.isHidden = true
-        for view in [smallButton("箭头", #selector(useArrow)),
-                     smallButton("方框", #selector(useRect)),
-                     smallButton("清空", #selector(clearMarks)),
-                     smallButton("完成", #selector(toggleAnnotate))] {
+        let arrow = HUDTextButton(title: "箭头")
+        arrow.onTap = { [weak self] in self?.onSelectMarkTool?(.arrow) }
+        let rect = HUDTextButton(title: "方框")
+        rect.onTap = { [weak self] in self?.onSelectMarkTool?(.rect) }
+        let clear = HUDTextButton(title: "清空")
+        clear.onTap = { [weak self] in self?.onClearMarks?() }
+        let done = HUDTextButton(title: "完成", primary: true)
+        done.onTap = { [weak self] in self?.onAnnotateToggle?() }
+        for view in [arrow, rect, clear, done] {
             markStack.addArrangedSubview(view)
         }
 
-        for view in [dot, timeLabel, statusLabel, normalStack, markStack] {
+        for view in [dot, timeLabel, micIcon, statusLabel, normalStack, markStack] {
             root.addSubview(view)
         }
-        contentView = root
 
         NSLayoutConstraint.activate([
-            dot.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            dot.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: HUDMetrics.horizontalPadding),
             dot.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             dot.widthAnchor.constraint(equalToConstant: 10),
             dot.heightAnchor.constraint(equalToConstant: 10),
 
             timeLabel.leadingAnchor.constraint(equalTo: dot.trailingAnchor, constant: 8),
-            timeLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            timeLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            timeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 58),
 
-            statusLabel.leadingAnchor.constraint(equalTo: timeLabel.leadingAnchor),
-            statusLabel.topAnchor.constraint(equalTo: timeLabel.bottomAnchor, constant: 0),
+            micIcon.leadingAnchor.constraint(equalTo: timeLabel.trailingAnchor, constant: 6),
+            micIcon.centerYAnchor.constraint(equalTo: root.centerYAnchor),
 
-            normalStack.leadingAnchor.constraint(greaterThanOrEqualTo: statusLabel.trailingAnchor, constant: 12),
-            normalStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            statusLabel.leadingAnchor.constraint(equalTo: micIcon.trailingAnchor, constant: 6),
+            statusLabel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: normalStack.leadingAnchor, constant: -8),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: markStack.leadingAnchor, constant: -8),
+
+            normalStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -HUDMetrics.horizontalPadding),
             normalStack.centerYAnchor.constraint(equalTo: root.centerYAnchor),
 
-            markStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            markStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -HUDMetrics.horizontalPadding),
             markStack.centerYAnchor.constraint(equalTo: root.centerYAnchor)
         ])
+
+        // 麦克风图标隐藏时不该占位：把 statusLabel 的 leading 兜底到计时后面
+        micLeading = statusLabel.leadingAnchor.constraint(equalTo: timeLabel.trailingAnchor, constant: 8)
+        micLeading?.isActive = true
     }
 
-    /// 标注态：把「暂停/停止/丢弃」换成「箭头/方框/清空/完成」
+    private var micLeading: NSLayoutConstraint?
+    private var widthConstraint: NSLayoutConstraint?
+
+    /// 标注态：把「标注/暂停/停止/丢弃」换成「箭头/方框/清空/完成」
     func setAnnotationMode(_ active: Bool) {
         normalStack.isHidden = active
         markStack.isHidden = !active
-        annotateButton.title = active ? "完成" : "标注"
+        resize(to: active ? markWidth : normalWidth)
+    }
+
+    /// 换按钮组会改总宽，保持中心不动，免得条子跑偏
+    private func resize(to width: CGFloat) {
+        guard abs(frame.width - width) > 0.5 else { return }
+        let midX = frame.midX
+        widthConstraint?.constant = width
+        setContentSize(NSSize(width: width, height: HUDMetrics.height))
+        setFrameOrigin(CGPoint(x: midX - width / 2, y: frame.origin.y))
+    }
+
+    /// 麦克风是否在录：开就显示小图标，关就不占位
+    func setMicrophoneOn(_ on: Bool) {
+        micIcon.isHidden = !on
+        micLeading?.isActive = !on
     }
 
     /// 放到录制区域上方居中；上方放不下就压到区域顶部内侧
@@ -149,7 +202,7 @@ final class RecordingHUD: NSPanel {
         let total = max(0, Int(elapsed))
         timeLabel.stringValue = String(format: "%02d:%02d", total / 60, total % 60)
         statusLabel.stringValue = paused ? "已暂停" : "录制中"
-        pauseButton.title = paused ? "继续" : "暂停"
+        pauseButton.setSymbol(paused ? "play.fill" : "pause.fill")
         dot.layer?.backgroundColor = (paused ? NSColor.systemOrange : NSColor.systemRed).cgColor
         dot.layer?.opacity = paused ? 0.6 : 1
     }
@@ -173,12 +226,4 @@ final class RecordingHUD: NSPanel {
         pauseButton.isHidden = false
         annotateButton.isHidden = false
     }
-
-    @objc private func toggleAnnotate() { onAnnotateToggle?() }
-    @objc private func useArrow() { onSelectMarkTool?(.arrow) }
-    @objc private func useRect() { onSelectMarkTool?(.rect) }
-    @objc private func clearMarks() { onClearMarks?() }
-    @objc private func togglePause() { onPauseToggle?() }
-    @objc private func stop() { onStop?() }
-    @objc private func discard() { onDiscard?() }
 }

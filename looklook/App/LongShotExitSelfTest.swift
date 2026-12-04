@@ -19,6 +19,7 @@ enum LongShotExitSelfTest {
 
         for (name, size) in cases {
             let panel = LongShotExitPanel(imageSize: size)
+            panel.show(detail: "贴图会缩到 0.9 屏高 · 识别文字可直接转表格")
             if SelfTestShot.window(panel, to: dir.appendingPathComponent(name)) {
                 print("longshot-exit-selftest: \(name) -> ok")
             } else {
@@ -27,6 +28,15 @@ enum LongShotExitSelfTest {
             panel.orderOut(nil)
             panel.close()
         }
+
+        let hud = ScrollCaptureHUD()
+        hud.update(height: 4860, screens: 3.6)
+        if SelfTestShot.window(hud, to: dir.appendingPathComponent("longshot-hud.png")) {
+            print("longshot-exit-selftest: longshot-hud.png -> ok")
+        } else {
+            print("longshot-exit-selftest: longshot-hud.png FAIL"); failures += 1
+        }
+        hud.orderOut(nil)
 
         print(failures == 0 ? "longshot-exit-selftest: PASS" : "longshot-exit-selftest: FAIL")
         return failures == 0 ? 0 : 1

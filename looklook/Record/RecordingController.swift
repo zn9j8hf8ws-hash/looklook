@@ -190,6 +190,7 @@ final class RecordingController {
         guard let hud else { return }
         hud.show(text: "00:00", detail: "正在启动…")
         hud.showControls()
+        hud.setMicrophoneOn(audioSetup.microphone)
         let url = Self.tempURL()
         outputURL = url
         tempURL = url

@@ -12,7 +12,7 @@ final class ScrollCaptureHUD: NSPanel {
     private let label = NSTextField(labelWithString: "长截图 · 准备中…")
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 372, height: 46),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 396, height: HUDMetrics.height),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -25,37 +25,37 @@ final class ScrollCaptureHUD: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.82).cgColor
-        root.layer?.cornerRadius = 10
+        let root = HUDSurface(frame: NSRect(x: 0, y: 0, width: 396, height: HUDMetrics.height))
+        root.translatesAutoresizingMaskIntoConstraints = false
         contentView = root
+        // 窗口会按 contentView 的 fittingSize 收缩，必须显式钉死悬浮条尺寸
+        NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: 396),
+            root.heightAnchor.constraint(equalToConstant: HUDMetrics.height)
+        ])
 
         label.textColor = .white
-        label.font = .systemFont(ofSize: 12)
+        label.font = Theme.Typography.badge
         label.lineBreakMode = .byTruncatingTail
+        label.alignment = .left
         label.translatesAutoresizingMaskIntoConstraints = false
 
-        let finish = NSButton(title: "完成", target: self, action: #selector(finishTapped))
-        finish.bezelStyle = .rounded
-        finish.controlSize = .small
-        finish.translatesAutoresizingMaskIntoConstraints = false
+        let cancel = HUDTextButton(title: "取消")
+        cancel.onTap = { [weak self] in self?.onCancel?() }
 
-        let cancel = NSButton(title: "取消", target: self, action: #selector(cancelTapped))
-        cancel.bezelStyle = .rounded
-        cancel.controlSize = .small
-        cancel.translatesAutoresizingMaskIntoConstraints = false
+        let finish = HUDTextButton(title: "完成", primary: true)
+        finish.onTap = { [weak self] in self?.onFinish?() }
 
         for view in [label, finish, cancel] { root.addSubview(view) }
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
+            label.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: HUDMetrics.horizontalPadding),
             label.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             label.trailingAnchor.constraint(lessThanOrEqualTo: finish.leadingAnchor, constant: -10),
 
-            cancel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            cancel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -HUDMetrics.horizontalPadding),
             cancel.centerYAnchor.constraint(equalTo: root.centerYAnchor),
 
-            finish.trailingAnchor.constraint(equalTo: cancel.leadingAnchor, constant: -6),
+            finish.trailingAnchor.constraint(equalTo: cancel.leadingAnchor, constant: -HUDMetrics.buttonSpacing),
             finish.centerYAnchor.constraint(equalTo: root.centerYAnchor)
         ])
     }
@@ -102,6 +102,4 @@ final class ScrollCaptureHUD: NSPanel {
         setFrameOrigin(origin)
     }
 
-    @objc private func finishTapped() { onFinish?() }
-    @objc private func cancelTapped() { onCancel?() }
 }

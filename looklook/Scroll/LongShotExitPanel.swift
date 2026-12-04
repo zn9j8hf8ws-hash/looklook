@@ -15,10 +15,10 @@ final class LongShotExitPanel: NSPanel {
 
     private let titleLabel = NSTextField(labelWithString: "")
     private let detailLabel = NSTextField(labelWithString: "")
-    private let ocrButton = NSButton(title: "识别文字", target: nil, action: nil)
+    private var ocrButton: HUDTextButton!
 
     init(imageSize: CGSize) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 54),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 660, height: HUDMetrics.height),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -31,64 +31,72 @@ final class LongShotExitPanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
 
-        let root = NSView()
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.84).cgColor
-        root.layer?.cornerRadius = 10
+        let root = HUDSurface(frame: NSRect(x: 0, y: 0, width: 660, height: HUDMetrics.height))
+        root.translatesAutoresizingMaskIntoConstraints = false
         contentView = root
+        // 窗口会按 contentView 的 fittingSize 收缩，必须显式钉死悬浮条尺寸
+        NSLayoutConstraint.activate([
+            root.widthAnchor.constraint(equalToConstant: 660),
+            root.heightAnchor.constraint(equalToConstant: HUDMetrics.height)
+        ])
 
         titleLabel.stringValue = "长截图 \(Int(imageSize.width))×\(Int(imageSize.height)) · 已保存并复制"
         titleLabel.textColor = .white
-        titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        titleLabel.font = Theme.Typography.badge
         titleLabel.lineBreakMode = .byTruncatingTail
-        detailLabel.textColor = NSColor.white.withAlphaComponent(0.65)
-        detailLabel.font = .systemFont(ofSize: 11)
+        titleLabel.alignment = .left
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        titleLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        titleLabel.invalidateIntrinsicContentSize()
+
+        detailLabel.textColor = Theme.Palette.textOnDarkSecondary
+        detailLabel.font = Theme.Typography.caption
         detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.alignment = .left
+        detailLabel.translatesAutoresizingMaskIntoConstraints = false
+        detailLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        detailLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        detailLabel.invalidateIntrinsicContentSize()
 
-        let adjust = NSButton(title: "调接缝", target: self, action: #selector(adjustTapped))
-        adjust.bezelStyle = .rounded
-        adjust.controlSize = .small
-        adjust.translatesAutoresizingMaskIntoConstraints = false
-        let pin = NSButton(title: "贴图", target: self, action: #selector(pinTapped))
-        let ocr = ocrButton
-        ocr.target = self
-        ocr.action = #selector(ocrTapped)
-        let reveal = NSButton(title: "显示文件", target: self, action: #selector(revealTapped))
-        let close = NSButton(title: "关闭", target: self, action: #selector(closeTapped))
-        for button in [adjust, pin, ocr, reveal, close] {
-            button.bezelStyle = .rounded
-            button.controlSize = .small
-            button.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(button)
+        let adjust = HUDTextButton(title: "调接缝")
+        adjust.onTap = { [weak self] in self?.onAdjust?() }
+        let pin = HUDTextButton(title: "贴图", primary: true)
+        pin.onTap = { [weak self] in self?.onPin?() }
+        let ocr = HUDTextButton(title: "识别文字")
+        ocr.onTap = { [weak self] in self?.onOCR?() }
+        self.ocrButton = ocr
+        let reveal = HUDTextButton(title: "显示文件")
+        reveal.onTap = { [weak self] in self?.onReveal?() }
+        let close = HUDTextButton(title: "关闭")
+        close.onTap = { [weak self] in self?.onClose?() }
+
+        let textStack = NSStackView(views: [titleLabel, detailLabel])
+        textStack.orientation = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 1
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(textStack)
+        let buttons = [adjust, pin, ocr, reveal, close]
+        for button in buttons { root.addSubview(button) }
+
+        var constraints: [NSLayoutConstraint] = [
+            textStack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: HUDMetrics.horizontalPadding),
+            textStack.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: adjust.leadingAnchor, constant: -10),
+
+            close.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -HUDMetrics.horizontalPadding),
+            close.centerYAnchor.constraint(equalTo: root.centerYAnchor)
+        ]
+        var previous: NSView = close
+        for button in buttons.dropLast().reversed() {
+            constraints.append(button.trailingAnchor.constraint(equalTo: previous.leadingAnchor,
+                                                               constant: -HUDMetrics.buttonSpacing))
+            constraints.append(button.centerYAnchor.constraint(equalTo: root.centerYAnchor))
+            previous = button
         }
-
-        for label in [titleLabel, detailLabel] {
-            label.translatesAutoresizingMaskIntoConstraints = false
-            root.addSubview(label)
-        }
-
-        NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
-            titleLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: 9),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: adjust.leadingAnchor, constant: -10),
-
-            detailLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
-            detailLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
-            detailLabel.trailingAnchor.constraint(lessThanOrEqualTo: adjust.leadingAnchor, constant: -10),
-
-            close.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            close.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            reveal.trailingAnchor.constraint(equalTo: close.leadingAnchor, constant: -6),
-            reveal.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            ocr.trailingAnchor.constraint(equalTo: reveal.leadingAnchor, constant: -6),
-            ocr.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            pin.trailingAnchor.constraint(equalTo: ocr.leadingAnchor, constant: -6),
-            pin.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            adjust.trailingAnchor.constraint(equalTo: pin.leadingAnchor, constant: -6),
-            adjust.centerYAnchor.constraint(equalTo: root.centerYAnchor)
-        ])
+        NSLayoutConstraint.activate(constraints)
     }
-
     func show(detail: String) {
         detailLabel.stringValue = detail
     }
