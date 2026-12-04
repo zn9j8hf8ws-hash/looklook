@@ -175,6 +175,16 @@ final class CaptureSession {
             return
         }
 
+        // 文本工具下点到已有文字：直接改它
+        if currentTool == .text,
+           let existing = document.object(at: canvas), existing.tool == .text {
+            document.beginMutation()
+            document.select(existing.id)
+            editingTextID = existing.id
+            refresh()
+            return
+        }
+
         // 绘制工具
         if currentTool != .select {
             beginDrawing(at: canvas)
@@ -446,8 +456,9 @@ final class CaptureSession {
             object.rect.size.height = object.style.fontSize * 1.6
         }
         document.update(object)
-        document.select(objectID)
-        currentTool = .select
+        // 用户 2026-12-04：输完一个继续点空白还能接着输，不要自动跳回选择工具
+        document.select(nil)
+        currentTool = .text
         refreshToolbarState()
         refresh()
         showStylePanel()

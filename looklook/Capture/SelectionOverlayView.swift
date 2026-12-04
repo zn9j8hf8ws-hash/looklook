@@ -6,8 +6,10 @@ final class SelectionOverlayView: NSView {
     weak var session: CaptureSession?
     private let captured: CapturedDisplay
     private var trackingAreaRef: NSTrackingArea?
+    private var cachedBackground: NSImage?
     private var textEditor: AnnotationTextView?
     private var scrollStepConsumed = false
+    private var lastScrollStepTime: TimeInterval = 0
     private var editingObjectID: UUID?
 
     init(frame: NSRect, captured: CapturedDisplay, session: CaptureSession) {
@@ -63,12 +65,15 @@ final class SelectionOverlayView: NSView {
 
     // MARK: - 绘制
 
+    override var isOpaque: Bool { true }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let session, let context = NSGraphicsContext.current?.cgContext else { return }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
 
-        NSImage(cgImage: captured.image, size: bounds.size).draw(in: bounds)
+        if cachedBackground?.size != bounds.size { cachedBackground = NSImage(cgImage: captured.image, size: bounds.size) }
+        cachedBackground?.draw(in: bounds)
 
         let dim = CGFloat(session.dimOpacity)
         if session.dimEnabled {
@@ -329,7 +334,7 @@ final class SelectionOverlayView: NSView {
         let rect = AnnotationPreviewDrawer.viewRect(canvasRect, canvasOrigin: canvasOrigin)
         let editorFrame = CGRect(x: rect.minX,
                                  y: rect.minY,
-                                 width: max(rect.width, 80),
+                                 width: max(rect.width + 40, 600),
                                  height: max(rect.height, object.style.fontSize * 1.6))
         let editor = AnnotationTextView(frame: editorFrame)
         editor.string = object.text ?? ""
@@ -344,6 +349,11 @@ final class SelectionOverlayView: NSView {
         editor.isRichText = false
         editor.allowsUndo = true
         editor.textContainerInset = NSSize(width: 2, height: 1)
+        // 只按文字量尺寸，别让容器宽度把文字挤换行
+        editor.isHorizontallyResizable = true
+        editor.textContainer?.widthTracksTextView = false
+        editor.textContainer?.containerSize = NSSize(width: 100_000, height: 100_000)
+        editor.maxSize = NSSize(width: 100_000, height: 100_000)
         editor.onTextChanged = { [weak self] text in
             self?.textDidChange(text, objectID: objectID)
         }
@@ -370,7 +380,7 @@ final class SelectionOverlayView: NSView {
         let height = max(ceil(size.height) + 2, object.style.fontSize * 1.25)
         session.resizeTextObject(id: objectID, to: CGSize(width: width, height: height))
         var frame = editor.frame
-        frame.size = CGSize(width: width + 2, height: height)
+        frame.size = CGSize(width: max(width + 40, 600), height: height)
         editor.frame = frame
         session.ensureStylePanelVisible()
         needsDisplay = true
@@ -453,13 +463,12 @@ final class SelectionOverlayView: NSView {
 
     override func scrollWheel(with event: NSEvent) {
         // 触控板一次滑动手势只跳一档，否则滚一下就从最细蹦到最粗（用户 2026-12-04）
+        guard abs(event.scrollingDeltaY) > 0.2 else { return }
         if event.hasPreciseScrollingDeltas {
-            if event.phase == .began || event.phase == .mayBegin { scrollStepConsumed = false }
-            if event.phase == .ended || event.phase == .cancelled { scrollStepConsumed = false }
-            guard !scrollStepConsumed, abs(event.scrollingDeltaY) > 0.2 else { return }
-            scrollStepConsumed = true
-        } else {
-            guard abs(event.scrollingDeltaY) > 0.2 else { return }
+            // 同一次手势里事件密密麻麻，按时间节流：120ms 内只认一次，之后继续滑还能接着走
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastScrollStepTime > 0.12 else { return }
+            lastScrollStepTime = now
         }
         session?.handleScroll(delta: event.scrollingDeltaY > 0 ? 1 : -1)
     }
