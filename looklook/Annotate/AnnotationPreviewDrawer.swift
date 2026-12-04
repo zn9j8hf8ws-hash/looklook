@@ -138,13 +138,8 @@ enum AnnotationPreviewDrawer {
         }
 
         switch style.arrowHead {
-        case .solid, .double:
-            let shaftEnd = point(at: headLength * 0.85, from: b, angle: angle + .pi)
-            let shaftStart = style.arrowHead == .double
-                ? point(at: headLength * 0.85, from: a, angle: angle)
-                : a
-            stroke([shaftStart, shaftEnd])
-
+        case .solid:
+            stroke([a, point(at: headLength * 0.85, from: b, angle: angle + .pi)])
             let head = NSBezierPath()
             head.move(to: b)
             head.line(to: left)
@@ -152,36 +147,12 @@ enum AnnotationPreviewDrawer {
             head.close()
             head.fill()
 
-            if style.arrowHead == .double {
-                let (startLeft, startRight) = headPoints(tip: a, direction: angle + .pi)
-                let startHead = NSBezierPath()
-                startHead.move(to: a)
-                startHead.line(to: startLeft)
-                startHead.line(to: startRight)
-                startHead.close()
-                startHead.fill()
-            }
-
         case .hollow:
             stroke([a, point(at: headLength, from: b, angle: angle + .pi)])
             stroke([b, left, right], close: true)
 
-        case .thin:
+        case .line:
             stroke([a, b])
-            stroke([left, b, right])
-
-        case .dot:
-            stroke([a, b])
-            let radius = max(3, lineWidth * 1.9)
-            NSBezierPath(ovalIn: CGRect(x: b.x - radius, y: b.y - radius,
-                                        width: radius * 2, height: radius * 2)).fill()
-
-        case .bar:
-            stroke([a, b])
-            let half = headWidth * 0.5
-            stroke([CGPoint(x: b.x + half * sin(angle), y: b.y - half * cos(angle)),
-                    CGPoint(x: b.x - half * sin(angle), y: b.y + half * cos(angle))],
-                   width: lineWidth * 1.2)
         }
     }
 

@@ -22,12 +22,9 @@ enum AnnotationTool: String, Codable, CaseIterable {
 }
 
 enum ArrowHead: String, Codable, CaseIterable {
-    case solid      // 实心三角
-    case hollow     // 空心三角
-    case thin       // 细线 V
-    case dot        // 圆点端点
-    case bar        // 垂直短横（T 形）
-    case double     // 两端三角
+    case solid      // 常规箭头（实心三角）
+    case hollow     // 空心箭头
+    case line       // 直线（无箭头）
 }
 
 enum MosaicMode: String, Codable, CaseIterable {

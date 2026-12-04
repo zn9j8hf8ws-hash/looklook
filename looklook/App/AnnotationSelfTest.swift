@@ -113,7 +113,7 @@ enum AnnotationSelfTest {
         }
         let mosaicOK = samples > 0 && Double(mosaicDiff) / Double(samples) > 0.6
 
-        // 箭头头部变体：6 种各自都要画得出来
+        // 箭头头部变体：常规 / 空心 / 直线，三种都要画得出来
         var arrowObjects: [AnnotationObject] = []
         for (index, head) in ArrowHead.allCases.enumerated() {
             var headStyle = AnnotationStyle.default(for: .arrow)

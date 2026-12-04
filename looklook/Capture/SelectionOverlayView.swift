@@ -7,6 +7,7 @@ final class SelectionOverlayView: NSView {
     private let captured: CapturedDisplay
     private var trackingAreaRef: NSTrackingArea?
     private var textEditor: AnnotationTextView?
+    private var scrollStepConsumed = false
     private var editingObjectID: UUID?
 
     init(frame: NSRect, captured: CapturedDisplay, session: CaptureSession) {
@@ -103,6 +104,8 @@ final class SelectionOverlayView: NSView {
         context.clip(to: local)
         let sourceScale = bounds.width > 0 ? CGFloat(captured.image.width) / bounds.width : 1
         for object in session.document.objects {
+            // 正在编辑的文字由 NSTextView 自己显示，底层再画一遍就成重影
+            if object.id == editingObjectID { continue }
             AnnotationPreviewDrawer.draw(object,
                                          in: context,
                                          canvasOrigin: canvasOrigin,
@@ -133,6 +136,38 @@ final class SelectionOverlayView: NSView {
             border.lineWidth = 1
             border.stroke()
         }
+
+        if let editingID = editingObjectID,
+           let object = session.document.objects.first(where: { $0.id == editingID }),
+           !(object.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            drawEditingFrame(object)
+        }
+    }
+
+    /// 编辑中的文字：细蓝框 + 四角小方点 + 旋转柄，框子随文字尺寸走
+    private func drawEditingFrame(_ object: AnnotationObject) {
+        let corners = objectCornerPoints(object)
+        guard corners.count == 4 else { return }
+
+        let frame = NSBezierPath()
+        frame.lineWidth = 1
+        Theme.selectionBlue.setStroke()
+        frame.move(to: corners[0])
+        for point in corners.dropFirst() { frame.line(to: point) }
+        frame.close()
+        frame.stroke()
+
+        for point in corners {
+            let rect = CGRect(x: point.x - 2.5, y: point.y - 2.5, width: 5, height: 5)
+            let handle = NSBezierPath(rect: rect)
+            NSColor.white.setFill()
+            handle.fill()
+            handle.lineWidth = 1
+            Theme.selectionBlue.setStroke()
+            handle.stroke()
+        }
+
+        drawRotateHandle(for: object)
     }
 
     private func drawObjectSelection(_ object: AnnotationObject) {
@@ -309,6 +344,9 @@ final class SelectionOverlayView: NSView {
         editor.isRichText = false
         editor.allowsUndo = true
         editor.textContainerInset = NSSize(width: 2, height: 1)
+        editor.onTextChanged = { [weak self] text in
+            self?.textDidChange(text, objectID: objectID)
+        }
         editor.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
         editor.onCancel = { [weak self] in self?.endTextEditing(commit: true) }
         addSubview(editor)
@@ -316,6 +354,26 @@ final class SelectionOverlayView: NSView {
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
         textEditor = editor
         editingObjectID = objectID
+        // 打开就按已有文字量一次尺寸，避免旧框比文字大一圈
+        textDidChange(editor.string, objectID: objectID)
+    }
+
+    /// 输入即量尺寸：编辑框与对象矩形都贴着文字走（用户 2026-12-04 要求）
+    private func textDidChange(_ text: String, objectID: UUID) {
+        guard let session,
+              let editor = textEditor,
+              let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
+        let font = editor.font ?? NSFont.systemFont(ofSize: object.style.fontSize)
+        let measure = (text.isEmpty ? " " : text) as NSString
+        let size = measure.size(withAttributes: [.font: font])
+        let width = max(object.style.fontSize * 0.8, ceil(size.width) + 6)
+        let height = max(ceil(size.height) + 2, object.style.fontSize * 1.25)
+        session.resizeTextObject(id: objectID, to: CGSize(width: width, height: height))
+        var frame = editor.frame
+        frame.size = CGSize(width: width + 2, height: height)
+        editor.frame = frame
+        session.ensureStylePanelVisible()
+        needsDisplay = true
     }
 
     /// 样式面板改字号/字体/颜色时，编辑框要跟着变
@@ -361,6 +419,11 @@ final class SelectionOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // 点在编辑框里就不要打断输入（否则双击编辑会立刻被提交，看起来像闪一下又没了）
+        if let editor = textEditor,
+           editor.frame.insetBy(dx: -2, dy: -2).contains(convert(event.locationInWindow, from: nil)) {
+            return
+        }
         window?.makeFirstResponder(self)
         if textEditor != nil { endTextEditing(commit: true) }
         session?.handleMouseDown(at: currentQuartzPoint(), clickCount: event.clickCount)
@@ -389,16 +452,16 @@ final class SelectionOverlayView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // 触控板按像素细分（慢慢滑就慢慢变），鼠标滚轮一格 1pt；不再用 0.5 的粗过滤，避免顿挫
-        let raw = event.scrollingDeltaY
-        let step: CGFloat
+        // 触控板一次滑动手势只跳一档，否则滚一下就从最细蹦到最粗（用户 2026-12-04）
         if event.hasPreciseScrollingDeltas {
-            step = raw / 10 * 0.35
+            if event.phase == .began || event.phase == .mayBegin { scrollStepConsumed = false }
+            if event.phase == .ended || event.phase == .cancelled { scrollStepConsumed = false }
+            guard !scrollStepConsumed, abs(event.scrollingDeltaY) > 0.2 else { return }
+            scrollStepConsumed = true
         } else {
-            step = raw > 0 ? 1 : (raw < 0 ? -1 : 0)
+            guard abs(event.scrollingDeltaY) > 0.2 else { return }
         }
-        guard abs(step) >= 0.01 else { return }
-        session?.handleScroll(delta: step)
+        session?.handleScroll(delta: event.scrollingDeltaY > 0 ? 1 : -1)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -414,6 +477,12 @@ final class AnnotationTextView: NSTextView {
 
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onTextChanged: ((String) -> Void)?
+
+    override func didChangeText() {
+        super.didChangeText()
+        onTextChanged?(string)
+    }
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {

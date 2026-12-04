@@ -725,7 +725,20 @@ final class CaptureSession {
         stylePanel = panel
     }
 
-    /// 滚轮改粗细/字号：连续无级，不需要点面板；选择工具下改当前选中的对象
+    /// 文字输入时按实际文字尺寸改对象矩形（不压撤销栈）
+    func resizeTextObject(id: UUID, to size: CGSize) {
+        guard var object = document.objects.first(where: { $0.id == id }) else { return }
+        object.rect.size = CGSize(width: max(20, size.width), height: max(12, size.height))
+        document.update(object)
+        refresh()
+    }
+
+    /// 编辑文字期间二级条必须一直在
+    func ensureStylePanelVisible() {
+        if stylePanel == nil { showStylePanel() }
+    }
+
+    /// 滚轮改粗细/字号：按档位跳，不需要点面板；选择工具下改当前选中的对象
     func handleScroll(delta: CGFloat) {
         guard delta != 0 else { return }
 

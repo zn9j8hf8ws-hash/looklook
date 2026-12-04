@@ -361,34 +361,17 @@ final class StylePanel: NSPanel {
             row.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -1)
         ])
 
-        let single = SegmentButton(symbol: "arrow.right")
-        single.isChosen = style.arrowHead != .double
-        single.onTap = { [weak self] in
-            guard let self else { return }
-            if self.style.arrowHead == .double { self.style.arrowHead = .solid }
-            self.applyChange()
+        for head in ArrowHead.allCases {
+            let segment = SegmentButton(head: head)
+            segment.isChosen = style.arrowHead == head
+            segment.onTap = { [weak self] in
+                guard let self else { return }
+                self.style.arrowHead = head
+                self.applyChange()
+            }
+            row.addArrangedSubview(segment)
         }
-        row.addArrangedSubview(single)
 
-        let double = SegmentButton(symbol: "arrow.up.and.down")
-        double.isChosen = style.arrowHead == .double
-        double.onTap = { [weak self] in
-            guard let self else { return }
-            self.style.arrowHead = .double
-            self.applyChange()
-        }
-        row.addArrangedSubview(double)
-
-        let heads: [ArrowHead] = [.solid, .hollow, .thin, .dot, .bar]
-        let currentIndex = heads.firstIndex(of: style.arrowHead) ?? 0
-        let cycle = SegmentButton(head: heads[currentIndex])
-        cycle.onTap = { [weak self] in
-            guard let self else { return }
-            let next = heads[((heads.firstIndex(of: self.style.arrowHead) ?? 0) + 1) % heads.count]
-            self.style.arrowHead = next
-            self.applyChange()
-        }
-        row.addArrangedSubview(cycle)
         return container
     }
 
@@ -655,7 +638,7 @@ private final class ArrowShapeButton: NSButton {
             }
 
             switch head {
-            case .solid, .double:
+            case .solid:
                 line([start, CGPoint(x: tip.x - headLength * 0.8, y: y)])
                 let path = NSBezierPath()
                 path.move(to: tip)
@@ -663,28 +646,12 @@ private final class ArrowShapeButton: NSButton {
                 path.line(to: CGPoint(x: tip.x - headLength, y: y - headWidth / 2))
                 path.close()
                 path.fill()
-                if head == .double {
-                    let back = NSBezierPath()
-                    back.move(to: start)
-                    back.line(to: CGPoint(x: start.x + headLength, y: y + headWidth / 2))
-                    back.line(to: CGPoint(x: start.x + headLength, y: y - headWidth / 2))
-                    back.close()
-                    back.fill()
-                }
             case .hollow:
                 line([start, CGPoint(x: tip.x - headLength, y: y)])
                 line([tip, CGPoint(x: tip.x - headLength, y: y + headWidth / 2),
                       CGPoint(x: tip.x - headLength, y: y - headWidth / 2)], width: 1.2, close: true)
-            case .thin:
+            case .line:
                 line([start, tip])
-                line([CGPoint(x: tip.x - headLength, y: y + headWidth / 2), tip,
-                      CGPoint(x: tip.x - headLength, y: y - headWidth / 2)])
-            case .dot:
-                line([start, tip])
-                NSBezierPath(ovalIn: CGRect(x: tip.x - 3.2, y: y - 3.2, width: 6.4, height: 6.4)).fill()
-            case .bar:
-                line([start, tip])
-                line([CGPoint(x: tip.x, y: y + headWidth / 2), CGPoint(x: tip.x, y: y - headWidth / 2)], width: 1.8)
             }
             return true
         }
