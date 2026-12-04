@@ -32,6 +32,21 @@ if let index = arguments.firstIndex(of: "--selftest-record-click") {
     exit(RecordClickSelfTest.run(directory: directory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-trim") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(RecordTrimSelfTest.run(directory: directory))
+}
+
+if let index = arguments.firstIndex(of: "--selftest-trim-ui") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(RecordTrimSelfTest.runUI(directory: directory))
+}
+
+if let index = arguments.firstIndex(of: "--selftest-record-trim") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { RecordTrimSelfTest.runController(directory: directory) })
+}
+
 if arguments.contains("--selftest-record-flow") {
     exit(RecordFlowSelfTest.run())
 }

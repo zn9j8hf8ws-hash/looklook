@@ -178,9 +178,10 @@
 | 鼠标指针入镜（可关） | **DONE** | `showsCursor`，默认开 |
 | 点击高亮（烧进画面） | **DONE** | 7 项单测 + `record-click-frame.png` |
 | 录制中标注合成 | **未做** | 后续增量（已建议放弃，见对话） |
-| 录后预览/裁剪、GIF | **未做** | 后续增量 |
+| 录后裁剪（预览 + 掐头去尾 + 重编码导出） | **DONE** | `--selftest-record-trim` PASS（2.7s → 裁 0.6~2.2 → 1.60s 成片）；`record-trim-flow-window.png`；D-062/063 |
+| GIF 导出 | **未做** | 后续增量 |
 | 录制快捷键 | **未做** | 后续增量 |
 
-全量单测 **97 项通过**。
+全量单测 **110 项通过**。
 
-**P6 第一切片 = CODE COMPLETE，待真机验收**（清单见 `P6_IMPLEMENTATION_REPORT.md` §6）。tag `p6-slice1`。
+**P6 第一~四切片 = CODE COMPLETE，待真机验收**（清单见 `P6_IMPLEMENTATION_REPORT.md` §6）。tag `p6-slice4`。

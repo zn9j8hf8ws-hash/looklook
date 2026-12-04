@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import ScreenCaptureKit
 
 /// 录屏流程编排：选区域 → 倒计时 → 采集 → HUD 控制 → 存盘。
@@ -23,6 +24,10 @@ final class RecordingController {
     private var testCompletion: ((URL?) -> Void)?
     private var autoReveal = true
     private var audioSetup = RecordingSession.AudioSetup()
+    private var trimWindow: TrimWindow?
+    private var tempURL: URL?
+    private var exportHUD: ExportHUD?
+    private var trimSelfTestHook: ((TrimWindow) -> Void)?
     private static var didWarnMicrophone = false
 
     private init() {}
@@ -130,8 +135,9 @@ final class RecordingController {
         guard let hud else { return }
         hud.showControls()
         hud.show(text: "00:00", detail: "正在启动…")
-        let url = Self.outputURL()
+        let url = Self.tempURL()
         outputURL = url
+        tempURL = url
 
         Task { @MainActor in
             do {
@@ -198,37 +204,126 @@ final class RecordingController {
     }
 
     private func stop() {
-        guard let session, let hud else { return }
+        stopRecording()
+    }
+
+    /// 停止并把临时文件交给裁剪窗口（自检模式直接落盘）
+    private func stopRecording() {
+        guard let session else { return }
         timer?.invalidate()
         timer = nil
-        hud.show(text: "封盘中…", detail: "")
+        hud?.show(text: "封盘中…", detail: "")
         session.finish { [weak self] result in
             guard let self else { return }
             self.session = nil
             self.isBusy = false
-            if let result {
-                hud.show(text: "已保存", detail: result.url.lastPathComponent)
-                Log.capture.info("recording saved: \(result.duration, privacy: .public)s frames=\(result.frames, privacy: .public)")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
-                    self?.hud?.orderOut(nil)
-                    self?.hud = nil
-                }
-                if self.autoReveal {
-                    NSWorkspace.shared.activateFileViewerSelecting([result.url])
-                }
-                self.testCompletion?(result.url)
-                self.testCompletion = nil
-            } else {
-                hud.orderOut(nil)
+            guard let result else {
+                self.hud?.orderOut(nil)
                 self.hud = nil
                 self.testCompletion?(nil)
                 self.testCompletion = nil
                 self.presentError("录制文件写入失败。")
+                return
+            }
+            Log.capture.info("recording finished: \(result.duration, privacy: .public)s frames=\(result.frames, privacy: .public)")
+            self.hud?.orderOut(nil)
+            self.hud = nil
+            self.finishRecording(result)
+        }
+    }
+
+    private func finishRecording(_ result: RecordingSession.Result) {
+        // 自检：不弹裁剪窗口，直接挪到成片目录
+        if let completion = testCompletion {
+            testCompletion = nil
+            let destination = Self.outputURL()
+            try? FileManager.default.removeItem(at: destination)
+            do {
+                try FileManager.default.moveItem(at: result.url, to: destination)
+                completion(destination)
+            } catch {
+                completion(nil)
+            }
+            return
+        }
+        openTrimWindow(url: result.url, duration: result.duration)
+    }
+
+    private func openTrimWindow(url: URL, duration: TimeInterval) {
+        let window = TrimWindow(url: url, duration: duration)
+        window.onSave = { [weak self] start, end in
+            self?.exportTrim(source: url, start: start, end: end)
+        }
+        window.onKeepOriginal = { [weak self] in
+            self?.keepOriginal(source: url)
+        }
+        window.onDiscard = { [weak self] in
+            self?.discardFile(url)
+        }
+        trimWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        trimSelfTestHook?(window)
+        trimSelfTestHook = nil
+    }
+
+    private func exportTrim(source: URL, start: TimeInterval, end: TimeInterval) {
+        let duration = CMTimeGetSeconds(AVURLAsset(url: source).duration)
+        guard let range = VideoTrimmer.clampedRange(start: start, end: end, duration: duration) else {
+            presentError("裁剪区间太短。")
+            return
+        }
+        let destination = Self.outputURL()
+        exportHUD?.hide()
+        let hud = ExportHUD()
+        hud.show("正在导出…")
+        exportHUD = hud
+        Log.capture.info("trim export: \(CMTimeGetSeconds(range.start), privacy: .public)+\(CMTimeGetSeconds(range.duration), privacy: .public)")
+        VideoTrimmer.export(source: source, range: range, to: destination) { [weak self] result in
+            guard let self else { return }
+            self.exportHUD?.hide()
+            self.exportHUD = nil
+            switch result {
+            case let .success(url):
+                self.closeTrimWindow()
+                try? FileManager.default.removeItem(at: source)
+                Log.capture.info("trim exported: \(url.lastPathComponent, privacy: .public)")
+                if self.autoReveal {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                }
+            case let .failure(error):
+                self.presentError(error.localizedDescription)
             }
         }
     }
 
+    private func keepOriginal(source: URL) {
+        let destination = Self.outputURL()
+        try? FileManager.default.removeItem(at: destination)
+        do {
+            try FileManager.default.moveItem(at: source, to: destination)
+            closeTrimWindow()
+            if autoReveal {
+                NSWorkspace.shared.activateFileViewerSelecting([destination])
+            }
+        } catch {
+            presentError("保存失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func discardFile(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+        closeTrimWindow()
+        Log.capture.info("recording discarded after review")
+    }
+
+    private func closeTrimWindow() {
+        trimWindow?.teardown()
+        trimWindow = nil
+    }
+
     private func discard() {
+        closeTrimWindow()
         session?.cancel()
         session = nil
         timer?.invalidate()
@@ -252,6 +347,19 @@ final class RecordingController {
         }
     }
 
+    /// 自检用：走真实录制→停→裁剪窗口链路（不落 testCompletion，所以会弹窗）
+    func beginForTrimSelfTest(region: CGRect, seconds: TimeInterval,
+                              onTrimReady: @escaping (TrimWindow) -> Void) {
+        guard !isBusy else { return }
+        autoReveal = false
+        trimSelfTestHook = onTrimReady
+        audioSetup = RecordingSession.AudioSetup(system: true, microphone: false)
+        prepare(region: region, countdown: 0)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            self?.stop()
+        }
+    }
+
     // MARK: - 杂项
 
     private func presentError(_ message: String) {
@@ -260,6 +368,12 @@ final class RecordingController {
         alert.informativeText = message
         alert.addButton(withTitle: "好")
         alert.runModal()
+    }
+
+    /// 录制先写临时文件，裁剪确认后再进成片目录
+    static func tempURL() -> URL {
+        let directory = FileManager.default.temporaryDirectory
+        return directory.appendingPathComponent("looklook-record-\(UUID().uuidString)").appendingPathExtension("mp4")
     }
 
     /// 默认存到 ~/Movies，名字带时间戳；文件名由 NamingTemplate 清洗
