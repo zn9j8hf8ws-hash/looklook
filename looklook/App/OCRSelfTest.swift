@@ -85,6 +85,34 @@ enum OCRSelfTest {
             print("ocr-ui-selftest: \(name) rendered chars=\(model.chars.count)")
         }
 
+        // 文字结果面板与状态 HUD 的离屏证据（P4 视觉迁移验收用，不改任何交互）
+        if let nsImage = NSImage(contentsOf: fixtureDir.appendingPathComponent("zh.png")),
+           let image = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let result = recognize(image: image) {
+            let model = OCRSelectionModel(result: result)
+            let panel = OCRTextPanel()
+            panel.configure(result: result, text: model.text)
+            if let content = panel.contentView {
+                content.layoutSubtreeIfNeeded()
+                if let png = bitmap(of: content) {
+                    try? png.write(to: outDir.appendingPathComponent("ocr-text-panel.png"))
+                    print("ocr-ui-selftest: ocr-text-panel \(Int(content.frame.width))x\(Int(content.frame.height)) -> ok")
+                }
+            }
+            let hud = OCRStatusHUD()
+            hud.show("识别中…", near: .zero)
+            if let content = hud.contentView, let png = bitmap(of: content) {
+                try? png.write(to: outDir.appendingPathComponent("ocr-status-hud.png"))
+                print("ocr-ui-selftest: ocr-status-hud \(Int(content.frame.width))x\(Int(content.frame.height)) -> ok")
+            }
+            hud.orderOut(nil)
+            // 文字列表 chip 是系统 bezel 按钮，离屏 cacheDisplay 不画标题（只出一个空圆角框），
+            // 截了也是误导证据，这里不截；它的改动只有字号走 Theme.Typography.caption
+        } else {
+            print("ocr-ui-selftest: 面板证据 FAIL（fixture 缺失）")
+            failures += 1
+        }
+
         print(failures == 0 ? "ocr-ui-selftest: PASS" : "ocr-ui-selftest: FAIL")
         return failures == 0 ? 0 : 1
     }
@@ -104,6 +132,12 @@ enum OCRSelfTest {
         let output = NSImage(size: size)
         output.addRepresentation(rep)
         return output
+    }
+
+    private static func bitmap(of view: NSView) -> Data? {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        return rep.representation(using: .png, properties: [:])
     }
 
     private static func write(_ image: NSImage?, to url: URL) {

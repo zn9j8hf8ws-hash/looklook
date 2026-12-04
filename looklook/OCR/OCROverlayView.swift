@@ -110,7 +110,7 @@ final class OCROverlayView: NSView {
         if let hoverIndex, model.chars.indices.contains(hoverIndex) {
             let char = model.chars[hoverIndex]
             if char.rect.width > 0 {
-                Theme.selectionBlue.withAlphaComponent(0.14).setFill()
+                Theme.Palette.accent.withAlphaComponent(0.14).setFill()
                 viewRect(char.rect).fill()
             }
         }
@@ -118,9 +118,9 @@ final class OCROverlayView: NSView {
         guard let selectionRange else { return }
         for rect in model.rects(in: selectionRange) {
             let local = viewRect(rect)
-            Theme.selectionBlue.withAlphaComponent(0.32).setFill()
+            Theme.Palette.accent.withAlphaComponent(0.32).setFill()
             local.fill()
-            Theme.selectionBlue.withAlphaComponent(0.75).setStroke()
+            Theme.Palette.accent.withAlphaComponent(0.75).setStroke()
             let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
             border.lineWidth = 1
             border.stroke()

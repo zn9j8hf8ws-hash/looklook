@@ -812,3 +812,15 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
 - **教训**：选中环一开始用 `layer.borderColor` 画间隙，结果 CALayer 的 border 盖在自绘内容之上，环只剩四个角——layer border 与 draw 的层级关系不能想当然，间隙环必须和强调环一起自绘。
 - **保险丝**：`Tests/StylePanelPaletteTests.swift` 把 20 色值、顺序、主行 8 色全部冻成断言，改色先红测试。
 - **影响**：`StylePanel` 色板区重写；`SwatchButton` 提升为 internal 供更多面板复用；面板高度 40→64（D-090 目标达成，见 P3 报告）。
+
+## D-095 P4 视觉迁移只换皮：OCR/表格用同一套令牌与发丝边，字符与复制逻辑一行不动（2026-12-04，落实 D-091）
+
+- **范围**：`OCROverlayView`（高亮色）、`OCRTextPanel`（面板底/标题/正文/间距）、`OCRStatusHUD`（底色与字号）、`TableOverlayView`（分隔线色）、`TablePanel`（面板底/标题/警告/滚动区/行高/单元格字号）。
+- **选择**：
+  1. 高亮与分隔线统一走 `Palette.accent`（原来是 `Theme.selectionBlue` 与 `systemBlue` 两个名字，视觉几乎一致，但来源不统一）。
+  2. 面板底从 `windowBackgroundColor 0.97 + 圆角 10` 改成 `Palette.elevated + HairlineBorder + Radius.panel`，和工具条、样式面板同一族。
+  3. 字号上令牌：标题 `Typography.section`(13 semibold)、正文 `Typography.body`(13)、警告/单元格 `Typography.caption`(11)；间距 `Spacing.s`。
+  4. 表格去掉 `bezelBorder`（面板自己已有边，双层边显脏），行高 22→24；文本区与滚动区 `drawsBackground = false`，不再出现"两种灰拼在一起"。
+- **红线（D-091）**：不加字符数信息条、不改字符选择与复制、不改面板里的按钮集合与快捷键。本轮只动颜色、字号、圆角、边框、内边距。
+- **代价与判断**：OCR 高亮在视觉上几乎看不出变化（`accent` 与原蓝只差几个色阶）。这是对的——OCR 功能冻结，本轮的价值在"换掉写死的白底/系统边"和"深色下不再两种灰"，不是换脸。
+- **证据**：`build/evidence/ui-p4/{light,dark}/`（覆盖层全选/部分选、文字面板、状态 HUD、表格面板、表格叠加层），对比图 `compare-table-panel-{light,dark}.png`。

@@ -22,7 +22,7 @@ final class TableOverlayView: NSView {
         let columnEdges = grid.columnDividers.map { bounds.minX + $0 * bounds.width }
         let rowEdges = grid.rowDividers.map { bounds.minY + $0 * bounds.height }
 
-        NSColor.systemBlue.withAlphaComponent(0.35).setStroke()
+        Theme.Palette.accent.withAlphaComponent(0.42).setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1
         // 每行单独画竖线：跨列格子的内部不画线
@@ -116,16 +116,26 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         let root = NSView()
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.97).cgColor
-        container.layer?.cornerRadius = 10
+        container.layer?.cornerRadius = Theme.Radius.panel
+        container.layer?.masksToBounds = true
+
+        let backdrop = NSView()
+        backdrop.wantsLayer = true
+        backdrop.layer?.backgroundColor = Theme.Palette.elevated.cgColor
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(backdrop)
+
+        let border = HairlineBorder(cornerRadius: Theme.Radius.panel)
+        border.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(border)
 
         let header = NSTextField(labelWithString: "表格")
-        header.font = .systemFont(ofSize: 12, weight: .medium)
+        header.font = Theme.Typography.section
         header.textColor = .secondaryLabelColor
         header.translatesAutoresizingMaskIntoConstraints = false
 
         let warning = NSTextField(labelWithString: "")
-        warning.font = .systemFont(ofSize: 11)
+        warning.font = Theme.Typography.caption
         warning.textColor = .systemOrange
         warning.translatesAutoresizingMaskIntoConstraints = false
 
@@ -133,12 +143,14 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
-        scroll.borderType = .bezelBorder
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+        scroll.backgroundColor = .clear
         scroll.translatesAutoresizingMaskIntoConstraints = false
 
         let table = NSTableView()
         table.style = .plain
-        table.rowHeight = 22
+        table.rowHeight = 24
         table.usesAlternatingRowBackgroundColors = true
         table.allowsMultipleSelection = false
         table.dataSource = self
@@ -154,7 +166,7 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
             rowStack([spacer(), makeButton("收起", #selector(collapse))]),
         ])
         rows.orientation = .vertical
-        rows.spacing = 6
+        rows.spacing = Theme.Spacing.s
         rows.translatesAutoresizingMaskIntoConstraints = false
 
         container.addSubview(header)
@@ -165,26 +177,35 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         container.translatesAutoresizingMaskIntoConstraints = false
 
         NSLayoutConstraint.activate([
+            backdrop.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            backdrop.topAnchor.constraint(equalTo: container.topAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+            border.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            border.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            border.topAnchor.constraint(equalTo: container.topAnchor),
+            border.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+
             container.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             container.topAnchor.constraint(equalTo: root.topAnchor),
             container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
-            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 12),
             header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
 
             warning.centerYAnchor.constraint(equalTo: header.centerYAnchor),
             warning.leadingAnchor.constraint(equalTo: header.trailingAnchor, constant: 8),
             warning.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -12),
 
-            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Theme.Spacing.s),
             scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
-            scroll.bottomAnchor.constraint(equalTo: rows.topAnchor, constant: -8),
+            scroll.bottomAnchor.constraint(equalTo: rows.topAnchor, constant: -Theme.Spacing.s),
 
             rows.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
             rows.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
-            rows.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
+            rows.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -12),
         ])
 
         contentView = root
@@ -291,7 +312,7 @@ final class TableCellView: NSView {
         field.drawsBackground = false
         field.isEditable = true
         field.isSelectable = true
-        field.font = .systemFont(ofSize: 12)
+        field.font = Theme.Typography.caption
         field.lineBreakMode = .byTruncatingTail
         addSubview(field)
     }

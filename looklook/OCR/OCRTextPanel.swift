@@ -41,11 +41,22 @@ final class OCRTextPanel: NSPanel {
     private func buildContent() {
         let root = NSView()
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.97).cgColor
-        root.layer?.cornerRadius = 10
+        root.layer?.cornerRadius = Theme.Radius.panel
+        root.layer?.masksToBounds = true
+
+        // 面板底：语义色 + 发丝边，和工具条/样式面板同一族（D-092 的双色边，任意壁纸上都立得住）
+        let backdrop = NSView()
+        backdrop.wantsLayer = true
+        backdrop.layer?.backgroundColor = Theme.Palette.elevated.cgColor
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(backdrop)
+
+        let border = HairlineBorder(cornerRadius: Theme.Radius.panel)
+        border.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(border)
 
         let header = NSTextField(labelWithString: "识别结果")
-        header.font = .systemFont(ofSize: 12, weight: .medium)
+        header.font = Theme.Typography.section
         header.textColor = .secondaryLabelColor
         header.translatesAutoresizingMaskIntoConstraints = false
 
@@ -53,6 +64,8 @@ final class OCRTextPanel: NSPanel {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+        scroll.backgroundColor = .clear
         scroll.translatesAutoresizingMaskIntoConstraints = false
 
         let textView = OCRPanelTextView(frame: NSRect(x: 0, y: 0, width: 388, height: 200))
@@ -61,8 +74,11 @@ final class OCRTextPanel: NSPanel {
         textView.isSelectable = true
         textView.isRichText = false
         textView.allowsUndo = true
-        textView.font = .systemFont(ofSize: 13)
-        textView.textContainerInset = NSSize(width: 6, height: 6)
+        textView.font = Theme.Typography.body
+        // 文本区不另起一层底色，跟着面板语义底走，深浅色下都不出现"两种灰拼在一起"
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.textContainerInset = NSSize(width: 8, height: 8)
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.textContainer?.widthTracksTextView = true
@@ -70,7 +86,7 @@ final class OCRTextPanel: NSPanel {
 
         let rows = NSStackView()
         rows.orientation = .vertical
-        rows.spacing = 6
+        rows.spacing = Theme.Spacing.s
         rows.translatesAutoresizingMaskIntoConstraints = false
 
         let row1 = rowStack([makeButton("复制全文", #selector(copyAll)),
@@ -92,17 +108,26 @@ final class OCRTextPanel: NSPanel {
         root.addSubview(scroll)
         root.addSubview(rows)
         NSLayoutConstraint.activate([
-            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 10),
+            backdrop.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            backdrop.topAnchor.constraint(equalTo: root.topAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            border.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            border.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            border.topAnchor.constraint(equalTo: root.topAnchor),
+            border.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
             header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
 
-            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Theme.Spacing.s),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            scroll.bottomAnchor.constraint(equalTo: rows.topAnchor, constant: -8),
+            scroll.bottomAnchor.constraint(equalTo: rows.topAnchor, constant: -Theme.Spacing.s),
 
             rows.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             rows.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            rows.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10)
+            rows.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12)
         ])
 
         contentView = root
@@ -166,9 +191,9 @@ final class OCRStatusHUD: NSPanel {
 
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.72).cgColor
-        container.layer?.cornerRadius = 8
-        label.font = .systemFont(ofSize: 12)
+        container.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
+        container.layer?.cornerRadius = Theme.Radius.control + 2
+        label.font = Theme.Typography.caption
         label.textColor = .white
         label.alignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -221,7 +246,7 @@ final class OCRListChip: NSPanel {
         let button = NSButton(title: "文字列表", target: self, action: #selector(toggle))
         button.bezelStyle = .rounded
         button.controlSize = .small
-        button.font = .systemFont(ofSize: 11)
+        button.font = Theme.Typography.caption
         button.translatesAutoresizingMaskIntoConstraints = false
         let container = NSView()
         container.addSubview(button)
