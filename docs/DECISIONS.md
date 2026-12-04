@@ -54,6 +54,17 @@
 - **现状**：当前构建未启用 App Sandbox（`ENABLE_HARDENED_RUNTIME=YES`，无 sandbox entitlement）。
 - **待办**：在 P3（贴图 + 任意目录保存）落地前，用真实场景验证沙盒下哪些能力受限，再形成书面结论；不得以"全局快捷键必须关沙盒"作为未经验证的理由。
 
+## D-013 工具条图标风格对齐参考图（2026-12-04）
+
+- **输入**：参考图用细线单色图标（空心矩形、细箭头、铅笔、棋盘格马赛克、T、图钉、下载）。
+- **选择**：仍用 SF Symbols（矢量、随系统字号与深浅色自适应，比手绘 10 个图标更稳），但按参考图调整——
+  - 画笔 `pencil.tip` → `pencil`（经典斜铅笔）
+  - 马赛克 `square.grid.3x3` → `checkerboard.rectangle`（棋盘格，更接近参考图）
+  - 长截图 `arrow.up.and.down.circle` → `arrow.up.and.down`（去外圈，回到细线感）
+  - 统一 `weight = .light`、尺寸系数 0.62、按钮间距 2 → 4pt
+- **不采用**：手绘矢量图标。当前功能集（长截图/OCR/录屏）与参考图不同，手绘要达到同等清晰度和多尺寸适配，成本与翻车风险都高于 SF Symbols。
+- **证据**：`UI/Theme.swift`、`Toolbar/ToolbarAction.swift`、`Toolbar/CaptureToolbarPanel.swift`。
+
 ## D-012 截图界面配色对齐用户参考图（2026-12-04）
 
 - **输入**：用户提供参考截图（蓝色选区边框、蓝色圆点锚点、深色 `W × H pt` 标签、浅色毛玻璃工具条）。

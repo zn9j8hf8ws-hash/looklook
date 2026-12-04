@@ -21,5 +21,9 @@ enum Theme {
     /// 工具条
     static let toolbarCornerRadius: CGFloat = 9
     static let toolbarIconColor = NSColor.labelColor
+    /// 参考图的图标是细线风格，用 light 字重贴近
+    static let toolbarSymbolWeight = NSFont.Weight.light
+    static let toolbarSymbolScale: CGFloat = 0.62
+    static let toolbarItemSpacing: CGFloat = 4
     static let toolbarDisabledAlpha: CGFloat = 0.3
 }

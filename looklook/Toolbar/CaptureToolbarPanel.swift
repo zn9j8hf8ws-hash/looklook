@@ -5,7 +5,7 @@ final class CaptureToolbarPanel: NSPanel {
 
     static let height: CGFloat = 36
     static let padding: CGFloat = 8
-    static let itemSpacing: CGFloat = 2
+    static let itemSpacing: CGFloat = 4
 
     private let actions: [ToolbarAction]
     private let iconSize: CGFloat
@@ -118,7 +118,8 @@ final class CaptureToolbarPanel: NSPanel {
         button.widthAnchor.constraint(equalToConstant: Self.buttonWidth(for: iconSize)).isActive = true
         button.heightAnchor.constraint(equalToConstant: iconSize + 4).isActive = true
 
-        let config = NSImage.SymbolConfiguration(pointSize: iconSize * 0.62, weight: .regular)
+        let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
+                                                 weight: Theme.toolbarSymbolWeight)
         if let image = NSImage(systemSymbolName: action.symbolName, accessibilityDescription: action.accessibilityLabel)?
             .withSymbolConfiguration(config) {
             button.image = image
