@@ -1495,8 +1495,14 @@ final class CaptureSession {
         if let selection {
             document.setCanvasSize(selection.size)
         }
+        let fullRedraw = ProcessInfo.processInfo.environment["LOOKLOOK_FULL_REDRAW"] != nil
         for window in overlayWindows {
-            window.contentView?.needsDisplay = true
+            guard let view = window.contentView as? SelectionOverlayView else { continue }
+            if fullRedraw {
+                view.invalidateAll()
+            } else {
+                view.refreshChrome()
+            }
         }
     }
 

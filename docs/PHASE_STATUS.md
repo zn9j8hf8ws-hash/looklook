@@ -174,6 +174,8 @@
 | 自动存 `~/Movies` + Finder 选中 | **DONE** | `--selftest-record-flow` PASS |
 | 菜单入口「录制屏幕区域…」 | **CODE COMPLETE** | 待真机验收 |
 | 截图工具条「录屏」按钮 | **DONE** | 点击结束截图并进录屏选区；`ToolbarActionTests` 3 项；D-064 |
+| 录屏选区拖动跟手 | **DONE** | 压暗改 CALayer 合成；D-065 |
+| 录制范围边框（不吃鼠标、不入镜） | **DONE** | `region-frame.png`；抽帧无红边；D-066 |
 | 音频：系统声音 + 麦克风，双开关 | **DONE** | 双轨峰值 0.198 / 0.294；`record-audio.md` |
 | 系统声音按应用过滤 | **未做** | 现在是整机混音 |
 | 鼠标指针入镜（可关） | **DONE** | `showsCursor`，默认开 |

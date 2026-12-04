@@ -17,6 +17,14 @@ enum UISelfTest {
             failures += 1
         }
 
+        let regionFrame = RegionFrameView(frame: CGRect(x: 0, y: 0, width: 400, height: 260))
+        if write(regionFrame, to: directoryURL.appendingPathComponent("region-frame.png")) {
+            print("ui-selftest: region-frame 400x260 -> ok")
+        } else {
+            print("ui-selftest: region-frame FAIL")
+            failures += 1
+        }
+
         for tool in [AnnotationTool.rect, .arrow, .pen, .mosaic, .text] {
             let panel = StylePanel(tool: tool, style: AnnotationStyle.default(for: tool))
             guard let view = panel.contentView else { failures += 1; continue }

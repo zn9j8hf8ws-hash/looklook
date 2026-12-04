@@ -445,3 +445,21 @@ HUD 是独立置顶面板，`windowNumber` 交给 `SCContentFilter(excludingWind
 工具条 `record` 按钮此前因为「未实现」被置灰（`isImplementedInCurrentStage` 白名单里没有它），点不动。现在打通：点击后先 `finish()` 结束截图会话（当前截图与标注不落盘、不进剪贴板），再由 `CaptureController` 调 `RecordingController.shared.begin()` 进录屏选区。
 
 不做「先把当前截图存下来再录屏」：一次操作只服务一个目的，混着做容易出现「点了录屏却多出一张图」的意外产物。
+
+## D-065 录屏选区改用图层合成，不再每帧整屏光栅化（2026-12-04）
+
+现象：录屏前拖选区域时明显发黏、跟手差。
+
+原因：`RecordRegionView.draw` 每帧先整屏填 35% 黑，再用 `NSColor.clear` + `.copy` 在选区处挖洞。挖洞会改变窗口的透明区域，窗口服务器每帧都要重算这块全屏透明层（4112×2658 像素），拖动事件一多就积压。
+
+改法：压暗交给 `CALayer.backgroundColor` + 一个 `fillRule = .evenOdd` 的 `CAShapeLayer` 当 mask，选区边框与提示文字也用图层。拖动时只改路径，不再重新光栅化整屏。
+
+标注层的同类优化：截图覆盖层的选区/悬停变化改为只失效「选区 + 一圈余量」的脏区，不再整屏重画（`SelectionOverlayView.refreshChrome`）。`LOOKLOOK_FULL_REDRAW=1` 可切回整屏重画做对照。
+
+## D-066 录制时显示范围边框（2026-12-04）
+
+用户反馈「开始录制后不知道在录哪一块」。之前只有 HUD 说明状态，不标范围。
+
+新增 `RecordingRegionFrame`：一个不吃鼠标、置顶的边框窗口，红色细边 + 四角白色角标（黑色描边打底），从倒计时阶段一直显示到录制结束。窗口的 `windowNumber` 与 HUD 一起交给 `SCContentFilter(excludingWindows:)` 排除，成片里不出现——已用抽帧确认边缘无红边。
+
+不吃鼠标是必须的：录制时用户要操作被录的应用，边框一旦拦截事件就没法演示了。

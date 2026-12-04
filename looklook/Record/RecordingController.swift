@@ -24,6 +24,7 @@ final class RecordingController {
     private var testCompletion: ((URL?) -> Void)?
     private var autoReveal = true
     private var audioSetup = RecordingSession.AudioSetup()
+    private var regionFrame: RecordingRegionFrame?
     private var trimWindow: TrimWindow?
     private var tempURL: URL?
     private var exportHUD: ExportHUD?
@@ -108,6 +109,11 @@ final class RecordingController {
         hud.orderFrontRegardless()
         self.hud = hud
 
+        // 范围边框：倒计时阶段就显示，让用户一眼看到要录的是哪块
+        let frame = RecordingRegionFrame(region: region)
+        frame.orderFrontRegardless()
+        regionFrame = frame
+
         isBusy = true
         if countdown <= 0 {
             startCapture()
@@ -155,7 +161,9 @@ final class RecordingController {
                 let session = RecordingSession(region: self.region, display: display, outputURL: url,
                                                audio: self.audioSetup, options: options)
                 session.scale = screen?.backingScaleFactor ?? 2
-                try await session.start(excluding: [CGWindowID(hud.windowNumber)])
+                var excluded: [CGWindowID] = [CGWindowID(hud.windowNumber)]
+                if let frame = self.regionFrame { excluded.append(CGWindowID(frame.windowNumber)) }
+                try await session.start(excluding: excluded)
                 self.session = session
                 self.startedAt = Date()
                 self.pausedTotal = 0
@@ -228,6 +236,8 @@ final class RecordingController {
             Log.capture.info("recording finished: \(result.duration, privacy: .public)s frames=\(result.frames, privacy: .public)")
             self.hud?.orderOut(nil)
             self.hud = nil
+            self.regionFrame?.orderOut(nil)
+            self.regionFrame = nil
             self.finishRecording(result)
         }
     }
@@ -323,6 +333,8 @@ final class RecordingController {
     }
 
     private func discard() {
+        regionFrame?.orderOut(nil)
+        regionFrame = nil
         closeTrimWindow()
         session?.cancel()
         session = nil

@@ -1,8 +1,13 @@
 import AppKit
+import QuartzCore
 
 /// 单块显示器上的冻结画面 + 选区 + 标注绘制。事件一律换算成 quartz 全局点后交给 CaptureSession。
 final class SelectionOverlayView: NSView {
 
+    static var drawCount = 0
+    static var lastDrawMs: Double = 0
+    /// 上一次已经画过的选区装饰区域（用于只失效必要范围，别整屏重画）
+    private var lastChrome: CGRect = .null
     weak var session: CaptureSession?
     private let captured: CapturedDisplay
     private var trackingAreaRef: NSTrackingArea?
@@ -67,7 +72,40 @@ final class SelectionOverlayView: NSView {
 
     override var isOpaque: Bool { true }
 
+    /// 选区/悬停变化时只失效装饰所在区域；整屏重画会让拖动明显发黏
+    func refreshChrome() {
+        guard let session else {
+            setNeedsDisplay(bounds)
+            return
+        }
+        var target: CGRect = .null
+        if let selection = session.selection {
+            target = localRect(selection).insetBy(dx: -92, dy: -64)
+        } else if let hover = session.hoverWindow {
+            target = localRect(hover).insetBy(dx: -8, dy: -8)
+        }
+        guard !target.isNull else {
+            // 回到「没有选区也没有悬停」：上一次的装饰得整屏抹掉
+            if !lastChrome.isNull {
+                lastChrome = .null
+                setNeedsDisplay(bounds)
+            }
+            return
+        }
+        let dirty = lastChrome.isNull ? target : lastChrome.union(target)
+        lastChrome = target
+        setNeedsDisplay(dirty.intersection(bounds))
+    }
+
+    func invalidateAll() {
+        lastChrome = .null
+        setNeedsDisplay(bounds)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        let drawStart = CACurrentMediaTime()
+        defer { SelectionOverlayView.lastDrawMs = (CACurrentMediaTime() - drawStart) * 1000 }
+        SelectionOverlayView.drawCount += 1
         guard let session, let context = NSGraphicsContext.current?.cgContext else { return }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }

@@ -32,6 +32,11 @@ if let index = arguments.firstIndex(of: "--selftest-record-click") {
     exit(RecordClickSelfTest.run(directory: directory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-capture-perf") {
+    let frames = index + 1 < arguments.count ? (Int(arguments[index + 1]) ?? 60) : 60
+    exit(MainActor.assumeIsolated { CapturePerfSelfTest.run(frames: frames) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-trim") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     exit(RecordTrimSelfTest.run(directory: directory))
