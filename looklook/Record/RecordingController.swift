@@ -195,6 +195,8 @@ final class RecordingController {
         tempURL = url
 
         Task { @MainActor in
+            // 启动中途失败时要能回收已经建好的会话（Writer / SCStream / 临时文件）
+            var starting: RecordingSession?
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
                 let point = CGPoint(x: self.region.midX, y: self.region.midY)
@@ -209,6 +211,7 @@ final class RecordingController {
                                                        clickHighlight: recording.clickHighlight)
                 let session = RecordingSession(region: self.region, display: display, outputURL: url,
                                                audio: self.audioSetup, options: options)
+                starting = session
                 session.scale = screen?.backingScaleFactor ?? 2
                 var excluded: [CGWindowID] = [CGWindowID(hud.windowNumber)]
                 if let frame = self.regionFrame { excluded.append(CGWindowID(frame.windowNumber)) }
@@ -221,8 +224,17 @@ final class RecordingController {
                 self.startTimer()
                 Log.capture.info("recording started: \(Int(self.region.width))x\(Int(self.region.height)) audio=sys\(self.audioSetup.system ? 1 : 0)mic\(self.audioSetup.microphone ? 1 : 0)")
             } catch {
+                // 倒计时阶段就已经上屏的范围框和标注画布，失败时必须一起收回，
+                // 否则屏幕上留一个摘不掉的边框，下次录制还会叠在上面
+                starting?.cancel()
+                self.countdownTimer?.invalidate()
+                self.countdownTimer = nil
                 hud.orderOut(nil)
                 self.hud = nil
+                self.regionFrame?.orderOut(nil)
+                self.regionFrame = nil
+                self.annotationPad?.orderOut(nil)
+                self.annotationPad = nil
                 self.isBusy = false
                 self.presentError(error.localizedDescription)
             }

@@ -286,20 +286,28 @@ final class ScrollCaptureController {
         var written: [URL] = []
         for (offset, range) in ranges.enumerated() {
             guard let piece = canvas.render(range: range) else {
-                presentAlert(title: "保存失败", message: "第 \(offset + 1) 段没能渲染出来。")
-                return written.isEmpty ? nil : written
+                discardPartial(written, reason: "第 \(offset + 1) 段没能渲染出来")
+                return nil
             }
             do {
                 try ImageEncoder.write(piece, to: urls[offset], format: .png)
                 written.append(urls[offset])
             } catch {
-                presentAlert(title: "保存失败", message: error.localizedDescription)
-                return written.isEmpty ? nil : written
+                discardPartial(written, reason: error.localizedDescription)
+                return nil
             }
         }
         // 分段完了就不再需要条带（接缝编辑对分段不可用）
         canvas.discardSpills()
         return written
+    }
+
+    /// 分段写盘失败时不留半套文件：删掉本次已写的那几张，再弹一条说清楚。
+    /// 不能把「只写了前两段」当成功返回，收尾条会显示「分了 3 张」骗人。
+    private static func discardPartial(_ urls: [URL], reason: String) {
+        for url in urls { try? FileManager.default.removeItem(at: url) }
+        let extra = urls.isEmpty ? "" : "，已删掉刚写好的 \(urls.count) 张"
+        presentAlert(title: "保存失败", message: reason + extra + "。整张长图没有保存，可以重试。")
     }
 
     /// 调完接缝后覆盖同一张文件，不另生成新图（避免桌面上出现两张几乎一样的长图）

@@ -7,7 +7,7 @@
 | 阶段 | 状态 | 门禁结论 |
 |---|---|---|
 | P0 审计与技术验证 | **DONE（含 BLOCKED 项）** | 工程可构建、路线有证据、未验证项已标注 |
-| P1 截图框选与工具条 | **通过（单屏 + 全屏）** | 用户 2026-12-04 人工验收通过；多显示器 BLOCKED |
+| P1 截图框选与工具条 | **通过（单屏）** | 用户 2026-12-04 人工验收通过；全屏 App 上层、多显示器均为 NOT RUN（见 B3 / B4） |
 | P2 标注与编辑 | **通过** | 36 项单测 + 自检；真机标注、样式面板、文字输入均可用 |
 | P3 贴图 | **通过** | 多贴图管理、缩放、多屏落位 |
 | P4 OCR | **通过** | Vision 识别 + 复制，不留记录 |
@@ -32,7 +32,7 @@
 |---|---|---|
 | 单屏截图、框选、工具条、双击复制稳定 | **PASS** | 用户 2026-12-04 人工验收通过 |
 | 多显示器坐标有自动化测试 | PASS | ScreenGeometryTests 10 项 |
-| 工具条无文字标签、无复制按钮 | PASS（代码层） | `ToolbarAction` 无 copy；按钮仅图标 |
+| 工具条无文字标签 | PASS（代码层） | 按钮仅图标；`ToolbarAction` 含 `.copy`（P1 之后新增，见 `ToolbarAction.swift`） |
 | 复制失败不关闭内容 | PASS（代码层） | `performCopy` 失败不入 `finish()` |
 | 无重复截图窗口/僵尸浮窗 | PASS（代码层） | `isRunning` + `didFinish` 双保险；真机待验 |
 
@@ -42,7 +42,8 @@
 |---|---|---|---|
 | 1 | 设置窗口 7 页、登录项、schemaVersion 5 + 分组容错、诊断页、菜单（⌘,） | DONE（`9632dc3`，tag `p8-slice1`） | `build/evidence/settings-*.png`、`SettingsMigrationTests` 3 项 |
 | 2 | 全量回归矩阵（25 项）、交付文档三份 | DONE（tag `p8-slice2`） | `build/evidence/regression.md`、`docs/P8_RELEASE_REPORT.md`、`docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md` |
-| 3 | 打包：版本号、Developer ID 签名、公证、DMG | **按用户要求暂停** | — |
+| 3 | 验收修复：分段保存失败、启动失败回收、GIF 内存、文档事实错误 | DONE（tag `p8-slice3`） | `docs/P8_RELEASE_REPORT.md` §9；GIF 13 秒导出峰值 523MB |
+| 4 | 打包：版本号、Developer ID 签名、公证、DMG | **按用户要求暂停** | — |
 
 回归结果：`python3 scripts/regression.py` → **25 项 0 失败**；单测 **153 项 0 失败**。详细矩阵见 `docs/P8_RELEASE_REPORT.md` §2。
 
