@@ -25,6 +25,7 @@
 | `Scroll/ScrollCaptureViewport.swift` | 采集期范围框：白圈+蓝线边框、尺寸标签、事件穿透 | 本项目 |
 | `Scroll/ScrollCaptureController.swift` | 编排、结束判定、存 PNG、Finder 选中 | 本项目 |
 | `Scroll/ScrollTestPage.swift` | 自检与单测共用的合成长页 | 本项目 |
+| `Scroll/ScrollEdgeBands.swift` | 静态边带（固定底栏）识别 | 借鉴 screen-capture-macos `stationaryEdgeInsets`（Apache-2.0） |
 
 ## 3. 关键设计
 
@@ -42,6 +43,7 @@
 - 回滚：偏移为负时不缩画布，只把下方新内容接上，已采集范围保留。
 - refresh：上一段追加的尾巴落在视口上半部分时允许重画一次——异步加载的内容常常到下一帧才画好。
 - 认不出滚动量（nil 或低置信）时把 `hasUnmatchedFrame` 置真、锚点不动，等下一帧追上来再算。
+- 固定底栏：第一次识别出滚动时用 `ScrollEdgeBands` 量出底边那条不动的带（要求带里有结构、中间区域真有位移），定下 `footerTrim`，把已拼进去的那条尾巴裁掉；之后每帧只追加到内容区底边，底栏不会每屏重复。
 
 ### 3.3 采集节拍
 

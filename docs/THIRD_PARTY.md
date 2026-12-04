@@ -40,10 +40,20 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## screen-capture-macos（Apache-2.0）
+
+- 来源：https://github.com/nasadunadu/screen-capture-macos
+- 许可：Apache License 2.0
+- 用到的部分：`ScreenCapture/LongCapture/ScrollStitcher.swift` 里 `stationaryEdgeInsets` 的静态边带识别思路（逐行同位置差分 + 行结构能量、空白行不算固定栏、中间区域必须真有位移），以及 `LongCaptureSession.swift` 里「固定底栏只出现一次」的累积裁剪（`fixedFooterTrim` / `trimOutputTail`）。
+- 改写内容：按本项目的增量画布重写为 `looklook/Scroll/ScrollEdgeBands.swift` + `ScrollCanvas.footerTrim`，没有整段照抄；阈值与惩罚项做了简化（当前只处理底栏，顶部固定栏仍靠估算器「丢最差 1/3 行」扛）。
+- Apache-2.0 要求保留声明与变更说明：本文件即为声明，变更见上一条与 `DECISIONS.md` D-076。
+
 ## 只用思路、未复制代码
 
 - `macshot`（GPL-3.0）：只读了长截图的交互组织方式，未复制任何代码。
-- `nasadudandu/screen-capture-macos`（Apache-2.0）：仓库 zip 拉不下来（404），未取到源码，暂未参考。
+- `ShareX`（GPL-3.0）：读了它的滚动截图文档与算法说明（抓帧之间合成、auto ignore bottom edge、前两张比对判结束），代码一行未取。GPL 会传染，即便只是复制函数体也不能用。
+- `screenshot-stitcher`（Python/OpenCV）：只借「重叠不可靠时挑低结构行做接缝」的思路，未取代码。
+- `nasadudanadu/screen-capture`（无此仓库）：404，与上一个是两个名字，别混。
 
 ## 依赖
 

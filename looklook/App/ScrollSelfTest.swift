@@ -114,7 +114,33 @@ enum ScrollSelfTest {
         let stickyEstimate = ScrollOffsetEstimator.estimate(current: stickySecond, previous: stickyFirst)
         let stickyOffset = stickyEstimate?.offset ?? -9999
 
-        // ---- 3. 真实抓屏 + 静止
+        // ---- 3. 固定底栏：每帧底部 90px 不变，拼出来不该重复这条栏
+        let footer = ScrollTestPage.header(width: page.width, height: 90)
+        func withFooter(_ frame: CGImage) -> CGImage {
+            let context = CGContext(data: nil, width: frame.width, height: frame.height, bitsPerComponent: 8,
+                                    bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(frame, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+            context.draw(footer, in: CGRect(x: 0, y: 0, width: footer.width, height: footer.height))
+            return context.makeImage()!
+        }
+        let footerTops = [0, 300, 660]
+        let footerCanvas = ScrollCanvas()
+        footerCanvas.start(with: withFooter(crop(page, top: footerTops[0], height: frameHeight)), scale: 1)
+        for top in footerTops.dropFirst() {
+            footerCanvas.add(withFooter(crop(page, top: top, height: frameHeight)))
+        }
+        let footerHeight = footerCanvas.height
+        let footerTrim = footerCanvas.footerTrim
+        var footerDiff = 1.0
+        if let footerImage = footerCanvas.image,
+           let footerTruth = Optional(crop(page, top: 0, height: footerImage.height)),
+           let diff = pixelDifference(footerImage, footerTruth) {
+            footerDiff = diff
+            write(footerImage, to: dir.appendingPathComponent("scroll-sticky-footer.png"))
+        }
+
+        // ---- 4. 真实抓屏 + 静止
         var realCropSize = "n/a"
         var realOffset = -9999
         var realTall: CGSize = .zero
@@ -148,6 +174,12 @@ enum ScrollSelfTest {
             "",
             "- 真实滚动量 420，识别为 \(stickyOffset)，置信度 \(String(format: "%.2f", stickyEstimate?.confidence ?? 0))",
             "",
+            "## 固定底栏（90px 每帧不变）",
+            "",
+            "- 识别出的固定栏高度：\(footerTrim) px（应为 90）",
+            "- 拼出：`scroll-sticky-footer.png`（\(page.width)×\(footerHeight)，期望 \(660 + frameHeight - 90)）",
+            "- 与原图平均差：\(String(format: "%.4f", footerDiff))",
+            "",
             "## 真实抓屏",
             "",
             "- 选区 600×400 点 → 像素块：\(realCropSize)",
@@ -160,6 +192,7 @@ enum ScrollSelfTest {
 
         let passed = offsets == expected && overall < 0.02 && worstSeam < 0.05
             && stickyOffset == 420 && realOffset == 0
+            && footerTrim == 90 && footerHeight == 660 + frameHeight - 90 && footerDiff < 0.02
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1
     }
