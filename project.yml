@@ -38,6 +38,7 @@ targets:
     info:
       path: looklook/Info.plist
       properties:
+        CFBundleIconFile: AppIcon
         CFBundleName: looklook
         CFBundleDisplayName: looklook
         CFBundleShortVersionString: $(MARKETING_VERSION)
