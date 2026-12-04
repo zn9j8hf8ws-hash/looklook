@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
-        let captureItem = NSMenuItem(title: "截屏　⌥A", action: #selector(capture), keyEquivalent: "")
+        let captureItem = NSMenuItem(title: "截屏　⌥L", action: #selector(capture), keyEquivalent: "")
         captureItem.target = self
         menu.addItem(captureItem)
 

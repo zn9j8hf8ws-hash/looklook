@@ -33,7 +33,7 @@ xcodebuild -project looklook.xcodeproj -scheme looklook -configuration Debug \
 
 ## 当前可用操作
 
-- `⌥A`：开始截图（可在代码中改，设置界面在 P8）
+- `⌥L`：开始截图（可在代码中改，设置界面在 P8）
 - 拖拽框选；八个锚点调整；方向键微调 1pt，`Shift`+方向键 10pt
 - 单击不拖：吸附鼠标下的窗口
 - 双击选区 / `Return`：复制合成图到剪贴板并关闭

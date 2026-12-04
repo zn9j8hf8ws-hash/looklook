@@ -54,6 +54,13 @@
 - **现状**：当前构建未启用 App Sandbox（`ENABLE_HARDENED_RUNTIME=YES`，无 sandbox entitlement）。
 - **待办**：在 P3（贴图 + 任意目录保存）落地前，用真实场景验证沙盒下哪些能力受限，再形成书面结论；不得以"全局快捷键必须关沙盒"作为未经验证的理由。
 
+## D-011 主快捷键改为 ⌥L（2026-12-04，用户决定）
+
+- **问题**：基线默认 ⌥A；用户要求改为 `Option + L`。
+- **坑**：KeyboardShortcuts 把默认值写进了 UserDefaults（`KeyboardShortcuts_looklook.capture`），只改 `default:` 不会生效，必须做一次迁移。
+- **选择**：默认值改 `.l`；`HotkeyCenter.migrateLegacyShortcutIfNeeded()` 用一次性标记 `looklook.shortcutMigratedToOptionL` 覆盖旧值，之后用户在设置里自定义不会被再次覆盖。
+- **证据**：`--print-shortcut` 输出 `⌥L`；`defaults read` 为 `carbonKeyCode 37 / carbonModifiers 2048`。
+
 ## D-010 每次截图必须从零开始，不复用上次选区（2026-12-04，用户决定）
 
 - **问题**：首版按基线 §10.5 默认开启 `rememberLastSelection`，导致每次按 ⌥A 都带回上次的选区与工具条，用户认为不是"全新截图"。
