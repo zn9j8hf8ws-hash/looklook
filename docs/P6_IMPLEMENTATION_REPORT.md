@@ -136,3 +136,23 @@
 8. 停止录制后应弹「裁剪录制」窗口，预览有画面、能播放；拖播放头到某处点「设为起点」，再拖到后面点「设为终点」，两个标签随之变化。
 9. 点「保存裁剪」→ 转圈 → Finder 出现成片，时长等于区间长度；`$TMPDIR` 下 `looklook-record-*` 应已清空。
 10. 再录一次，直接点「使用原片」，成片时长应等于录制时长（不裁剪）。
+
+## 4.6 「标注」入口可见性修复（2026-12-04）
+
+用户实测反馈看不到标注入口。定位结果是按钮真的没显示，不是用户没找到：`RecordingHUD.show(text:detail:)` 会把「暂停 / 标注」一并隐藏，而启动采集时的调用顺序是「先露控件、再改文案」，文案那一下把控件又藏了回去，整个录制过程只剩「停止 / 丢弃」。
+
+修复后 HUD 状态只有两条显式路径：
+
+| 阶段 | HUD 内容 |
+| --- | --- |
+| 倒计时 | 红点 + 秒数 + 「n 秒后开始录制」+ 停止 / 丢弃 |
+| 录制中 | 红点 + 计时 + 「录制中」+ **标注 / 暂停 / 停止 / 丢弃** |
+| 标注态 | 红点 + 计时 + 箭头 / 方框 / 清空 / 完成 |
+
+实拍证据（真起录制、整屏截图，不是离屏渲染）：
+
+- `build/evidence/record-live-screen.png`：录制中 HUD，四个按钮齐全。
+- `build/evidence/record-live-annotate.png`：进标注态后 HUD 切成箭头/方框/清空/完成，屏幕上一条红色箭头已经画出来。
+- `build/evidence/hud-live-crop.png`、`hud-live-annotate-crop.png`：同上两张的 HUD 局部放大。
+
+回归测试 `RecordingMarkTests` 增至 8 项，其中 `testHUDShowsAnnotateWhenCaptureStarts` 锁「改文案不能把暂停/标注藏回去」，`testHUDHidesControlsDuringCountdown` 锁倒计时只留停止/丢弃。全量 121 项通过。

@@ -168,6 +168,7 @@ final class RecordingController {
         }
         var remaining = countdown
         hud.show(text: "\(remaining)", detail: "\(remaining) 秒后开始录制")
+        hud.hideControls()
         countdownTimer?.invalidate()
         countdownTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
             Task { @MainActor in
@@ -175,6 +176,7 @@ final class RecordingController {
                 remaining -= 1
                 if remaining > 0 {
                     self.hud?.show(text: "\(remaining)", detail: "\(remaining) 秒后开始录制")
+                    self.hud?.hideControls()
                 } else {
                     timer.invalidate()
                     self.countdownTimer = nil
@@ -186,8 +188,8 @@ final class RecordingController {
 
     private func startCapture() {
         guard let hud else { return }
-        hud.showControls()
         hud.show(text: "00:00", detail: "正在启动…")
+        hud.showControls()
         let url = Self.tempURL()
         outputURL = url
         tempURL = url
@@ -437,6 +439,10 @@ final class RecordingController {
             self?.stop()
         }
     }
+
+    /// 自检用：外部直接切标注态 / 拿到画布
+    func toggleAnnotationModeForSelfTest() { toggleAnnotationMode() }
+    var annotationPadForSelfTest: AnnotationPadWindow? { annotationPad }
 
     /// 标注态开关：进去吃鼠标（可以画），出来把鼠标还给被录的应用
     private func toggleAnnotationMode() {

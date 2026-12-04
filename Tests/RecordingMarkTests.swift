@@ -97,4 +97,30 @@ final class RecordingMarkTests: XCTestCase {
         XCTAssertFalse(store.append(mark(), at: 0))
         XCTAssertEqual(store.count, 0)
     }
+
+    /// 回归：录制真正开始时，show(text:) 之后必须还能看到「标注」
+    @MainActor func testHUDShowsAnnotateWhenCaptureStarts() {
+        let hud = RecordingHUD()
+        // 启动那一刻：倒计时刚藏起来，紧接着要露出
+        hud.hideControls()
+        hud.show(text: "00:00", detail: "正在启动…")
+        XCTAssertFalse(hud.controlsVisible, "hideControls 之后应还没露出")
+
+        hud.showControls()
+        XCTAssertTrue(hud.controlsVisible, "开始录制后标注/暂停必须可见")
+
+        // 计时刷新改文案不能把按钮再藏回去（这就是之前的 bug）
+        hud.show(text: "00:01", detail: "正在启动…")
+        hud.update(elapsed: 1, paused: false)
+        XCTAssertTrue(hud.controlsVisible)
+    }
+
+    /// 回归：倒计时阶段只留停止/丢弃
+    @MainActor func testHUDHidesControlsDuringCountdown() {
+        let hud = RecordingHUD()
+        hud.showControls()
+        hud.show(text: "3", detail: "3 秒后开始录制")
+        hud.hideControls()
+        XCTAssertFalse(hud.controlsVisible)
+    }
 }

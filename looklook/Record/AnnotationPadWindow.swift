@@ -66,6 +66,9 @@ final class AnnotationPadView: NSView {
     }
 
     fileprivate var marks: [Displayed] = []
+
+    /// 只读的标记数量，供自检与诊断使用。
+    var markCount: Int { marks.count }
     private var drafting: RecordingMark?
     private var anchor: CGPoint?
     private var fadeTimer: Timer?

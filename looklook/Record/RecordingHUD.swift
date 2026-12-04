@@ -158,9 +158,16 @@ final class RecordingHUD: NSPanel {
     func show(text: String, detail: String) {
         timeLabel.stringValue = text
         statusLabel.stringValue = detail
+    }
+
+    /// 倒计时等阶段把暂停/标注收起来，只留停止和丢弃
+    func hideControls() {
         pauseButton.isHidden = true
         annotateButton.isHidden = true
     }
+
+    /// 供单测断言：暂停/标注两个按钮当前是否露出
+    var controlsVisible: Bool { !pauseButton.isHidden && !annotateButton.isHidden }
 
     func showControls() {
         pauseButton.isHidden = false

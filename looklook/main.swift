@@ -37,6 +37,16 @@ if let index = arguments.firstIndex(of: "--selftest-capture-perf") {
     exit(MainActor.assumeIsolated { CapturePerfSelfTest.run(frames: frames) })
 }
 
+if let index = arguments.firstIndex(of: "--selftest-record-live-shot") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { RecordLiveShotSelfTest.run(directory: directory) })
+}
+
+if let index = arguments.firstIndex(of: "--selftest-annotate-pad") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { AnnotatePadSelfTest.run(directory: directory) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-record-annotate") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     exit(RecordAnnotationSelfTest.run(directory: directory))

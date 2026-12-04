@@ -482,3 +482,15 @@ HUD 是独立置顶面板，`windowNumber` 交给 `SCContentFilter(excludingWind
 
 1. 截图工具条点「录屏」不再弹录屏选区：当前选区直接用，省掉第二次框选。选区为空、过小、或跨屏（录制仍是单屏能力）时才退回框选。
 2. 「保存裁剪」原先固定写 `~/Movies`，现在弹 `NSSavePanel`：默认目录 `~/Movies`、默认文件名沿用命名模板，可改目录和文件名；取消则保留临时文件、窗口不关。自检模式跳过面板直接落盘。
+
+## D-069 「标注」按钮被自己人藏掉：show() 顺手 hide，启动路径再也没露出来（2026-12-04）
+
+用户验收反馈「标注在哪里 我怎么没有看到」——不是找不到入口，是**真没显示**。
+
+原因：`RecordingHUD.show(text:detail:)` 里顺手把 `pauseButton` 和 `annotateButton` 都设成 `isHidden = true`（本意只是倒计时阶段收起）。而 `startCapture()` 的调用顺序是 `showControls()` → `show(text:"00:00", detail:"正在启动…")`，后一句又把刚露出的两个按钮藏回去；之后 `update(elapsed:paused:)` 只改文字不改显隐，于是整场录制只剩「停止 / 丢弃」，暂停和标注全程不可见。
+
+修法：`show(text:detail:)` 只改文案，不再管按钮；显隐收敛到两个显式方法 `showControls()` / `hideControls()`。倒计时阶段主动 `hideControls()`，开始采集时 `showControls()` 放在 `show(...)` **之后**，顺序不再决定结果。
+
+代价与教训：`show()` 兼管文案和显隐，让「谁最后调用谁说了算」变成隐式契约，一次性 UI 状态也被写成了副作用。凡是「显示文案」和「显示控件」混在一个方法里，都要怀疑一遍。回归测试 `testHUDShowsAnnotateWhenCaptureStarts` 锁住「改文案不能把按钮藏回去」。
+
+同时补了两条实拍自检，避免再靠离屏渲染自证：`--selftest-annotate-pad`（向浮层喂合成鼠标事件，截浮层窗口数红像素）、`--selftest-record-live-shot`（真起一次录制，1.4s 与 2.6s 各整屏截一张，第二张进标注态画一条箭头），出图 `record-live-screen.png` / `record-live-annotate.png`。
