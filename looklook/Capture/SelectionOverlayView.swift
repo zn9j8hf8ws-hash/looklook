@@ -367,6 +367,14 @@ final class SelectionOverlayView: NSView {
         window?.invalidateCursorRects(for: self)
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        if textEditor != nil {
+            endTextEditing(commit: true)
+            return
+        }
+        session?.handleRightMouseDown(at: currentQuartzPoint())
+    }
+
     override func mouseDragged(with event: NSEvent) {
         session?.handleMouseDragged(to: currentQuartzPoint())
     }

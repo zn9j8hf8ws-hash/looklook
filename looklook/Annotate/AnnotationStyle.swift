@@ -69,6 +69,10 @@ struct RGBAColor: Codable, Equatable {
 }
 
 struct AnnotationStyle: Codable, Equatable {
+    /// 粗细范围：1pt 到 50pt，连续无级（用户 2026-12-04：最细像发丝，最粗像粗笔刷）
+    static let maxLineWidth: Double = 50
+    static let minLineWidth: Double = 1
+
     var color: RGBAColor = .red
     var lineWidth: Double = 3
 

@@ -175,8 +175,19 @@ final class CaptureSession {
             return
         }
 
-        // 绘制工具
+        // 绘制工具下点到已有对象：切换到选择并拖动它（Snipaste 也是这样）
         if currentTool != .select {
+            if let object = document.object(at: canvas) {
+                document.beginMutation()
+                document.select(object.id)
+                mode = .movingObject(origin: canvas, original: object)
+                isDragging = true
+                currentTool = .select
+                hideStylePanel()
+                refreshToolbarState()
+                refresh()
+                return
+            }
             beginDrawing(at: canvas)
             return
         }
@@ -272,7 +283,14 @@ final class CaptureSession {
             let bounds = CGRect(origin: .zero, size: original.tool == .arrow ? canvasSize : canvasSize)
             switch original.tool {
             case .rect, .mosaic, .text:
-                resized.rect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+                let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+                if original.tool == .text, original.rect.height > 1 {
+                    let ratio = newRect.height / original.rect.height
+                    resized.style.fontSize = min(160, max(8, original.style.fontSize * ratio))
+                    resized.rect = newRect
+                } else {
+                    resized.rect = newRect
+                }
             case .arrow:
                 if original.points.count >= 2 {
                     var points = original.points
@@ -422,6 +440,10 @@ final class CaptureSession {
             return
         }
         document.update(object)
+        // Snipaste 行为：画完一个就回到选择模式，对象保持选中，方便马上拖/缩放/旋转
+        currentTool = .select
+        hideStylePanel()
+        refreshToolbarState()
     }
 
     /// 文字编辑器提交
@@ -438,6 +460,8 @@ final class CaptureSession {
         }
         document.update(object)
         document.select(objectID)
+        currentTool = .select
+        refreshToolbarState()
         refresh()
         showStylePanel()
     }
@@ -692,26 +716,57 @@ final class CaptureSession {
         stylePanel = panel
     }
 
-    /// 滚轮改粗细/字号（用户 2026-12-04 要求）
+    /// 滚轮改粗细/字号：连续无级，不需要点面板；选择工具下改当前选中的对象
     func handleScroll(delta: CGFloat) {
-        guard currentTool != .select, delta != 0 else { return }
+        guard delta != 0 else { return }
+
+        if currentTool == .select {
+            guard var object = document.selectedObject else { return }
+            let step = Double(delta)
+            switch object.tool {
+            case .rect, .arrow, .pen:
+                object.style.lineWidth = min(AnnotationStyle.maxLineWidth, max(AnnotationStyle.minLineWidth, object.style.lineWidth + step))
+            case .text:
+                object.style.fontSize = min(160, max(8, object.style.fontSize + step))
+            case .mosaic:
+                object.style.mosaicStrength = min(1, max(0.05, object.style.mosaicStrength + step * 0.05))
+            case .select:
+                return
+            }
+            document.update(object)
+            refresh()
+            return
+        }
+
         var updated = style(for: currentTool)
-        let step: Double = delta > 0 ? 1 : -1
+        let step = Double(delta)
         switch currentTool {
-        case .rect, .arrow:
-            updated.lineWidth = min(20, max(1, updated.lineWidth + step))
-        case .pen:
-            updated.lineWidth = min(40, max(2, updated.lineWidth + step))
+        case .rect, .arrow, .pen:
+            updated.lineWidth = min(AnnotationStyle.maxLineWidth, max(AnnotationStyle.minLineWidth, updated.lineWidth + step))
         case .text:
-            updated.fontSize = min(96, max(8, updated.fontSize + step))
+            updated.fontSize = min(160, max(8, updated.fontSize + step))
         case .mosaic:
-            updated.mosaicStrength = min(1, max(0.1, updated.mosaicStrength + step * 0.1))
+            updated.mosaicStrength = min(1, max(0.05, updated.mosaicStrength + step * 0.05))
         case .select:
             return
         }
         updateStyle(updated, for: currentTool)
         stylePanel?.update(style: updated)
         refresh()
+    }
+
+    /// 右键 = 结束当前这次操作（文字录入 → 正在绘制 → 选中态 → 退出截图）
+    func handleRightMouseDown(at point: CGPoint) {
+        if case .drawing = mode {
+            cancelCurrentDrawing()
+            return
+        }
+        if document.selectedID != nil {
+            document.select(nil)
+            hideStylePanel()
+            return
+        }
+        finish()
     }
 
     /// 选中对象右上角的删除按钮（画布坐标）

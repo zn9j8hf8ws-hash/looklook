@@ -129,28 +129,23 @@ final class StylePanel: NSPanel {
 
         switch tool {
         case .rect:
-            row.addArrangedSubview(dots(values: [1, 2, 3, 5, 8], current: style.lineWidth,
-                                        minDot: 5, maxDot: 14) { self.style.lineWidth = $0 })
+            row.addArrangedSubview(thicknessDot(style.lineWidth, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(fillButton())
             row.addArrangedSubview(cornerDots())
 
         case .arrow:
-            row.addArrangedSubview(dots(values: [1, 2, 3, 5, 8], current: style.lineWidth,
-                                        minDot: 5, maxDot: 14) { self.style.lineWidth = $0 })
+            row.addArrangedSubview(thicknessDot(style.lineWidth, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(makeArrowShapes())
 
         case .pen:
-            row.addArrangedSubview(dots(values: [2, 4, 6, 10, 14], current: style.lineWidth,
-                                        minDot: 5, maxDot: 16) { self.style.lineWidth = $0 })
+            row.addArrangedSubview(thicknessDot(style.lineWidth, limit: AnnotationStyle.maxLineWidth))
 
         case .mosaic:
-            row.addArrangedSubview(dots(values: [0.2, 0.5, 0.85], current: style.mosaicStrength,
-                                        minDot: 6, maxDot: 15) { self.style.mosaicStrength = $0 })
+            row.addArrangedSubview(thicknessDot(style.mosaicStrength * AnnotationStyle.maxLineWidth, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(makeMosaicModes())
 
         case .text:
-            row.addArrangedSubview(dots(values: [12, 16, 20, 28, 36], current: style.fontSize,
-                                        minDot: 6, maxDot: 15) { self.style.fontSize = $0 })
+            row.addArrangedSubview(thicknessDot(style.fontSize / 3, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(toggle("B", on: style.bold, bold: true) { self.style.bold = $0 })
             row.addArrangedSubview(toggle("I", on: style.italic) { self.style.italic = $0 })
             row.addArrangedSubview(fontPopup())
@@ -217,28 +212,13 @@ final class StylePanel: NSPanel {
         return box
     }
 
-    /// 用圆点直径表示粗细/字号/强度，不写数字
-    private func dots(values: [Double],
-                      current: Double,
-                      minDot: CGFloat,
-                      maxDot: CGFloat,
-                      apply: @escaping (Double) -> Void) -> NSView {
-        let stack = NSStackView()
-        stack.orientation = .horizontal
-        stack.spacing = 2
-        let nearest = values.enumerated().min { abs($0.element - current) < abs($1.element - current) }?.offset ?? 0
-        for (index, value) in values.enumerated() {
-            let ratio = values.count > 1 ? CGFloat(index) / CGFloat(values.count - 1) : 0
-            let dot = DotButton(diameter: minDot + (maxDot - minDot) * ratio, highlighted: index == nearest)
-            dot.toolTip = String(format: "%.0f", value)
-            dot.onTap = { [weak self] in
-                guard let self else { return }
-                apply(value)
-                self.onChange?(self.style)
-            }
-            stack.addArrangedSubview(dot)
-        }
-        return stack
+    /// 单个圆点：直径就是当前粗细（连续，无档位），滚轮在旁边滚动即可改
+    private func thicknessDot(_ value: Double, limit: Double) -> NSView {
+        let ratio = max(0, min(1, value / limit))
+        let diameter = 4 + 18 * CGFloat(ratio)
+        let dot = DotButton(diameter: diameter, highlighted: false)
+        dot.toolTip = "滚动滚轮调整粗细"
+        return dot
     }
 
     private func fillButton() -> NSButton {
@@ -279,7 +259,6 @@ final class StylePanel: NSPanel {
         row.spacing = 1
         for head in ArrowHead.allCases {
             let button = ArrowShapeButton(head: head)
-            button.isChosen = head == style.arrowHead
             button.onTap = { [weak self] in
                 guard let self else { return }
                 self.style.arrowHead = head
