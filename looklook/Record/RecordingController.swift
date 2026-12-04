@@ -143,8 +143,11 @@ final class RecordingController {
                 let geometry = ScreenGeometry(primaryHeight: NSScreen.screens.first?.frame.height ?? display.frame.maxY)
                 let appKitPoint = geometry.appKitPoint(fromQuartz: point)
                 let screen = NSScreen.screens.first { $0.frame.contains(appKitPoint) }
+                let recording = SettingsStore.shared.settings.recording
+                let options = RecordingSession.Options(showCursor: recording.showCursor,
+                                                       clickHighlight: recording.clickHighlight)
                 let session = RecordingSession(region: self.region, display: display, outputURL: url,
-                                               audio: self.audioSetup)
+                                               audio: self.audioSetup, options: options)
                 session.scale = screen?.backingScaleFactor ?? 2
                 try await session.start(excluding: [CGWindowID(hud.windowNumber)])
                 self.session = session

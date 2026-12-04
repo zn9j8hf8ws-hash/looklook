@@ -6,6 +6,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var clickThroughItem: NSMenuItem?
     private var systemAudioItemRef: NSMenuItem?
+    private var cursorItemRef: NSMenuItem?
+    private var highlightItemRef: NSMenuItem?
     private var microphoneItemRef: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -48,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordItem.target = self
         menu.addItem(recordItem)
 
-        let soundRoot = NSMenuItem(title: "录制声音", action: nil, keyEquivalent: "")
+        let soundRoot = NSMenuItem(title: "录制选项", action: nil, keyEquivalent: "")
         let soundMenu = NSMenu()
         let systemAudioItem = NSMenuItem(title: "系统声音", action: #selector(toggleSystemAudio), keyEquivalent: "")
         systemAudioItem.target = self
@@ -58,6 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         micItem.target = self
         micItem.state = SettingsStore.shared.settings.recording.microphone ? .on : .off
         soundMenu.addItem(micItem)
+        soundMenu.addItem(.separator())
+        let cursorItem = NSMenuItem(title: "显示鼠标指针", action: #selector(toggleCursor), keyEquivalent: "")
+        cursorItem.target = self
+        cursorItem.state = SettingsStore.shared.settings.recording.showCursor ? .on : .off
+        soundMenu.addItem(cursorItem)
+        let highlightItem = NSMenuItem(title: "点击高亮", action: #selector(toggleClickHighlight), keyEquivalent: "")
+        highlightItem.target = self
+        highlightItem.state = SettingsStore.shared.settings.recording.clickHighlight ? .on : .off
+        soundMenu.addItem(highlightItem)
+        cursorItemRef = cursorItem
+        highlightItemRef = highlightItem
         soundRoot.submenu = soundMenu
         menu.addItem(soundRoot)
         systemAudioItemRef = systemAudioItem
@@ -139,6 +152,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePinClickThrough() {
         PinManager.shared.toggleClickThrough()
         clickThroughItem?.state = PinManager.shared.isClickThrough ? .on : .off
+    }
+
+    @objc private func toggleCursor() {
+        SettingsStore.shared.update { $0.recording.showCursor.toggle() }
+        cursorItemRef?.state = SettingsStore.shared.settings.recording.showCursor ? .on : .off
+    }
+
+    @objc private func toggleClickHighlight() {
+        let turningOn = !SettingsStore.shared.settings.recording.clickHighlight
+        SettingsStore.shared.update { $0.recording.clickHighlight = turningOn }
+        highlightItemRef?.state = turningOn ? .on : .off
+        guard turningOn, !ClickMonitor.isTrusted else { return }
+        let alert = NSAlert()
+        alert.messageText = "点击高亮需要辅助功能授权"
+        alert.informativeText = "没有授权时，录制仍会正常进行，只是画面上不会出现点击光圈。\n\n授权路径：系统设置 → 隐私与安全性 → 辅助功能，勾选 looklook。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "先这样")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+        }
     }
 
     @objc private func toggleSystemAudio() {

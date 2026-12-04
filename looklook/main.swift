@@ -27,6 +27,11 @@ if let index = arguments.firstIndex(of: "--selftest-record-audio") {
     exit(RecordAudioSelfTest.run(directory: directory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-record-click") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(RecordClickSelfTest.run(directory: directory))
+}
+
 if arguments.contains("--selftest-record-flow") {
     exit(RecordFlowSelfTest.run())
 }

@@ -29,6 +29,9 @@ struct RecordingSettings: Codable, Equatable {
     var systemAudio: Bool = true
     /// 麦克风默认关：涉及隐私，且会和系统声音叠成回声
     var microphone: Bool = false
+    var showCursor: Bool = true
+    /// 点击高亮需要辅助功能授权；没授权时会自动跳过
+    var clickHighlight: Bool = true
 }
 
 struct GeneralSettings: Codable, Equatable {

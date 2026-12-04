@@ -13,6 +13,11 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         case idle, recording, paused, finishing
     }
 
+    struct Options: Equatable {
+        var showCursor = true
+        var clickHighlight = true
+    }
+
     struct AudioSetup: Equatable {
         var system = true
         var microphone = false
@@ -56,6 +61,11 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
     private var systemAudioFrames = 0
     private var micAudioFrames = 0
 
+    private let options: Options
+    private let clickMonitor = ClickMonitor()
+    private var clicks: [(time: CMTime, point: CGPoint)] = []
+    private let clicksLock = NSLock()
+
     private var onFinished: ((Result?) -> Void)?
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private var cropRect: CGRect?
@@ -64,11 +74,13 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
 
     var scale: CGFloat = 2
 
-    init(region: CGRect, display: SCDisplay, outputURL: URL, audio: AudioSetup = AudioSetup()) {
+    init(region: CGRect, display: SCDisplay, outputURL: URL,
+         audio: AudioSetup = AudioSetup(), options: Options = Options()) {
         self.region = region
         self.display = display
         self.outputURL = outputURL
         self.audio = audio
+        self.options = options
         super.init()
     }
 
@@ -152,7 +164,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.queueDepth = 5
-        configuration.showsCursor = false
+        configuration.showsCursor = options.showCursor
         configuration.capturesAudio = audio.system
         configuration.sampleRate = 48000
         configuration.channelCount = 2
@@ -173,10 +185,43 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             microphone.start()
         }
+        startClickMonitoring()
         state = .recording
     }
 
     // MARK: - 暂停 / 恢复 / 结束
+
+    /// 点击高亮要「辅助功能」授权，没有就只录画面和指针
+    private func startClickMonitoring() {
+        guard options.clickHighlight else { return }
+        guard ClickMonitor.isTrusted else {
+            Log.capture.info("click highlight skipped: no accessibility permission")
+            return
+        }
+        clickMonitor.start { [weak self] click in
+            self?.recordClick(hostTime: click.time, point: click.point)
+        }
+    }
+
+    /// 把点击时刻换算到成片时间轴，暂停期间和录制区外的点击直接丢
+    private func recordClick(hostTime: CMTime, point: CGPoint) {
+        guard state == .recording, let startPTS else { return }
+        guard region.contains(point) else { return }
+        let adjusted = CMTimeSubtract(CMTimeSubtract(hostTime, startPTS), pausedAccumulated)
+        if CMTimeCompare(adjusted, .zero) < 0 { return }
+        clicksLock.lock()
+        clicks.append((adjusted, point))
+        clicksLock.unlock()
+    }
+
+    /// 自检用：不依赖辅助功能授权，直接塞一个点击
+    func injectClick(at point: CGPoint, after delay: TimeInterval) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            let now = CMClockGetTime(CMClockGetHostTimeClock())
+            self.recordClick(hostTime: now, point: point)
+        }
+    }
 
     func pause() {
         guard state == .recording else { return }
@@ -207,6 +252,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self else { return }
             Log.capture.info("record finish: stopping stream")
             self.microphone.stop()
+            self.clickMonitor.stop()
             try? await self.stream?.stopCapture()
             Log.capture.info("record finish: stream stopped, frames=\(self.frameCount, privacy: .public)")
             self.input?.markAsFinished()
@@ -229,6 +275,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func cancel() {
         microphone.stop()
+        clickMonitor.stop()
         Task {
             try? await stream?.stopCapture()
             writer?.cancelWriting()
@@ -269,7 +316,8 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         let sourceImage = CIImage(cvPixelBuffer: source)
         let cropped = sourceImage.cropped(to: cropRect)
             .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
-        ciContext.render(cropped, to: destination,
+        let composed = overlayClicks(on: cropped, at: adjusted)
+        ciContext.render(composed, to: destination,
                          bounds: CGRect(origin: .zero, size: outSize),
                          colorSpace: CGColorSpaceCreateDeviceRGB())
 
@@ -298,6 +346,27 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         } else {
             Log.capture.error("audio append failed mic=\(isMic, privacy: .public) \(String(describing: (self.writer?.error as NSError?)?.userInfo), privacy: .public)")
         }
+    }
+
+    /// 把 0.5 秒内的点击光圈叠到这一帧上
+    private func overlayClicks(on image: CIImage, at time: CMTime) -> CIImage {
+        guard options.clickHighlight else { return image }
+        clicksLock.lock()
+        clicks.removeAll { CMTimeGetSeconds(CMTimeSubtract(time, $0.time)) > ClickHighlight.duration + 0.1 }
+        let active = clicks
+        clicksLock.unlock()
+        guard !active.isEmpty else { return image }
+
+        var result = image
+        let ringCG = ClickHighlight.ringImage()
+        for click in active {
+            let elapsed = CMTimeGetSeconds(CMTimeSubtract(time, click.time))
+            guard let frame = ClickHighlight.frame(point: click.point, region: region,
+                                                   outputSize: outSize, elapsed: elapsed),
+                  let ringCG else { continue }
+            result = ClickHighlight.composite(ring: ringCG, over: result, frame: frame)
+        }
+        return result
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
