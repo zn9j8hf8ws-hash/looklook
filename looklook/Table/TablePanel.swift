@@ -151,6 +151,8 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         let table = NSTableView()
         table.style = .plain
         table.rowHeight = 24
+        table.intercellSpacing = NSSize(width: 0, height: 0)
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         table.usesAlternatingRowBackgroundColors = true
         table.allowsMultipleSelection = false
         table.dataSource = self
@@ -221,12 +223,25 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         for index in 0..<grid.columnCount {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("c\(index)"))
             column.title = "列 \(index + 1)"
+            column.headerCell.font = Theme.Typography.caption
             column.width = 96
             table.addTableColumn(column)
         }
         table.frame = NSRect(x: 0, y: 0,
                             width: CGFloat(grid.columnCount) * 96,
-                            height: max(120, CGFloat(grid.rowCount) * table.rowHeight))
+                            height: CGFloat(grid.rowCount) * table.rowHeight)
+        fitHeightToContent()
+    }
+
+    /// 高度跟着内容走：标题 12+17+8 / 表格行 / 8 / 两排按钮 / 12 底边。
+    /// 行数少时不再留一大块空，行数多时最多长到 520 再滚动（用户 2026-12-04 认可方向）
+    private func fitHeightToContent() {
+        // 37 标题 / 表头 24 / 表格与按钮之间 8 / 按钮两排 26+8+24 / 底边 12
+        let chrome: CGFloat = 37 + 24 + 8 + 26 + 8 + 24 + 12
+        let rowsHeight = CGFloat(grid.rowCount) * 24
+        let height = min(520, max(200, chrome + rowsHeight))
+        setContentSize(NSSize(width: Self.width, height: height))
+        contentView?.layoutSubtreeIfNeeded()
     }
 
     private func rowStack(_ views: [NSView]) -> NSStackView {
@@ -299,22 +314,32 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
 }
 
 
-/// 表格面板里的可编辑单元格：一个铺满的 NSTextField，点一下就能改。
+/// 表格面板里的可编辑单元格：一个点一下就能改的 NSTextField。
+///
+/// 用约束钉住，而不是 frame + autoresizing：后者在 NSTableView 复用单元格时
+/// 拿不到最终高度，文字会贴在格子顶上（用户 2026-12-04 指出的就是这个问题）。
 final class TableCellView: NSView {
 
     let field: NSTextField
 
     override init(frame frameRect: NSRect) {
-        field = NSTextField(frame: NSRect(x: 4, y: 2, width: max(0, frameRect.width - 8), height: max(0, frameRect.height - 4)))
+        field = NSTextField(frame: .zero)
         super.init(frame: frameRect)
-        field.autoresizingMask = [.width, .height]
+        field.translatesAutoresizingMaskIntoConstraints = false
         field.isBordered = false
         field.drawsBackground = false
         field.isEditable = true
         field.isSelectable = true
         field.font = Theme.Typography.caption
         field.lineBreakMode = .byTruncatingTail
+        field.focusRingType = .none
+        field.cell?.usesSingleLineMode = true
         addSubview(field)
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
+            field.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            field.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

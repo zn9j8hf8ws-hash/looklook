@@ -106,8 +106,15 @@ enum OCRSelfTest {
                 print("ocr-ui-selftest: ocr-status-hud \(Int(content.frame.width))x\(Int(content.frame.height)) -> ok")
             }
             hud.orderOut(nil)
-            // 文字列表 chip 是系统 bezel 按钮，离屏 cacheDisplay 不画标题（只出一个空圆角框），
-            // 截了也是误导证据，这里不截；它的改动只有字号走 Theme.Typography.caption
+            let chip = OCRListChip()
+            if let content = chip.contentView {
+                content.layoutSubtreeIfNeeded()
+                if let png = bitmap(of: content) {
+                    try? png.write(to: outDir.appendingPathComponent("ocr-list-chip.png"))
+                    print("ocr-ui-selftest: ocr-list-chip \(Int(content.frame.width))x\(Int(content.frame.height)) -> ok")
+                }
+            }
+            chip.orderOut(nil)
         } else {
             print("ocr-ui-selftest: 面板证据 FAIL（fixture 缺失）")
             failures += 1

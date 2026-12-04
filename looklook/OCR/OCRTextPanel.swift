@@ -222,14 +222,17 @@ final class OCRStatusHUD: NSPanel {
     }
 }
 
-/// OCR 模式下的常驻小按钮：截图页面里唯一“看得见”的文字列表入口。
+/// OCR 模式下的常驻小按钮：截图页面里唯一"看得见"的文字列表入口。
 /// 不抢焦点、不挡内容，跟着选区走。
+///
+/// 原来用系统 bezel 按钮，在深色截图和任意壁纸上都是"系统灰"，且离屏渲染画不出标题。
+/// 改成自绘胶囊：暗底 + 发丝边 + 11pt 白字，压在什么图上都立得住（D-096）。
 final class OCRListChip: NSPanel {
 
     var onToggle: (() -> Void)?
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 96, height: 28),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 96, height: 26),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
                    defer: false)
@@ -238,29 +241,91 @@ final class OCRListChip: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = false
+        hasShadow = true
         hidesOnDeactivate = false
         animationBehavior = .none
         becomesKeyOnlyIfNeeded = true
 
-        let button = NSButton(title: "文字列表", target: self, action: #selector(toggle))
-        button.bezelStyle = .rounded
-        button.controlSize = .small
-        button.font = Theme.Typography.caption
-        button.translatesAutoresizingMaskIntoConstraints = false
-        let container = NSView()
-        container.addSubview(button)
-        NSLayoutConstraint.activate([
-            button.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            button.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            button.centerYAnchor.constraint(equalTo: container.centerYAnchor)
-        ])
-        contentView = container
+        let capsule = ChipCapsule(title: "文字列表")
+        capsule.onTap = { [weak self] in self?.onToggle?() }
+        contentView = capsule
+        setContentSize(NSSize(width: capsule.fittingSize.width, height: capsule.fittingSize.height))
     }
-
-    @objc private func toggle() { onToggle?() }
 }
 
+/// 自绘胶囊：暗底、发丝边、白字。悬停时提亮一档，按下再压一档。
+final class ChipCapsule: NSView {
+
+    var onTap: (() -> Void)?
+
+    private let title: String
+    private var hovered = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    private var trackingAreaRef: NSTrackingArea?
+
+    init(title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override var intrinsicContentSize: NSSize {
+        let attributes: [NSAttributedString.Key: Any] = [.font: Theme.Typography.caption]
+        let width = ceil((title as NSString).size(withAttributes: attributes).width)
+        return NSSize(width: width + 24, height: 26)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
+        let area = NSTrackingArea(rect: bounds,
+                                  options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius = bounds.height / 2
+        let base = NSColor.black.withAlphaComponent(pressed ? 0.88 : (hovered ? 0.78 : 0.72))
+        base.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius).fill()
+
+        NSColor.white.withAlphaComponent(0.22).setStroke()
+        let border = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        border.lineWidth = 1
+        border.stroke()
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: Theme.Typography.caption,
+            .foregroundColor: NSColor.white
+        ]
+        let string = NSAttributedString(string: title, attributes: attributes)
+        let size = string.size()
+        string.draw(at: CGPoint(x: (bounds.width - size.width) / 2,
+                                y: (bounds.height - size.height) / 2))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressed = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pressed = false
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() }
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovered = true }
+    override func mouseExited(with event: NSEvent) { hovered = false; pressed = false }
+}
 
 /// 面板里的文本视图：Esc 收起面板（不退出整个选字模式，再按一次 Esc 才退出）
 final class OCRPanelTextView: NSTextView {
