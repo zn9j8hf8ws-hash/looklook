@@ -60,11 +60,34 @@ final class ScrollCaptureHUD: NSPanel {
         ])
     }
 
-    func update(height: Int) {
-        label.stringValue = "长截图 · 已拼 \(height) px · 完成后保存并复制"
+    func update(height: Int, screens: CGFloat) {
+        latestProgress = "长截图 · 已拼 \(height) px（\(String(format: "%.1f", screens)) 屏）· 完成后保存并复制"
+        guard !showsHint else { return }
+        label.stringValue = latestProgress
     }
 
+    /// 认不出滚动时的临时提示：过一会儿自动回到进度
+    private var showsHint = false
+
+    func flash(_ text: String) {
+        showsHint = true
+        label.stringValue = text
+        hintReset?.invalidate()
+        hintReset = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.showsHint = false
+                self.label.stringValue = self.latestProgress
+            }
+        }
+    }
+
+    private var hintReset: Timer?
+    private var latestProgress = "长截图 · 准备中…"
+
     func show(text: String) {
+        latestProgress = text
+        guard !showsHint else { return }
         label.stringValue = text
     }
 

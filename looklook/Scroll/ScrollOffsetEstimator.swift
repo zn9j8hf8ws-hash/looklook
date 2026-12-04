@@ -64,7 +64,9 @@ enum ScrollOffsetEstimator {
         // 亚像素滚动会让同一列的抗锯齿灰度差几个色阶，容忍到 6
         let maximumPixelError = 6.0
         let weights = overlap.columnWeights
-        let requiredWeight = weights.reduce(0, +) / 2
+        // 只要求 1/4 权重：真实页面里常常只有中间一列在滚，左右是固定侧栏。
+        // 原来的 1/2 会让这种页面永远被判成「没滚动」——长截图在真机上「滚了没反应」就是这个。
+        let requiredWeight = max(1, weights.reduce(0, +) / 4)
         let reliable = (0..<3).filter { weights[$0] > 0 && minima[$0] <= maximumPixelError }
         guard reliable.reduce(0, { $0 + weights[$1] }) > requiredWeight else { return nil }
 
@@ -79,15 +81,20 @@ enum ScrollOffsetEstimator {
             let error = columns.reduce(0.0) { $0 + candidate.errors[$1] * Double(weights[$1]) } / Double(weight)
             return (candidate.offset, error, weight)
         }
+        // 误差打平时选位移大的那个：画面既然已经确认有变化（整帧相同在上面就短路了），
+        // 「偏移 0」只是固定区域给出的假解
         guard let best = agreeing.min(by: { lhs, rhs in
-            lhs.error == rhs.error ? abs(lhs.offset) < abs(rhs.offset) : lhs.error < rhs.error
+            abs(lhs.error - rhs.error) <= 0.5
+                ? abs(lhs.offset) > abs(rhs.offset)
+                : lhs.error < rhs.error
         }) else { return nil }
 
         // 置信度：可靠列占比越大越可信；误差 0 → 1，误差 6 → 约 0.5
         let reliableWeight = Double(reliable.reduce(0) { $0 + weights[$1] })
         let totalWeight = max(1, Double(weights.reduce(0, +)))
         let errorScore = max(0, 1 - best.error / maximumPixelError)
-        let confidence = min(1, max(0, reliableWeight / totalWeight) * (0.5 + 0.5 * errorScore) * 1.4)
+        // 1/3 权重的一列也应有 ~0.66：门槛是 0.5，乘 1.4 时单列只有 0.46，会被自己判成低置信
+        let confidence = min(1, max(0, reliableWeight / totalWeight) * (0.5 + 0.5 * errorScore) * 2.0)
         return Estimate(offset: best.offset, confidence: confidence)
     }
 }

@@ -71,14 +71,23 @@ final class ScrollCanvas {
         }
 
         // 有固定栏就先切掉再估偏移：不切的话表头那些「每帧都一样」的行会把偏移往 0 拉
-        let contentFrame = cropContent(frame)
-        let contentAnchor = previousContent ?? cropContent(anchor)
-        guard let estimate = ScrollOffsetEstimator.estimate(current: contentFrame, previous: contentAnchor),
-              estimate.isConfident else {
+        var estimate = ScrollOffsetEstimator.estimate(current: cropContent(frame),
+                                                      previous: previousContent ?? cropContent(anchor))
+            .flatMap { $0.isConfident ? $0 : nil }
+        // 顶栏如果量错了（把内容当成固定栏切掉），裁剪后的区域永远对不上。
+        // 这时退回整幅重估一次，并且丢掉这个顶栏结论——否则后面每一帧都会死在同一个坑里。
+        if estimate == nil, leadingTrim > 0 {
+            Log.capture.info("scroll leading band rejected: retry on full frame")
+            leadingTrim = 0
+            previousContent = nil
+            estimate = ScrollOffsetEstimator.estimate(current: frame, previous: anchor)
+                .flatMap { $0.isConfident ? $0 : nil }
+        }
+        guard let estimate else {
             hasUnmatchedFrame = true
             return false        // 锚点不动，等下一帧追上来
         }
-        previousContent = contentFrame
+        previousContent = cropContent(frame)
 
         var working = base
         // 固定底栏已经拼进去的那条尾巴要裁掉，否则长图里会留一条半截的栏

@@ -62,6 +62,40 @@ final class ScrollCaptureViewport: NSPanel {
             ring.lineWidth = Theme.selectionBorderWidth
             ring.stroke()
 
+            // 四角短角标：细线在花页面上容易被吃掉，角标能一眼认出「截的是这一块」
+            let arm: CGFloat = min(26, min(bounds.width, bounds.height) * 0.18)
+            let corners = NSBezierPath()
+            for (x, y, dx, dy) in [(bounds.minX + 2, bounds.minY + 2, 1.0, 1.0),
+                                   (bounds.maxX - 2, bounds.minY + 2, -1.0, 1.0),
+                                   (bounds.minX + 2, bounds.maxY - 2, 1.0, -1.0),
+                                   (bounds.maxX - 2, bounds.maxY - 2, -1.0, -1.0)] {
+                corners.move(to: CGPoint(x: x + arm * dx, y: y))
+                corners.line(to: CGPoint(x: x, y: y))
+                corners.line(to: CGPoint(x: x, y: y + arm * dy))
+            }
+            corners.lineWidth = 4
+            NSColor.white.withAlphaComponent(0.95).setStroke()
+            corners.stroke()
+            corners.lineWidth = 2.5
+            Theme.selectionBlue.setStroke()
+            corners.stroke()
+
+            // 左上角「长截图范围」标签
+            let badgeText = "长截图范围"
+            let badgeAttributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                .foregroundColor: NSColor.white
+            ]
+            let badgeSize = (badgeText as NSString).size(withAttributes: badgeAttributes)
+            let badge = CGRect(x: bounds.minX + 6,
+                               y: bounds.maxY - badgeSize.height - 12,
+                               width: badgeSize.width + 12,
+                               height: badgeSize.height + 6)
+            Theme.selectionBlue.setFill()
+            NSBezierPath(roundedRect: badge, xRadius: 4, yRadius: 4).fill()
+            (badgeText as NSString).draw(at: CGPoint(x: badge.minX + 6, y: badge.minY + 3),
+                                         withAttributes: badgeAttributes)
+
             // 右下角尺寸标签
             let text = "\(Int(pointSize.width.rounded())) × \(Int(pointSize.height.rounded()))"
             let attributes: [NSAttributedString.Key: Any] = [

@@ -11,6 +11,8 @@ final class ScrollCaptureController {
     private var session: ScrollCaptureSession?
     private var hud: ScrollCaptureHUD?
     private var viewport: ScrollCaptureViewport?
+    private var preview: ScrollCapturePreview?
+    private var exitPanel: LongShotExitPanel?
     private var region: CGRect = .zero
 
     private init() {}
@@ -42,8 +44,24 @@ final class ScrollCaptureController {
         self.viewport = viewport
 
         let session = ScrollCaptureSession(region: region)
-        session.onProgress = { [weak hud] height in hud?.update(height: height) }
+        session.onProgress = { [weak self, weak hud, weak session] height in
+            guard let session else { return }
+            hud?.update(height: height, screens: CGFloat(height) / session.screenPixelHeight)
+            self?.refreshPreview()
+        }
         session.onNotice = { [weak hud] message in hud?.show(text: message) }
+        session.onStall = { [weak hud, weak session] stalled in
+            guard stalled else { return }
+            hud?.flash(session?.hasScrolled == true
+                       ? "没接上：滚慢一点，别来回抖"
+                       : "页面好像没在滚 —— 把指针放到选区里再滚")
+        }
+        // 实时预览：贴在选区旁边，长图在这里一点点长出来
+        let preview = ScrollCapturePreview()
+        preview.place(beside: appKitRegion, visible: screen?.visibleFrame ?? appKitRegion)
+        preview.orderFrontRegardless()
+        self.preview = preview
+
         session.start()
         self.session = session
         Log.capture.info("scroll capture begin: \(Int(region.width))x\(Int(region.height))")
@@ -58,6 +76,8 @@ final class ScrollCaptureController {
         hud = nil
         viewport?.orderOut(nil)
         viewport = nil
+        preview?.orderOut(nil)
+        preview = nil
 
         guard let image = session.compose() else {
             Self.presentAlert(title: "没有内容", message: "没识别到滚动，长截图没有生成。滚动页面后再试一次。")
@@ -71,7 +91,69 @@ final class ScrollCaptureController {
         // 长图的常见用法是直接粘到聊天/文档里，落盘顺手也放一份到剪贴板
         Self.copyToPasteboard(image)
         Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) copied=true")
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        showExitPanel(image: image, url: url, scale: session.scale)
+    }
+
+    /// 预览每帧都重画太费：长图缩略按 150ms 节流
+    private var previewRefresh: Date = .distantPast
+
+    private func refreshPreview() {
+        guard let session, let preview else { return }
+        let now = Date()
+        guard now.timeIntervalSince(previewRefresh) >= 0.15 else { return }
+        previewRefresh = now
+        preview.update(image: session.currentImage,
+                       height: session.outputHeight,
+                       screens: CGFloat(session.outputHeight) / session.screenPixelHeight)
+    }
+
+    // MARK: - 收尾条
+
+    private func showExitPanel(image: CGImage, url: URL, scale: CGFloat) {
+        let panel = LongShotExitPanel(imageSize: CGSize(width: image.width, height: image.height))
+        panel.show(detail: "接下来：贴图 / 识别文字，或直接粘贴（已在剪贴板）")
+        panel.onPin = { [weak self] in
+            self?.pin(image: image, scale: scale)
+        }
+        panel.onOCR = { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            panel.setOCRBusy(true, message: "识别中…（长图会分块识别）")
+            Task { @MainActor in
+                let text = await LongShotOCR.recognize(image: image)
+                let lines = text.split(separator: "\n").count
+                if text.isEmpty {
+                    panel.setOCRBusy(false, message: "没有识别到文字")
+                    return
+                }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                panel.setOCRBusy(false, message: "已复制 \(lines) 行文字（\(text.count) 字）")
+                Log.capture.info("scroll OCR copied: lines=\(lines, privacy: .public)")
+            }
+        }
+        panel.onReveal = {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+        panel.onClose = { [weak self, weak panel] in
+            panel?.orderOut(nil)
+            self?.exitPanel = nil
+        }
+        panel.placeNearCursor()
+        panel.orderFrontRegardless()
+        exitPanel = panel
+    }
+
+    /// 贴图：按「不超过 0.9 屏高」等比缩小成点尺寸再贴，否则几千像素高的图会被屏幕夹成负坐标
+    private func pin(image: CGImage, scale: CGFloat) {
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let pointSize = LongShotPinFit.pointSize(pixelSize: CGSize(width: image.width, height: image.height),
+                                                scale: scale,
+                                                visible: visible.size)
+        guard pointSize.width > 1, pointSize.height > 1 else { return }
+        PinManager.shared.pin(image: image, pointSize: pointSize)
+        Log.capture.info("scroll pin: \(Int(pointSize.width))x\(Int(pointSize.height))")
+        exitPanel?.onClose?()
     }
 
     private func cancel() {
@@ -81,6 +163,8 @@ final class ScrollCaptureController {
         hud = nil
         viewport?.orderOut(nil)
         viewport = nil
+        preview?.orderOut(nil)
+        preview = nil
         Log.capture.info("scroll capture cancelled")
     }
 

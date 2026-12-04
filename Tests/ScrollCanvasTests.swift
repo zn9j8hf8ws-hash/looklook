@@ -105,6 +105,32 @@ final class ScrollCanvasTests: XCTestCase {
         XCTAssertLessThan(difference, 0.02, "与原图平均差 \(difference)")
     }
 
+    /// 真实场景：左右两条固定侧栏（权重超过一半）夹着中间滚动区。
+    /// 这正是「框住了整个应用窗口」时发生的事，也是长截图在真机上「滚了但没反应」的根因。
+    func testSidebarHeavyRegionStillFindsScroll() throws {
+        let width = 400, height = 800
+        let page = ScrollTestPage.render(width: width - 120, height: 1600)   // 中间滚动内容 280 宽
+        let sidebar = ScrollTestPage.header(width: 60, height: height)       // 左右固定侧栏各 60 宽
+
+        func frame(_ top: Int) -> CGImage {
+            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.setFillColor(NSColor.white.cgColor)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let middle = page.cropping(to: CGRect(x: 0, y: top, width: width - 120, height: height))!
+            context.draw(middle, in: CGRect(x: 60, y: 0, width: width - 120, height: height))
+            context.draw(sidebar, in: CGRect(x: 0, y: 0, width: 60, height: height))
+            context.draw(sidebar, in: CGRect(x: width - 60, y: 0, width: 60, height: height))
+            return context.makeImage()!
+        }
+
+        let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: frame(120), previous: frame(0)),
+                                     "两侧栏固定时也必须给出偏移，不能判成认不出")
+        XCTAssertEqual(estimate.offset, 120, "只有中间列在滚，偏移仍应是 120")
+        XCTAssertTrue(estimate.isConfident, "confidence=\(estimate.confidence)")
+    }
+
     // MARK: - 固定底栏
 
     func testDetectsStickyFooterBand() throws {

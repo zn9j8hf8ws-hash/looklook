@@ -27,6 +27,12 @@ enum ScrollViewportSelfTest {
         let viewport = ScrollCaptureViewport(region: appKitRegion)
         viewport.updateSize(pointSize: appKitRegion.size)
         viewport.orderFrontRegardless()
+
+        // 实时预览面板：贴一张假长图，确认它画得出来、也不进抓图
+        let preview = ScrollCapturePreview()
+        preview.place(beside: appKitRegion, visible: screen.visibleFrame)
+        preview.update(image: ScrollTestPage.render(width: 600, height: 2600), height: 2600, screens: 2.7)
+        preview.orderFrontRegardless()
         try? await Task.sleep(nanoseconds: 500_000_000)
 
         let shotURL = dir.appendingPathComponent("scroll-viewport.png")
@@ -38,12 +44,13 @@ enum ScrollViewportSelfTest {
         shot.waitUntilExit()
 
         let withBorder = await ScrollCaptureSession.capture(region: quartzRegion)
+        preview.orderOut(nil)
         viewport.orderOut(nil)
         try? await Task.sleep(nanoseconds: 300_000_000)
         let withoutBorder = await ScrollCaptureSession.capture(region: quartzRegion)
 
         lines.append("- 范围框：AppKit \(Self.describe(appKitRegion)) / Quartz \(Self.describe(quartzRegion))")
-        lines.append("- 证据图：`scroll-viewport.png`（\(FileManager.default.fileExists(atPath: shotURL.path) ? "已写" : "没写成")）")
+        lines.append("- 证据图：`scroll-viewport.png`（范围框 + 实时预览）（\(FileManager.default.fileExists(atPath: shotURL.path) ? "已写" : "没写成")）")
 
         if shot.terminationStatus != 0 || !FileManager.default.fileExists(atPath: shotURL.path) {
             failures.append("真屏截图失败")

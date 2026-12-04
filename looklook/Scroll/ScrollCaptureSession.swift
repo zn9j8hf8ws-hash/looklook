@@ -24,12 +24,22 @@ final class ScrollCaptureSession {
     var onProgress: ((Int) -> Void)?
     /// 高度到上限等提示
     var onNotice: ((String) -> Void)?
+    /// 连续认不出滚动（约 0.4 秒）：滚太快或页面没动，提示用户
+    var onStall: ((Bool) -> Void)?
+
+    private var unmatchedStreak = 0
 
     init(region: CGRect) {
         self.region = region
     }
 
     var outputHeight: Int { canvas.height }
+    /// 已拼好的长图（预览面板用）
+    var currentImage: CGImage? { canvas.image }
+    /// 一屏在像素上有多高：把「已拼 N px」换算成「几屏」
+    var screenPixelHeight: CGFloat { max(1, region.height * scale) }
+    /// 抓到的像素 / 点 的倍率（Retina 2x）；贴图按点尺寸开窗口时要用
+    private(set) var scale: CGFloat = 2
     var isRunning: Bool { timer != nil }
     var hasUnmatchedFrame: Bool { canvas.hasUnmatchedFrame }
     /// 至少接上过一帧（否则只有一屏）
@@ -71,12 +81,23 @@ final class ScrollCaptureSession {
     private func consume(frame: CGImage, scale: CGFloat) {
         if !started {
             canvas.start(with: frame, scale: scale)
+            self.scale = scale
             started = true
             onProgress?(canvas.height)
             return
         }
         let before = canvas.height
-        if canvas.add(frame) { hasScrolled = true }
+        if canvas.add(frame) {
+            hasScrolled = true
+            unmatchedStreak = 0
+            onStall?(false)
+        } else if canvas.hasUnmatchedFrame {
+            unmatchedStreak += 1
+            if unmatchedStreak == 8 { onStall?(true) }   // 8 × 50ms ≈ 0.4 秒
+        } else {
+            unmatchedStreak = 0
+            onStall?(false)
+        }
         if canvas.height != before {
             onProgress?(canvas.height)
         }
