@@ -13,6 +13,7 @@ final class OCROverlayView: NSView {
     var onCopyAll: (() -> Void)?
     var onPinText: (() -> Void)?
     var onToggleList: (() -> Void)?
+    var onShowTable: (() -> Void)?
     var onExit: (() -> Void)?
 
     private(set) var selectionRange: ClosedRange<Int>?
@@ -182,6 +183,9 @@ final class OCROverlayView: NSView {
         let pinItem = NSMenuItem(title: "贴为文字", action: #selector(pinText), keyEquivalent: "")
         pinItem.target = self
         menu.addItem(pinItem)
+        let tableItem = NSMenuItem(title: "表格模式", action: #selector(showTable), keyEquivalent: "")
+        tableItem.target = self
+        menu.addItem(tableItem)
         let listItem = NSMenuItem(title: "文字列表模式", action: #selector(toggleList), keyEquivalent: "")
         listItem.target = self
         menu.addItem(listItem)
@@ -196,5 +200,6 @@ final class OCROverlayView: NSView {
     @objc private func copyAll() { onCopyAll?() }
     @objc private func pinText() { onPinText?() }
     @objc private func toggleList() { onToggleList?() }
+    @objc private func showTable() { onShowTable?() }
     @objc private func exitMode() { onExit?() }
 }

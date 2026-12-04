@@ -13,6 +13,7 @@ final class OCRTextPanel: NSPanel {
     var onExportTXT: (() -> Void)?
     var onExportMarkdown: (() -> Void)?
     var onRetry: (() -> Void)?
+    var onShowTable: (() -> Void)?
     var onCollapse: (() -> Void)?
 
     private(set) var textView: NSTextView?
@@ -78,6 +79,7 @@ final class OCRTextPanel: NSPanel {
                              makeButton("贴为文字", #selector(pinText))])
         let row2 = rowStack([makeButton("导出 TXT", #selector(exportTXT)),
                              makeButton("导出 Markdown", #selector(exportMarkdown)),
+                             makeButton("表格", #selector(showTable)),
                              makeButton("重新识别", #selector(retry))])
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -138,6 +140,7 @@ final class OCRTextPanel: NSPanel {
     @objc private func exportTXT() { onExportTXT?() }
     @objc private func exportMarkdown() { onExportMarkdown?() }
     @objc private func retry() { onRetry?() }
+    @objc private func showTable() { onShowTable?() }
     @objc private func collapse() { onCollapse?() }
 }
 

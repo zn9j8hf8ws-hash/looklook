@@ -15,6 +15,7 @@ final class PinWindow: NSPanel {
 
     private var imageView: PinImageView?
     private var textView: PinTextView?
+    private var tableView: PinTableView?
 
     init(content: PinContent, baseSize: CGSize, frame: CGRect) {
         self.content = content
@@ -45,6 +46,10 @@ final class PinWindow: NSPanel {
             let view = PinTextView(frame: bounds, window: self, text: text, style: style)
             contentView = view
             textView = view
+        case let .table(grid):
+            let view = PinTableView(frame: bounds, window: self, grid: grid)
+            contentView = view
+            tableView = view
         case let .file(url):
             let view = PinFileView(frame: bounds, window: self, url: url)
             contentView = view
@@ -78,6 +83,18 @@ final class PinWindow: NSPanel {
             textView.setDisplayScale(clamped)
             return
         }
+        // 表格贴图同样是结构化内容：字号跟着缩放，窗口按比例长，文字始终是文字
+        if tableView != nil {
+            guard let currentFrame = contentView?.window?.frame else { return }
+            let anchorX = currentFrame.minX
+            let anchorY = currentFrame.maxY
+            let size = CGSize(width: baseSize.width * clamped, height: baseSize.height * clamped)
+            scale = clamped
+            setFrame(CGRect(x: anchorX, y: anchorY - size.height, width: size.width, height: size.height),
+                     display: true)
+            tableView?.setDisplayScale(clamped)
+            return
+        }
         guard let currentFrame = contentView?.window?.frame else { return }
         let anchorX = currentFrame.minX
         let anchorY = currentFrame.maxY
@@ -86,6 +103,13 @@ final class PinWindow: NSPanel {
         setFrame(CGRect(x: anchorX, y: anchorY - size.height, width: size.width, height: size.height),
                  display: true)
         imageView?.needsDisplay = true
+    }
+
+    /// 表格贴图里改过单元格：结构化数据同步回内容，复制/再贴都用改后的
+    func tableDidChange(_ grid: TableGrid) {
+        if case .table = content {
+            content = .table(grid)
+        }
     }
 
     func applyOpacity(_ value: CGFloat) {

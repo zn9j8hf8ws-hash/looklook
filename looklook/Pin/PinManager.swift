@@ -69,6 +69,29 @@ final class PinManager {
         return window
     }
 
+    /// 贴一张表格：按选区点尺寸落点，内容仍是二维数据
+    @discardableResult
+    func pin(table: TableGrid, pointSize: CGSize, at point: CGPoint? = nil) -> PinWindow? {
+        guard pointSize.width > 20, pointSize.height > 20 else { return nil }
+        if pins.isEmpty { cascadeIndex = 0 }
+        let screen = NSScreen.screens.first { $0.frame.contains(point ?? NSEvent.mouseLocation) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let base = point ?? NSEvent.mouseLocation
+        let origin = PinGeometry.cascaded(PinGeometry.origin(centeredAt: base, size: pointSize, in: visible),
+                                         index: cascadeIndex,
+                                         size: pointSize,
+                                         in: visible)
+        cascadeIndex += 1
+        let window = PinWindow(content: .table(table),
+                               baseSize: pointSize,
+                               frame: CGRect(origin: origin, size: pointSize))
+        window.ignoresMouseEvents = isClickThrough
+        window.orderFrontRegardless()
+        pins.append(window)
+        Log.capture.info("table pin created: \(table.rowCount)x\(table.columnCount) total=\(self.pins.count)")
+        return window
+    }
+
     /// 贴本地图片文件（支持多选）：按像素尺寸换算成点，避免 Retina 下被放大成两倍
     @discardableResult
     func pinImageFiles(_ urls: [URL], at point: CGPoint? = nil) -> Int {

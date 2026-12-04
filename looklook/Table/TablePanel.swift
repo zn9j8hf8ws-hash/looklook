@@ -1,0 +1,284 @@
+import AppKit
+
+/// 截图里的候选表格预览：只画行列分隔线，不接收鼠标，不改动截图像素。
+final class TableOverlayView: NSView {
+
+    let grid: TableGrid
+
+    init(frame: NSRect, grid: TableGrid) {
+        self.grid = grid
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override var isOpaque: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // 只画内部分隔线：外框位置没法从文字推断，画了就是假边界
+        let columnEdges = grid.columnDividers.map { bounds.minX + $0 * bounds.width }
+        let rowEdges = grid.rowDividers.map { bounds.minY + $0 * bounds.height }
+
+        NSColor.systemBlue.withAlphaComponent(0.35).setStroke()
+        let path = NSBezierPath()
+        path.lineWidth = 1
+        for x in columnEdges {
+            path.move(to: CGPoint(x: x, y: bounds.minY))
+            path.line(to: CGPoint(x: x, y: bounds.maxY))
+        }
+        for y in rowEdges {
+            path.move(to: CGPoint(x: bounds.minX, y: y))
+            path.line(to: CGPoint(x: bounds.maxX, y: y))
+        }
+        path.stroke()
+    }
+}
+
+/// 截图界面内的表格面板：预览二维数据、改单元格、复制 TSV、贴成表格。
+///
+/// 不是独立结果窗口：和文字面板一样属于本次截图会话，退出截图即消失。
+final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
+
+    var onGridChange: ((TableGrid) -> Void)?
+    var onCopyTSV: (() -> Void)?
+    var onPinTable: (() -> Void)?
+    var onRetry: (() -> Void)?
+    var onSwitchToText: (() -> Void)?
+    var onCollapse: (() -> Void)?
+    /// Esc：从表格模式退回文字选字，识别结果不丢
+    var onEscape: (() -> Void)?
+
+    private(set) var grid: TableGrid
+    private var tableView: NSTableView?
+    private var headerLabel: NSTextField?
+    private var warningLabel: NSTextField?
+
+    private static let width: CGFloat = 520
+    private static let height: CGFloat = 360
+
+    init(grid: TableGrid) {
+        self.grid = grid
+        super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
+                   styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered,
+                   defer: false)
+        isFloatingPanel = true
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        animationBehavior = .none
+        buildContent()
+        applyGrid()
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    func update(grid: TableGrid) {
+        self.grid = grid
+        applyGrid()
+    }
+
+    private func applyGrid() {
+        let low = grid.isLowConfidence
+        headerLabel?.stringValue = "表格 · \(grid.rowCount) 行 × \(grid.columnCount) 列"
+            + (low ? " · 结构不确定，请核对" : "")
+        headerLabel?.textColor = low ? .systemOrange : .secondaryLabelColor
+        warningLabel?.stringValue = grid.warnings.first ?? ""
+        tableView?.reloadData()
+    }
+
+    // MARK: - 布局
+
+    private func buildContent() {
+        let root = NSView()
+        let container = NSView()
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.97).cgColor
+        container.layer?.cornerRadius = 10
+
+        let header = NSTextField(labelWithString: "表格")
+        header.font = .systemFont(ofSize: 12, weight: .medium)
+        header.textColor = .secondaryLabelColor
+        header.translatesAutoresizingMaskIntoConstraints = false
+
+        let warning = NSTextField(labelWithString: "")
+        warning.font = .systemFont(ofSize: 11)
+        warning.textColor = .systemOrange
+        warning.translatesAutoresizingMaskIntoConstraints = false
+
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.borderType = .bezelBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+
+        let table = NSTableView()
+        table.style = .plain
+        table.rowHeight = 22
+        table.usesAlternatingRowBackgroundColors = true
+        table.allowsMultipleSelection = false
+        table.dataSource = self
+        table.delegate = self
+        table.translatesAutoresizingMaskIntoConstraints = false
+        scroll.documentView = table
+
+        let rows = NSStackView(views: [
+            rowStack([makeButton("复制 TSV", #selector(copyTSV)),
+                      makeButton("贴为表格", #selector(pinTable)),
+                      makeButton("重新识别", #selector(retry)),
+                      makeButton("切回文字", #selector(switchToText))]),
+            rowStack([spacer(), makeButton("收起", #selector(collapse))]),
+        ])
+        rows.orientation = .vertical
+        rows.spacing = 6
+        rows.translatesAutoresizingMaskIntoConstraints = false
+
+        container.addSubview(header)
+        container.addSubview(warning)
+        container.addSubview(scroll)
+        container.addSubview(rows)
+        root.addSubview(container)
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        NSLayoutConstraint.activate([
+            container.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            container.topAnchor.constraint(equalTo: root.topAnchor),
+            container.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+
+            header.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            header.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+
+            warning.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            warning.leadingAnchor.constraint(equalTo: header.trailingAnchor, constant: 8),
+            warning.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -12),
+
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            scroll.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            scroll.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+            scroll.bottomAnchor.constraint(equalTo: rows.topAnchor, constant: -8),
+
+            rows.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 12),
+            rows.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -12),
+            rows.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -10),
+        ])
+
+        contentView = root
+        headerLabel = header
+        warningLabel = warning
+        tableView = table
+        rebuildColumns()
+    }
+
+    private func rebuildColumns() {
+        guard let table = tableView else { return }
+        for column in table.tableColumns { table.removeTableColumn(column) }
+        for index in 0..<grid.columnCount {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("c\(index)"))
+            column.title = "列 \(index + 1)"
+            column.width = 96
+            table.addTableColumn(column)
+        }
+        table.frame = NSRect(x: 0, y: 0,
+                            width: CGFloat(grid.columnCount) * 96,
+                            height: max(120, CGFloat(grid.rowCount) * table.rowHeight))
+    }
+
+    private func rowStack(_ views: [NSView]) -> NSStackView {
+        let stack = NSStackView(views: views)
+        stack.orientation = .horizontal
+        stack.spacing = 6
+        stack.alignment = .centerY
+        return stack
+    }
+
+    private func spacer() -> NSView {
+        let view = NSView()
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    private func makeButton(_ title: String, _ action: Selector) -> NSButton {
+        let button = NSButton(title: title, target: self, action: action)
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        return button
+    }
+
+    override func cancelOperation(_ sender: Any?) { onEscape?() }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { onEscape?(); return }
+        super.keyDown(with: event)
+    }
+
+    // MARK: - 表格数据
+
+    func numberOfRows(in tableView: NSTableView) -> Int { grid.rowCount }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let identifier = tableColumn?.identifier.rawValue,
+              let column = Int(identifier.dropFirst()) else { return nil }
+        let cell = TableCellView()
+        let field = cell.field
+        field.stringValue = grid.rows[row][column]
+        field.tag = row * 1000 + column
+        field.target = self
+        field.action = #selector(commitCell(_:))
+        return cell
+    }
+
+    @objc private func commitCell(_ sender: NSTextField) {
+        let row = sender.tag / 1000
+        let column = sender.tag % 1000
+        guard grid.rows.indices.contains(row), grid.rows[row].indices.contains(column) else { return }
+        grid.rows[row][column] = sender.stringValue
+        onGridChange?(grid)
+    }
+
+    // MARK: - 动作
+
+    @objc private func copyTSV() {
+        onGridChange?(grid)
+        onCopyTSV?()
+    }
+
+    @objc private func pinTable() {
+        onGridChange?(grid)
+        onPinTable?()
+    }
+
+    @objc private func retry() { onRetry?() }
+    @objc private func switchToText() { onSwitchToText?() }
+    @objc private func collapse() { onCollapse?() }
+}
+
+
+/// 表格面板里的可编辑单元格：一个铺满的 NSTextField，点一下就能改。
+final class TableCellView: NSView {
+
+    let field: NSTextField
+
+    override init(frame frameRect: NSRect) {
+        field = NSTextField(frame: NSRect(x: 4, y: 2, width: max(0, frameRect.width - 8), height: max(0, frameRect.height - 4)))
+        super.init(frame: frameRect)
+        field.autoresizingMask = [.width, .height]
+        field.isBordered = false
+        field.drawsBackground = false
+        field.isEditable = true
+        field.isSelectable = true
+        field.font = .systemFont(ofSize: 12)
+        field.lineBreakMode = .byTruncatingTail
+        addSubview(field)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}

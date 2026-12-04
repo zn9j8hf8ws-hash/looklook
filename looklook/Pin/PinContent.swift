@@ -7,18 +7,21 @@ import AppKit
 enum PinContent {
     case image(CGImage)
     case text(String, AnnotationStyle)
+    /// 表格贴图存结构化二维数据，不是渲染位图
+    case table(TableGrid)
     case file(URL)
 
     var kind: Kind {
         switch self {
         case .image: return .image
         case .text: return .text
+        case .table: return .table
         case .file: return .file
         }
     }
 
     enum Kind: String {
-        case image, text, file
+        case image, text, table, file
     }
 }
 

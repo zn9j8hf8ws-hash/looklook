@@ -44,6 +44,9 @@ final class CaptureSession {
     private var ocrStatus: OCRStatusHUD?
     private var ocrResult: OCRResult?
     private var ocrChip: OCRListChip?
+    private var tableGrid: TableGrid?
+    private var tableOverlay: TableOverlayView?
+    private var tablePanel: TablePanel?
 
     // MARK: 后台预识别（框完就悄悄算，点 OCR 直接用）
     private struct OCRJob {
@@ -62,7 +65,8 @@ final class CaptureSession {
     private var ocrPrefetching = false
     private var ocrPrefetchToken = 0
     private var ocrPrefetched: OCRPrefetched?
-    var isOCRMode: Bool { ocrOverlay != nil }
+    var isOCRMode: Bool { ocrOverlay != nil || tableOverlay != nil }
+    var isTableMode: Bool { tableOverlay != nil }
     private var drawingObject: AnnotationObject?
     private var styles: [AnnotationTool: AnnotationStyle] = [:]
     private var lastPenPoint: CGPoint?
@@ -658,6 +662,22 @@ final class CaptureSession {
 
         // OCR 选字模式优先吃这三个键，退出后一切照旧
         if isOCRMode {
+            if isTableMode {
+                // 表格模式：Esc 退回文字选字；⌘C 复制整表 TSV，都不关截图
+                if event.keyCode == 53 {
+                    exitTableMode(restoreText: true)
+                    return true
+                }
+                if event.keyCode == 8, flags.contains(.command) {
+                    if let text = tableGrid?.tsv(), !text.isEmpty {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                        flashCopyFeedback(text)
+                    }
+                    return true
+                }
+                return true
+            }
             switch event.keyCode {
             case 53:                    // Esc
                 exitOCRMode()
@@ -1133,6 +1153,7 @@ final class CaptureSession {
         overlay.onCopyAll = { [weak self] in self?.copyAllOCRText() }
         overlay.onPinText = { [weak self] in self?.pinOCRText() }
         overlay.onToggleList = { [weak self] in self?.toggleOCRTextPanel() }
+        overlay.onShowTable = { [weak self] in self?.showTableMode() }
         overlay.onExit = { [weak self] in self?.exitOCRMode() }
         view.installOCROverlay(overlay, selection: selection)
         ocrOverlay = overlay
@@ -1158,12 +1179,124 @@ final class CaptureSession {
         return chip
     }
 
+    // MARK: - 表格模式
+
+    /// 从当前 OCR 结果推断表格；识别不出结构就说清楚，不硬造
+    private func showTableMode() {
+        guard let result = ocrResult, let selection else { return }
+        guard let grid = TableDetector.detect(from: result), !grid.isEmpty else {
+            let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+            statusHUD().show("这块区域没识别出表格结构", near: anchor, autoHide: 1.8)
+            return
+        }
+        presentTable(grid)
+    }
+
+    private func presentTable(_ grid: TableGrid) {
+        guard let selection else { return }
+        tableGrid = grid
+
+        // 文字选择层让位给表格预览线，但识别结果留着，随时能切回去
+        if let overlay = ocrOverlay {
+            (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+            ocrOverlay = nil
+        }
+        guard let target = overlayWindows.first(where: { geometry.quartzRect(fromAppKit: $0.frame).intersects(selection) })
+                ?? overlayWindows.first,
+              let view = target.contentView as? SelectionOverlayView else { return }
+
+        if let overlay = tableOverlay {
+            (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+        }
+        let overlay = TableOverlayView(frame: .zero, grid: grid)
+        view.installOCROverlay(overlay, selection: selection)
+        tableOverlay = overlay
+
+        let panel = tablePanel ?? makeTablePanel()
+        tablePanel = panel
+        panel.update(grid: grid)
+        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        panel.orderFrontRegardless()
+
+        let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+        let hint = grid.isLowConfidence
+            ? "识别出 \(grid.rowCount)×\(grid.columnCount) 表格，结构不确定，请核对"
+            : "识别出 \(grid.rowCount)×\(grid.columnCount) 表格，可改单元格"
+        statusHUD().show(hint, near: anchor, autoHide: 2.4)
+        Log.ocr.info("table overlay ready: \(grid.rowCount)x\(grid.columnCount, privacy: .public) rows cols")
+    }
+
+    private func makeTablePanel() -> TablePanel {
+        let panel = TablePanel(grid: tableGrid ?? TableGrid(rows: [], confidence: 0, warnings: [],
+                                                           columnDividers: [], rowDividers: []))
+        panel.onGridChange = { [weak self] grid in
+            self?.tableGrid = grid
+            if let overlay = self?.tableOverlay {
+                (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+                self?.tableOverlay = nil
+                if let selection = self?.selection { self?.presentTableKeepingPanel(grid, selection: selection) }
+            }
+        }
+        panel.onCopyTSV = { [weak self] in
+            guard let grid = self?.tableGrid else { return }
+            let text = grid.tsv()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            self?.flashCopyFeedback(text)
+        }
+        panel.onPinTable = { [weak self] in
+            guard let self, let grid = self.tableGrid, let selection else { return }
+            let center = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
+            PinManager.shared.pin(table: grid, pointSize: selection.size, at: center)
+            exitTableMode(restoreText: true)
+        }
+        panel.onRetry = { [weak self] in
+            guard let self else { return }
+            exitTableMode(restoreText: false)
+            runOCR()
+        }
+        panel.onSwitchToText = { [weak self] in
+            self?.exitTableMode(restoreText: true)
+        }
+        panel.onEscape = { [weak self] in
+            self?.exitTableMode(restoreText: true)
+        }
+        panel.onCollapse = { [weak self] in
+            self?.tablePanel?.orderOut(nil)
+        }
+        return panel
+    }
+
+    /// 改过单元格后只重画预览线，面板不重建，编辑不丢
+    private func presentTableKeepingPanel(_ grid: TableGrid, selection: CGRect) {
+        guard let target = overlayWindows.first(where: { geometry.quartzRect(fromAppKit: $0.frame).intersects(selection) })
+                ?? overlayWindows.first,
+              let view = target.contentView as? SelectionOverlayView else { return }
+        let overlay = TableOverlayView(frame: .zero, grid: grid)
+        view.installOCROverlay(overlay, selection: selection)
+        tableOverlay = overlay
+    }
+
+    /// 退出表格模式；`restoreText` 为真时把文字选字层铺回来
+    private func exitTableMode(restoreText: Bool) {
+        if let overlay = tableOverlay {
+            (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+        }
+        tableOverlay = nil
+        tableGrid = nil
+        tablePanel?.orderOut(nil)
+        if restoreText, let result = ocrResult {
+            presentOCR(result)
+        }
+    }
+
     /// Esc / 切工具 / 结束截图时摘掉选择层；原截图与标注原样保留
     func exitOCRMode() {
         if let overlay = ocrOverlay {
             (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
         }
         ocrOverlay = nil
+        exitTableMode(restoreText: false)
         ocrResult = nil
         if let panel = ocrPanel {
             panel.orderOut(nil)
@@ -1267,6 +1400,7 @@ final class CaptureSession {
         panel.onExportTXT = { [weak self] in self?.exportOCRText(asMarkdown: false) }
         panel.onExportMarkdown = { [weak self] in self?.exportOCRText(asMarkdown: true) }
         panel.onRetry = { [weak self] in self?.runOCR() }
+        panel.onShowTable = { [weak self] in self?.showTableMode() }
         panel.onCollapse = { [weak self] in self?.ocrPanel?.orderOut(nil) }
         return panel
     }
