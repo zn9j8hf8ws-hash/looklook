@@ -243,3 +243,13 @@ Snipaste 的粗细控件是**一个圆点**，直径就是当前线宽，不需�
 3. 编辑框不再被容器宽度挤换行：`widthTracksTextView = false`、`containerSize` 给到 100000，编辑框宽度按内容给足；对象矩形仍按单行文字实测尺寸更新，蓝色框贴字。
 4. 工具条 T 图标字号从 `iconSize + 1` 降到 `iconSize × 0.86`。
 5. 闪烁：覆盖层窗口 `isOpaque = true` + 背景 NSImage 缓存，避免每帧重建 NSImage 与透明窗口清屏造成的闪。
+
+## D-036 滚轮改累计距离分档；文字几何收敛到 TextMetrics；文本手柄全部接通（2026-12-04）
+1. 滚轮：废弃时间窗节流（慢慢滑一秒会连放七八档，正是「一次跳好几个度」），改为累计 `scrollingDeltaY`，满 30pt 走一档、扣掉阈值继续累计、单次手势最多 3 档、手势结束清零；非精确滚轮一格一档。
+2. 文字尺寸只有一处来源：新增 `Annotate/TextMetrics.swift`（字体、段落、属性、`size(of:style:maxWidth:)`）。编辑框、`AnnotationPreviewDrawer`、`AnnotationRenderer` 全部改调它，谁也不许自己再量。
+3. 文字坐标语义固定为「rect.minY = 顶边」：编辑框顶边对齐 `viewRect.maxY`、内边距清零、`lineFragmentPadding = 0`；预览按顶边对齐绘制。三处共用同一原点，输入完/双击编辑都不再跳位置。
+4. 新增 `AnnotationObject.textAutoSize`：true = 框包字；false = 用户拉过左右边中，按该宽度换行。四角与上下边中拖动 = 等比改字号且对角固定；左右边中 = 定宽换行。
+5. 文本手柄正式接通：文本工具下先抓柄（缩/转）、再拖框内（移动），点空白才新建；双击进编辑。拖动整段只压一条撤销（`beginMutation` 在按下时一次）。
+6. 旋转后的文字可以编辑：编辑框加 layer 旋转（锚点取中心，视角与绘制重合）；编辑框命中用反旋转判断，点在自己看得见的斜文字上不会把编辑关掉。
+7. 工具条 T 图标字号从 `iconSize × 0.86` 降到 `× 0.62`——其他图标是 SF Symbol 按 `pointSize × 0.6` 绘制，字形实际高度远小于 pointSize，T 必须按字形高度对齐。
+8. 新增自检项：`--selftest-annotate` 增加「墨迹在框内」与「框高翻倍墨迹不动」两条，直接盯住文字跳位这个回归。

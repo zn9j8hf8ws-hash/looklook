@@ -304,34 +304,7 @@ enum AnnotationRenderer {
             context.fill(target)
         }
 
-        let fontSize = object.style.fontSize * scale
-        var font: NSFont
-        if object.style.monospaced {
-            font = NSFont.monospacedSystemFont(ofSize: fontSize,
-                                               weight: object.style.bold ? .bold : .regular)
-        } else {
-            font = NSFont.systemFont(ofSize: fontSize, weight: object.style.bold ? .bold : .regular)
-        }
-        if object.style.italic {
-            font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-        }
-
-        let paragraph = NSMutableParagraphStyle()
-        switch object.style.alignment {
-        case .left: paragraph.alignment = .left
-        case .center: paragraph.alignment = .center
-        case .right: paragraph.alignment = .right
-        }
-        paragraph.lineBreakMode = .byWordWrapping
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: NSColor(srgbRed: CGFloat(object.style.color.red),
-                                      green: CGFloat(object.style.color.green),
-                                      blue: CGFloat(object.style.color.blue),
-                                      alpha: CGFloat(object.style.color.alpha)),
-            .paragraphStyle: paragraph
-        ]
+        let attributes = TextMetrics.attributes(for: object.style, scale: scale)
         let attributed = NSAttributedString(string: text, attributes: attributes)
 
         // CoreText 在 y 向上的位图上下文里直接画会上下颠倒/错位，
@@ -343,6 +316,7 @@ enum AnnotationRenderer {
         let graphics = NSGraphicsContext(cgContext: context, flipped: true)
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = graphics
+        // rect 的 minY 就是顶边，翻转上下文里从顶边往下排，三处一致
         attributed.draw(with: CGRect(x: object.rect.minX * scale,
                                      y: object.rect.minY * scale,
                                      width: max(1, object.rect.width * scale),

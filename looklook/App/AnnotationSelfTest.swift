@@ -47,9 +47,14 @@ enum AnnotationSelfTest {
         var textStyle = AnnotationStyle.default(for: .text)
         textStyle.fontSize = 28
         textStyle.color = RGBAColor(red: 0.1, green: 0.1, blue: 0.12)
+        // 矩形尺寸直接取 TextMetrics，这是编辑框/预览/导出共用的唯一测量，
+        // 顺便验证「墨迹左上角 == 框左上角」，也就是输入完文字不该跳位置。
+        let textSample = "looklook 标注"
+        let textSize = TextMetrics.size(of: textSample, style: textStyle)
+        let textOrigin = CGPoint(x: 330, y: 300)
         let textObject = AnnotationObject(tool: .text,
-                                          rect: CGRect(x: 330, y: 300, width: 240, height: 50),
-                                          text: "looklook 标注",
+                                          rect: CGRect(origin: textOrigin, size: textSize),
+                                          text: textSample,
                                           style: textStyle)
 
         // 撤销/重做回归
@@ -99,6 +104,38 @@ enum AnnotationSelfTest {
             }
         }
         let textOK = textHits > 100
+
+        // 1) 墨迹必须落在框内（顶部留白是字体 ascent，不是错位）
+        // 2) 把框拉高两倍再渲染一次，墨迹位置必须一模一样 —— 文字不许随框高跳动
+        func inkOrigin(of object: AnnotationObject) -> (Int, Int)? {
+            guard let image = AnnotationRenderer.render(base: base, canvasSize: canvas,
+                                                        objects: [object], scale: scale) else { return nil }
+            var minX = Int.max, minY = Int.max
+            for x in stride(from: Int(textOrigin.x) - 8, to: Int(textOrigin.x + textSize.width) + 8, by: 1) {
+                for y in stride(from: Int(textOrigin.y) - 12, to: Int(textOrigin.y + textSize.height) + 12, by: 1) {
+                    let c = colorOf(image, canvasX: x, canvasY: y, scale: scale)
+                    if c.0 < 120 && c.1 < 120 {
+                        minX = min(minX, x); minY = min(minY, y)
+                    }
+                }
+            }
+            return minX == Int.max ? nil : (minX, minY)
+        }
+        var tallerText = textObject
+        tallerText.rect.size.height = textSize.height * 2
+
+        let ink = inkOrigin(of: textObject)
+        let inkTaller = inkOrigin(of: tallerText)
+        var inkAligned = false
+        var inkStable = false
+        if let ink, let inkTaller {
+            let insetX = ink.0 - Int(textOrigin.x)
+            let insetY = ink.1 - Int(textOrigin.y)
+            inkAligned = insetX >= 0 && insetX <= 4 && insetY >= 0 && insetY <= 8
+                && ink.0 < Int(textOrigin.x + textSize.width) + 4
+                && ink.1 < Int(textOrigin.y + textSize.height)
+            inkStable = ink.0 == inkTaller.0 && ink.1 == inkTaller.1
+        }
 
         // 马赛克区域的平均色应与原图明显不同
         var mosaicDiff = 0
@@ -163,6 +200,9 @@ enum AnnotationSelfTest {
         print("annotate-selftest: arrow pixel=\(arrowPixel) -> \(arrowOK ? "ok" : "fail")")
         print("annotate-selftest: pen pixel=\(penPixel) -> \(penOK ? "ok" : "fail")")
         print("annotate-selftest: text dark pixels=\(textHits) -> \(textOK ? "ok" : "fail")")
+        let inkText = ink.map { "\($0.0),\($0.1)" } ?? "none"
+        print("annotate-selftest: text ink origin=\(inkText) box=\(Int(textOrigin.x)),\(Int(textOrigin.y)) -> \(inkAligned ? "ok" : "fail")")
+        print("annotate-selftest: text ink stable when box taller -> \(inkStable ? "ok" : "fail")")
         print("annotate-selftest: mosaic changed \(mosaicDiff)/\(samples) -> \(mosaicOK ? "ok" : "fail")")
         if let headImage,
            let headDestination = CGImageDestinationCreateWithURL(
@@ -173,7 +213,7 @@ enum AnnotationSelfTest {
         }
         print("annotate-selftest: arrowheads \(headCounts) -> \(headAllOK ? "ok" : "fail")")
         print("annotate-selftest: wrote \(outputURL.path) -> \(writeOK ? "ok" : "fail")")
-        let allOK = undoOK && rectOK && arrowOK && penOK && textOK && mosaicOK && writeOK && headAllOK
+        let allOK = undoOK && rectOK && arrowOK && penOK && textOK && inkAligned && inkStable && mosaicOK && writeOK && headAllOK
         print("annotate-selftest: \(allOK ? "PASS" : "FAIL")")
         return allOK ? 0 : 1
     }

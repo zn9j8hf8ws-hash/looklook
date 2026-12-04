@@ -9,7 +9,8 @@ final class SelectionOverlayView: NSView {
     private var cachedBackground: NSImage?
     private var textEditor: AnnotationTextView?
     private var scrollStepConsumed = false
-    private var lastScrollStepTime: TimeInterval = 0
+    private var scrollAccumulator: CGFloat = 0
+    private var editingRotation: CGFloat = 0
     private var editingObjectID: UUID?
 
     init(frame: NSRect, captured: CapturedDisplay, session: CaptureSession) {
@@ -331,16 +332,22 @@ final class SelectionOverlayView: NSView {
         guard let session,
               let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
 
-        let rect = AnnotationPreviewDrawer.viewRect(canvasRect, canvasOrigin: canvasOrigin)
+        let rect = AnnotationPreviewDrawer.viewRect(object.rect, canvasOrigin: canvasOrigin)
+        let text = object.text ?? ""
+        let size = TextMetrics.size(of: text,
+                                    style: object.style,
+                                    maxWidth: object.textAutoSize ? nil : max(20, rect.width))
+        // 编辑框顶边 = 文字顶边：和预览绘制共用同一个原点，所以进编辑不会跳
+        let height = max(size.height, TextMetrics.lineHeight(for: object.style))
+        let width = object.textAutoSize ? max(max(rect.width, size.width) + 60, 120) : max(rect.width, 40)
         let editorFrame = CGRect(x: rect.minX,
-                                 y: rect.minY,
-                                 width: max(rect.width + 40, 600),
-                                 height: max(rect.height, object.style.fontSize * 1.6))
+                                 y: rect.maxY - height,
+                                 width: width,
+                                 height: height)
+
         let editor = AnnotationTextView(frame: editorFrame)
-        editor.string = object.text ?? ""
-        editor.font = object.style.monospaced
-            ? NSFont.monospacedSystemFont(ofSize: object.style.fontSize, weight: object.style.bold ? .bold : .regular)
-            : NSFont.systemFont(ofSize: object.style.fontSize, weight: object.style.bold ? .bold : .regular)
+        editor.string = text
+        editor.font = TextMetrics.font(for: object.style)
         editor.textColor = NSColor(srgbRed: CGFloat(object.style.color.red),
                                    green: CGFloat(object.style.color.green),
                                    blue: CGFloat(object.style.color.blue),
@@ -348,8 +355,8 @@ final class SelectionOverlayView: NSView {
         editor.drawsBackground = false
         editor.isRichText = false
         editor.allowsUndo = true
-        editor.textContainerInset = NSSize(width: 2, height: 1)
-        // 只按文字量尺寸，别让容器宽度把文字挤换行
+        editor.textContainerInset = .zero
+        editor.textContainer?.lineFragmentPadding = 0
         editor.isHorizontallyResizable = true
         editor.textContainer?.widthTracksTextView = false
         editor.textContainer?.containerSize = NSSize(width: 100_000, height: 100_000)
@@ -359,13 +366,23 @@ final class SelectionOverlayView: NSView {
         }
         editor.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
         editor.onCancel = { [weak self] in self?.endTextEditing(commit: true) }
+        editingRotation = object.rotation
+        applyEditorRotation(object.rotation, to: editor, frame: editorFrame)
         addSubview(editor)
         window?.makeFirstResponder(editor)
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
         textEditor = editor
         editingObjectID = objectID
-        // 打开就按已有文字量一次尺寸，避免旧框比文字大一圈
         textDidChange(editor.string, objectID: objectID)
+    }
+
+    /// 旋转过的文字也能编辑：编辑框跟着一起转，锚点取中心，视觉位置与绘制重合
+    private func applyEditorRotation(_ angle: CGFloat, to editor: NSTextView, frame: CGRect) {
+        guard angle != 0 else { return }
+        editor.wantsLayer = true
+        editor.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        editor.layer?.position = CGPoint(x: frame.midX, y: frame.midY)
+        editor.layer?.transform = CATransform3DMakeRotation(-angle, 0, 0, 1)
     }
 
     /// 输入即量尺寸：编辑框与对象矩形都贴着文字走（用户 2026-12-04 要求）
@@ -373,38 +390,34 @@ final class SelectionOverlayView: NSView {
         guard let session,
               let editor = textEditor,
               let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
-        let font = editor.font ?? NSFont.systemFont(ofSize: object.style.fontSize)
-        let measure = (text.isEmpty ? " " : text) as NSString
-        let size = measure.size(withAttributes: [.font: font])
-        let width = max(object.style.fontSize * 0.8, ceil(size.width) + 6)
-        let height = max(ceil(size.height) + 2, object.style.fontSize * 1.25)
-        session.resizeTextObject(id: objectID, to: CGSize(width: width, height: height))
+        let maxWidth: CGFloat? = object.textAutoSize ? nil : max(20, editor.frame.width)
+        let size = TextMetrics.size(of: text, style: object.style, maxWidth: maxWidth)
+        let height = max(size.height, TextMetrics.lineHeight(for: object.style))
+        session.resizeTextObject(id: objectID, to: size)
+
         var frame = editor.frame
-        frame.size = CGSize(width: max(width + 40, 600), height: height)
+        frame.origin.y = frame.maxY - height   // 顶边固定，只往下长
+        frame.size.height = height
+        if object.textAutoSize {
+            frame.size.width = max(size.width + 60, frame.width)
+        }
         editor.frame = frame
+        if object.rotation != 0 {
+            editor.layer?.position = CGPoint(x: frame.midX, y: frame.midY)
+        }
         session.ensureStylePanelVisible()
         needsDisplay = true
     }
 
-    /// 样式面板改字号/字体/颜色时，编辑框要跟着变
+    /// 样式面板改字号/字体/颜色时，编辑框要跟着变（尺寸也重算，别让框停在旧字号）
     func applyStyleToEditor(_ style: AnnotationStyle) {
-        guard let editor = textEditor else { return }
-        let weight: NSFont.Weight = style.bold ? .bold : .regular
-        if style.monospaced {
-            editor.font = NSFont.monospacedSystemFont(ofSize: style.fontSize, weight: weight)
-        } else if let name = style.fontName, let custom = NSFont(name: name, size: style.fontSize) {
-            editor.font = NSFontManager.shared.convert(custom, toHaveTrait: style.bold ? .boldFontMask : [])
-        } else {
-            editor.font = NSFont.systemFont(ofSize: style.fontSize, weight: weight)
-        }
+        guard let editor = textEditor, let id = editingObjectID else { return }
+        editor.font = TextMetrics.font(for: style)
         editor.textColor = NSColor(srgbRed: CGFloat(style.color.red),
                                    green: CGFloat(style.color.green),
                                    blue: CGFloat(style.color.blue),
                                    alpha: 1)
-        var frame = editor.frame
-        frame.size.height = max(frame.height, style.fontSize * 1.6)
-        editor.frame = frame
-        needsDisplay = true
+        textDidChange(editor.string, objectID: id)
     }
 
     func endTextEditing(commit: Bool) {
@@ -413,6 +426,7 @@ final class SelectionOverlayView: NSView {
         let id = editingObjectID
         textEditor = nil
         editingObjectID = nil
+        editingRotation = 0
         editor.removeFromSuperview()
         window?.makeFirstResponder(self)
         if let id, commit {
@@ -428,10 +442,27 @@ final class SelectionOverlayView: NSView {
         return session.geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation)
     }
 
+    /// 编辑框命中：旋转过的编辑框用反旋转判断，避免点在自己看得见的文字上却把编辑关掉
+    private func isPointInEditor(_ point: CGPoint) -> Bool {
+        guard let editor = textEditor else { return false }
+        let frame = editor.frame.insetBy(dx: -2, dy: -2)
+        guard editingRotation != 0 else { return frame.contains(point) }
+        let center = CGPoint(x: editor.frame.midX, y: editor.frame.midY)
+        let dx = point.x - center.x
+        let dy = point.y - center.y
+        for angle in [editingRotation, -editingRotation] {
+            let cosA = cos(angle)
+            let sinA = sin(angle)
+            let local = CGPoint(x: center.x + dx * cosA - dy * sinA,
+                                y: center.y + dx * sinA + dy * cosA)
+            if frame.contains(local) { return true }
+        }
+        return false
+    }
+
     override func mouseDown(with event: NSEvent) {
         // 点在编辑框里就不要打断输入（否则双击编辑会立刻被提交，看起来像闪一下又没了）
-        if let editor = textEditor,
-           editor.frame.insetBy(dx: -2, dy: -2).contains(convert(event.locationInWindow, from: nil)) {
+        if isPointInEditor(convert(event.locationInWindow, from: nil)) {
             return
         }
         window?.makeFirstResponder(self)
@@ -462,15 +493,24 @@ final class SelectionOverlayView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // 触控板一次滑动手势只跳一档，否则滚一下就从最细蹦到最粗（用户 2026-12-04）
-        guard abs(event.scrollingDeltaY) > 0.2 else { return }
-        if event.hasPreciseScrollingDeltas {
-            // 同一次手势里事件密密麻麻，按时间节流：120ms 内只认一次，之后继续滑还能接着走
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - lastScrollStepTime > 0.12 else { return }
-            lastScrollStepTime = now
+        // 按「累计滚动距离」分档：轻扫一下只走一档，滑得远才走多档（用户 2026-12-04）
+        // 时间窗节流会让慢慢滑一秒连跳七八档，已废弃。
+        let threshold: CGFloat = 30
+        if !event.hasPreciseScrollingDeltas {
+            guard abs(event.scrollingDeltaY) > 0.2 else { return }
+            session?.handleScroll(delta: event.scrollingDeltaY > 0 ? 1 : -1)
+            return
         }
-        session?.handleScroll(delta: event.scrollingDeltaY > 0 ? 1 : -1)
+        if event.phase == .began || event.phase == .mayBegin { scrollAccumulator = 0 }
+        scrollAccumulator += event.scrollingDeltaY
+        var steps = 0
+        while abs(scrollAccumulator) >= threshold, steps < 3 {
+            let up = scrollAccumulator > 0
+            session?.handleScroll(delta: up ? 1 : -1)
+            scrollAccumulator += up ? -threshold : threshold
+            steps += 1
+        }
+        if event.phase == .ended || event.phase == .cancelled { scrollAccumulator = 0 }
     }
 
     override func keyDown(with event: NSEvent) {

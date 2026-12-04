@@ -13,6 +13,8 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
     var style: AnnotationStyle
     /// 绕 rect 中心的旋转角（弧度，顺时针为正，画布坐标）
     var rotation: CGFloat = 0
+    /// 文本框自动包字：true = 宽高都由文字算出来；false = 用户拉过宽度，按这个宽度换行
+    var textAutoSize: Bool = true
 
     init(id: UUID = UUID(),
          tool: AnnotationTool,
@@ -20,7 +22,8 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
          points: [CGPoint] = [],
          text: String? = nil,
          style: AnnotationStyle,
-         rotation: CGFloat = 0) {
+         rotation: CGFloat = 0,
+         textAutoSize: Bool = true) {
         self.id = id
         self.tool = tool
         self.rect = rect
@@ -28,6 +31,7 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
         self.text = text
         self.style = style
         self.rotation = rotation
+        self.textAutoSize = textAutoSize
     }
 
     var center: CGPoint { CGPoint(x: rect.midX, y: rect.midY) }

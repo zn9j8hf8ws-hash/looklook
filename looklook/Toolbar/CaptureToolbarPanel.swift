@@ -133,7 +133,7 @@ final class CaptureToolbarPanel: NSPanel {
         if action == .text {
             button.image = nil
             button.title = "T"
-            button.font = .systemFont(ofSize: iconSize * 0.86, weight: .regular)
+            button.font = .systemFont(ofSize: iconSize * 0.62, weight: .regular)
             button.contentTintColor = Theme.toolbarIconColor
         } else if let image = NSImage(systemSymbolName: action.symbolName, accessibilityDescription: action.accessibilityLabel)?
             .withSymbolConfiguration(config) {
@@ -168,7 +168,7 @@ final class CaptureToolbarPanel: NSPanel {
             if item == .text, button.title.isEmpty == false {
                 button.attributedTitle = NSAttributedString(string: "T", attributes: [
                     .foregroundColor: active ? Theme.toolbarActiveIcon : Theme.toolbarIconColor,
-                    .font: NSFont.systemFont(ofSize: iconSize * 0.86, weight: .regular)
+                    .font: NSFont.systemFont(ofSize: iconSize * 0.62, weight: .regular)
                 ])
             }
             button.layer?.backgroundColor = active ? Theme.selectionBlue.cgColor : NSColor.clear.cgColor

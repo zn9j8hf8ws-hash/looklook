@@ -175,13 +175,25 @@ final class CaptureSession {
             return
         }
 
-        // 文本工具下点到已有文字：直接改它
-        if currentTool == .text,
-           let existing = document.object(at: canvas), existing.tool == .text {
-            document.beginMutation()
-            document.select(existing.id)
-            editingTextID = existing.id
-            refresh()
+        // 文本工具：先抓已有文字的柄、再拖框，点空白才新建（用户 2026-12-04）
+        if currentTool == .text {
+            if let selected = document.selectedObject, selected.tool == .text,
+               let anchor = objectAnchor(at: canvas, in: selected) {
+                document.beginMutation()
+                mode = .resizingObject(anchor: anchor, original: selected)
+                isDragging = true
+                hideStylePanel()
+                return
+            }
+            if let object = document.object(at: canvas), object.tool == .text {
+                document.beginMutation()
+                document.select(object.id)
+                mode = .movingObject(origin: canvas, original: object)
+                isDragging = true
+                showStylePanel()
+                return
+            }
+            beginDrawing(at: canvas)
             return
         }
 
@@ -281,14 +293,40 @@ final class CaptureSession {
             var resized = original
             let bounds = CGRect(origin: .zero, size: original.tool == .arrow ? canvasSize : canvasSize)
             switch original.tool {
-            case .rect, .mosaic, .text:
+            case .rect, .mosaic:
+                resized.rect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+            case .text:
                 let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
-                if original.tool == .text, original.rect.height > 1 {
-                    let ratio = newRect.height / original.rect.height
-                    resized.style.fontSize = min(160, max(8, original.style.fontSize * ratio))
-                    resized.rect = newRect
+                if anchor == .left || anchor == .right {
+                    // 左右边中：定宽换行，文字在这个宽度里折行
+                    resized.textAutoSize = false
+                    let width = max(20, newRect.width)
+                    let size = TextMetrics.size(of: original.text ?? "",
+                                                style: original.style,
+                                                maxWidth: width)
+                    resized.rect = CGRect(x: newRect.minX,
+                                          y: original.rect.minY,
+                                          width: width,
+                                          height: max(size.height, TextMetrics.lineHeight(for: original.style)))
                 } else {
-                    resized.rect = newRect
+                    // 四角与上下边中：等比改字号，框永远包着字，对角固定
+                    let ratio = original.rect.height > 1 ? newRect.height / original.rect.height : 1
+                    resized.style.fontSize = min(160, max(6, original.style.fontSize * ratio))
+                    resized.textAutoSize = true
+                    let size = TextMetrics.size(of: original.text ?? "", style: resized.style, maxWidth: nil)
+                    let w = max(size.width, 20)
+                    let h = max(size.height, TextMetrics.lineHeight(for: resized.style))
+                    var origin = CGPoint(x: newRect.minX, y: newRect.minY)
+                    switch anchor {
+                    case .topLeft: origin = CGPoint(x: newRect.maxX - w, y: newRect.maxY - h)
+                    case .topRight: origin = CGPoint(x: newRect.minX, y: newRect.maxY - h)
+                    case .bottomLeft: origin = CGPoint(x: newRect.maxX - w, y: newRect.minY)
+                    case .bottomRight: origin = CGPoint(x: newRect.minX, y: newRect.minY)
+                    case .top: origin = CGPoint(x: newRect.minX, y: newRect.maxY - h)
+                    case .bottom: origin = CGPoint(x: newRect.minX, y: newRect.minY)
+                    default: break
+                    }
+                    resized.rect = CGRect(origin: origin, size: CGSize(width: w, height: h))
                 }
             case .arrow:
                 if original.points.count >= 2 {
@@ -373,12 +411,13 @@ final class CaptureSession {
         var object: AnnotationObject
         switch currentTool {
         case .text:
-            let width = max(60, canvasSize.width - canvas.x)
-            let height = style.fontSize * 1.6
+            // 画布 y 向下，点击点就是文字左上角
+            let height = TextMetrics.lineHeight(for: style)
             object = AnnotationObject(tool: .text,
-                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: width, height: height)),
+                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: 60, height: height)),
                                       text: "",
-                                      style: style)
+                                      style: style,
+                                      textAutoSize: true)
         case .pen:
             object = AnnotationObject(tool: .pen,
                                       rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
@@ -452,9 +491,8 @@ final class CaptureSession {
             document.discard(objectID)
             return
         }
-        if object.rect.height < object.style.fontSize * 1.4 {
-            object.rect.size.height = object.style.fontSize * 1.6
-        }
+        let measureWidth: CGFloat? = object.textAutoSize ? nil : max(20, object.rect.width)
+        object.rect.size = TextMetrics.size(of: text, style: object.style, maxWidth: measureWidth)
         document.update(object)
         // 用户 2026-12-04：输完一个继续点空白还能接着输，不要自动跳回选择工具
         document.select(nil)
@@ -484,7 +522,8 @@ final class CaptureSession {
     }
 
     func isPointInRotateHandle(_ canvasPoint: CGPoint) -> Bool {
-        guard currentTool == .select, let object = document.selectedObject else { return false }
+        guard currentTool == .select || currentTool == .text,
+              let object = document.selectedObject else { return false }
         let handle = rotateHandleCanvasPoint(for: object)
         return hypot(canvasPoint.x - handle.x, canvasPoint.y - handle.y) <= 11
     }
@@ -523,6 +562,10 @@ final class CaptureSession {
     func applyStyle(_ style: AnnotationStyle, toObject id: UUID) {
         guard var object = document.objects.first(where: { $0.id == id }) else { return }
         object.style = style
+        if object.tool == .text {
+            let maxWidth: CGFloat? = object.textAutoSize ? nil : max(20, object.rect.width)
+            object.rect.size = TextMetrics.size(of: object.text ?? "", style: style, maxWidth: maxWidth)
+        }
         document.beginMutation()
         document.update(object)
         if editingTextID == id {
@@ -819,7 +862,8 @@ final class CaptureSession {
     }
 
     func isPointInDeleteButton(_ canvasPoint: CGPoint) -> Bool {
-        guard currentTool == .select, let object = document.selectedObject else { return false }
+        guard currentTool == .select || currentTool == .text,
+              let object = document.selectedObject else { return false }
         return deleteButtonCanvasRect(for: object).insetBy(dx: -3, dy: -3).contains(canvasPoint)
     }
 

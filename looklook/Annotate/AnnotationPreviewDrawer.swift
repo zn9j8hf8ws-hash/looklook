@@ -163,31 +163,15 @@ enum AnnotationPreviewDrawer {
             nsColor(background).setFill()
             rect.fill()
         }
-        let weight: NSFont.Weight = object.style.bold ? .bold : .regular
-        var font: NSFont
-        if object.style.monospaced {
-            font = NSFont.monospacedSystemFont(ofSize: object.style.fontSize, weight: weight)
-        } else if let name = object.style.fontName, let custom = NSFont(name: name, size: object.style.fontSize) {
-            font = NSFontManager.shared.convert(custom, toHaveTrait: object.style.bold ? .boldFontMask : [])
-        } else {
-            font = NSFont.systemFont(ofSize: object.style.fontSize, weight: weight)
-        }
-        if object.style.italic {
-            font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-        }
-        let paragraph = NSMutableParagraphStyle()
-        switch object.style.alignment {
-        case .left: paragraph.alignment = .left
-        case .center: paragraph.alignment = .center
-        case .right: paragraph.alignment = .right
-        }
-        paragraph.lineBreakMode = .byWordWrapping
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: nsColor(object.style.color),
-            .paragraphStyle: paragraph
-        ]
-        (text as NSString).draw(in: rect, withAttributes: attributes)
+        // 尺寸只从 TextMetrics 取；这里按「顶边对齐」画，和编辑框、导出完全同一个原点
+        let size = TextMetrics.size(of: text,
+                                    style: object.style,
+                                    maxWidth: object.textAutoSize ? nil : max(20, rect.width))
+        let target = CGRect(x: rect.minX,
+                            y: rect.maxY - size.height,
+                            width: object.textAutoSize ? max(rect.width, size.width) : rect.width,
+                            height: size.height)
+        (text as NSString).draw(in: target, withAttributes: TextMetrics.attributes(for: object.style))
     }
 
     private static func pixelate(_ image: CGImage, block: CGFloat) -> CGImage? {
