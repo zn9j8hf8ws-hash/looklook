@@ -3,9 +3,9 @@ import AppKit
 /// 截图后的图标工具条：只显示图标，无常驻文字标签，无复制按钮（基线 §2.2 / §3.2）。
 final class CaptureToolbarPanel: NSPanel {
 
-    static let height: CGFloat = 34
-    static let padding: CGFloat = 7
-    static let itemSpacing: CGFloat = 2
+    static let height: CGFloat = 40
+    static let padding: CGFloat = 6
+    static let itemSpacing: CGFloat = 1
 
     private let actions: [ToolbarAction]
     private let iconSize: CGFloat
@@ -41,21 +41,25 @@ final class CaptureToolbarPanel: NSPanel {
         let elements = actions.count + separators
         let width = padding * 2
             + CGFloat(actions.count) * buttonWidth
-            + CGFloat(separators) * 9
+            + CGFloat(separators) * 11
             + CGFloat(max(0, elements - 1)) * itemSpacing
         return CGSize(width: ceil(width), height: height)
     }
 
     private static func buttonWidth(for iconSize: CGFloat) -> CGFloat {
-        iconSize + 10
+        iconSize + 12
     }
 
-    /// 分组分隔：标注 | 动作 | 结果
+    /// 分组分隔：按分组编号的真实切换计线，避免多算/少算
     private static func separatorCount(for actions: [ToolbarAction]) -> Int {
         var count = 0
-        if actions.contains(where: { $0.opensStylePanel || $0 == .select }) { count += 1 }
-        if actions.contains(where: { $0 == .scrollCapture || $0 == .ocr || $0 == .record }) { count += 1 }
-        return max(0, count)
+        var previous: Int?
+        for action in actions {
+            let group = Self.groupIndex(for: action)
+            if let previous, previous != group { count += 1 }
+            previous = group
+        }
+        return count
     }
 
     private func buildContent(size: CGSize) {
@@ -77,7 +81,7 @@ final class CaptureToolbarPanel: NSPanel {
 
         var previousGroup: Int?
         for action in actions {
-            let group = groupIndex(for: action)
+            let group = Self.groupIndex(for: action)
             if let previousGroup, previousGroup != group {
                 stack.addArrangedSubview(makeSeparator())
             }
@@ -97,11 +101,12 @@ final class CaptureToolbarPanel: NSPanel {
         contentView = effect
     }
 
-    private func groupIndex(for action: ToolbarAction) -> Int {
+    private static func groupIndex(for action: ToolbarAction) -> Int {
         switch action {
-        case .select, .rect, .arrow, .pen, .mosaic, .text: return 0
+        case .select, .rect, .arrow, .pen, .highlighter, .mosaic, .text, .eraser: return 0
         case .scrollCapture, .ocr, .record: return 1
-        case .pin, .save: return 2
+        case .undo, .redo: return 2
+        case .close, .pin, .save, .copy: return 3
         }
     }
 
@@ -113,7 +118,7 @@ final class CaptureToolbarPanel: NSPanel {
         button.imageScaling = .scaleProportionallyDown
         button.contentTintColor = Theme.toolbarIconColor
         button.wantsLayer = true
-        button.layer?.cornerRadius = 5
+        button.layer?.cornerRadius = 6
         button.target = self
         button.action = #selector(buttonTapped(_:))
         button.tag = ToolbarAction.allCases.firstIndex(of: action) ?? 0
@@ -121,11 +126,16 @@ final class CaptureToolbarPanel: NSPanel {
         button.setAccessibilityLabel(action.accessibilityLabel)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.widthAnchor.constraint(equalToConstant: Self.buttonWidth(for: iconSize)).isActive = true
-        button.heightAnchor.constraint(equalToConstant: iconSize + 4).isActive = true
+        button.heightAnchor.constraint(equalToConstant: iconSize + 8).isActive = true
 
         let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
                                                  weight: Theme.toolbarSymbolWeight)
-        if let image = NSImage(systemSymbolName: action.symbolName, accessibilityDescription: action.accessibilityLabel)?
+        if action == .text {
+            button.image = nil
+            button.title = "T"
+            button.font = .systemFont(ofSize: iconSize + 1, weight: .regular)
+            button.contentTintColor = Theme.toolbarIconColor
+        } else if let image = NSImage(systemSymbolName: action.symbolName, accessibilityDescription: action.accessibilityLabel)?
             .withSymbolConfiguration(config) {
             button.image = image
         }
@@ -140,8 +150,8 @@ final class CaptureToolbarPanel: NSPanel {
         let box = NSBox()
         box.boxType = .separator
         box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: 9).isActive = true
-        box.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        box.widthAnchor.constraint(equalToConstant: 11).isActive = true
+        box.heightAnchor.constraint(equalToConstant: 20).isActive = true
         return box
     }
 
@@ -155,6 +165,12 @@ final class CaptureToolbarPanel: NSPanel {
         for (item, button) in buttons {
             let active = item == action
             button.contentTintColor = active ? Theme.toolbarActiveIcon : Theme.toolbarIconColor
+            if item == .text, button.title.isEmpty == false {
+                button.attributedTitle = NSAttributedString(string: "T", attributes: [
+                    .foregroundColor: active ? Theme.toolbarActiveIcon : Theme.toolbarIconColor,
+                    .font: NSFont.systemFont(ofSize: iconSize + 1, weight: .regular)
+                ])
+            }
             button.layer?.backgroundColor = active ? Theme.selectionBlue.cgColor : NSColor.clear.cgColor
         }
     }

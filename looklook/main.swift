@@ -12,6 +12,11 @@ if let index = arguments.firstIndex(of: "--selftest-annotate") {
     exit(AnnotationSelfTest.run(directory: outputDirectory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-ui") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-ui"
+    exit(MainActor.assumeIsolated { UISelfTest.run(directory: directory) })
+}
+
 if arguments.contains("--print-shortcut") {
     MainActor.assumeIsolated {
         HotkeyCenter.migrateLegacyShortcutIfNeeded()

@@ -77,3 +77,12 @@ looklook --selftest-capture /tmp/out.png      # 截图链路
 looklook --selftest-annotate build/evidence   # 标注渲染链路
 looklook --print-shortcut                     # 当前主快捷键
 ```
+
+
+## 界面快照自检
+
+```bash
+./build/DerivedData/Build/Products/Debug/looklook.app/Contents/MacOS/looklook --selftest-ui build/evidence
+```
+
+输出 `toolbar.png` 与 `style-{rect,arrow,pen,mosaic,text}.png`，用于和 Snipaste 实机截图逐项比对。

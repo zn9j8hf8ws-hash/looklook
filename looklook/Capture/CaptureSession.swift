@@ -409,7 +409,7 @@ final class CaptureSession {
         case .pen:
             if let last = lastPenPoint, hypot(canvas.x - last.x, canvas.y - last.y) < 1.5 { return }
             object.points.append(canvas)
-            object.rect = AnnotationObject.bounds(tool: .pen, points: object.points, rect: object.rect)
+            object.rect = AnnotationObject.bounds(tool: object.tool, points: object.points, rect: object.rect)
             lastPenPoint = canvas
         case .text, .select:
             break
@@ -582,6 +582,24 @@ final class CaptureSession {
         }
     }
 
+    /// 撤销 / 重做（工具条按钮与 ⌘Z / ⇧⌘Z 共用一条路径）
+    func undo() {
+        guard document.undo() else { return }
+        refresh()
+        refreshToolbarState()
+    }
+
+    func redo() {
+        guard document.redo() else { return }
+        refresh()
+        refreshToolbarState()
+    }
+
+    /// 工具条的复制按钮：与双击选区同样的输出路径
+    private func copyImage() {
+        performCopy()
+    }
+
     private func cancelCurrentDrawing() {
         if let object = drawingObject, document.selectedObject?.id == object.id {
             document.removeSelected()
@@ -637,6 +655,10 @@ final class CaptureSession {
         case .rect: setTool(.rect)
         case .arrow: setTool(.arrow)
         case .pen: setTool(.pen)
+        case .undo: undo()
+        case .redo: redo()
+        case .close: finish()
+        case .copy: copyImage()
         case .mosaic: setTool(.mosaic)
         case .text: setTool(.text)
         case .save: saveImage()

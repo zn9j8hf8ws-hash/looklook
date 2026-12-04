@@ -1,0 +1,67 @@
+import AppKit
+
+/// 界面快照自检：把工具条与二级条离屏渲染成 PNG，用于和 Snipaste 实机照片逐项对照。
+enum UISelfTest {
+
+    static func run(directory: String) -> Int32 {
+        let directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        var failures = 0
+
+        let toolbar = CaptureToolbarPanel(actions: ToolbarAction.defaultActions, iconSize: 16)
+        toolbar.updateActiveAction(.pen)
+        if let view = toolbar.contentView, write(view, to: directoryURL.appendingPathComponent("toolbar.png")) {
+            print("ui-selftest: toolbar \(Int(view.frame.width))x\(Int(view.frame.height)) -> ok")
+        } else {
+            print("ui-selftest: toolbar FAIL")
+            failures += 1
+        }
+
+        for tool in [AnnotationTool.rect, .arrow, .pen, .mosaic, .text] {
+            let panel = StylePanel(tool: tool, style: AnnotationStyle.default(for: tool))
+            guard let view = panel.contentView else { failures += 1; continue }
+            let name = "style-\(tool.rawValue).png"
+            if write(view, to: directoryURL.appendingPathComponent(name)) {
+                print("ui-selftest: \(name) \(Int(view.frame.width))x\(Int(view.frame.height)) -> ok")
+            } else {
+                print("ui-selftest: \(name) FAIL")
+                failures += 1
+            }
+        }
+
+        print(failures == 0 ? "ui-selftest: PASS" : "ui-selftest: FAIL")
+        return failures == 0 ? 0 : 1
+    }
+
+    private static func write(_ view: NSView, to url: URL) -> Bool {
+        let host = NSWindow(contentRect: view.bounds, styleMask: [.borderless],
+                            backing: .buffered, defer: false)
+        host.isOpaque = false
+        host.backgroundColor = .clear
+        host.contentView = view
+        host.orderFront(nil)
+        host.displayIfNeeded()
+        view.layoutSubtreeIfNeeded()
+        defer { host.orderOut(nil) }
+        let width = Int(view.bounds.width)
+        let height = Int(view.bounds.height)
+        guard width > 0, height > 0,
+              let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                         isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return false }
+        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return false }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        context.cgContext.translateBy(x: 0, y: CGFloat(height))
+        context.cgContext.scaleBy(x: 1, y: -1)
+        if let layer = view.layer {
+            layer.render(in: context.cgContext)
+        } else {
+            view.cacheDisplay(in: view.bounds, to: rep)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+        return (try? data.write(to: url)) != nil
+    }
+}

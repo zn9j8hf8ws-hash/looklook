@@ -80,16 +80,14 @@ final class StylePanel: NSPanel {
         root.arrangedSubviews.forEach { $0.removeFromSuperview() }
         swatches.removeAll()
 
-        let effect: NSVisualEffectView
-        if let existing = contentView as? NSVisualEffectView {
+        let effect: NSView
+        if root.superview != nil, let existing = contentView {
             effect = existing
         } else {
-            effect = NSVisualEffectView()
-            effect.material = .popover
-            effect.blendingMode = .withinWindow
-            effect.state = .active
+            effect = NSView()
             effect.wantsLayer = true
-            effect.layer?.cornerRadius = 8
+            effect.layer?.backgroundColor = Theme.panelBackground.cgColor
+            effect.layer?.cornerRadius = 9
             effect.layer?.borderWidth = 1
             effect.layer?.borderColor = Theme.toolbarBorder.cgColor
             effect.layer?.masksToBounds = true
@@ -97,8 +95,8 @@ final class StylePanel: NSPanel {
 
             root.orientation = .horizontal
             root.alignment = .centerY
-            root.spacing = 7
-            root.edgeInsets = NSEdgeInsets(top: 6, left: 7, bottom: 6, right: 8)
+            root.spacing = 5
+            root.edgeInsets = NSEdgeInsets(top: 5, left: 6, bottom: 5, right: 6)
             root.translatesAutoresizingMaskIntoConstraints = false
             effect.addSubview(root)
             NSLayoutConstraint.activate([
@@ -109,8 +107,8 @@ final class StylePanel: NSPanel {
             ])
         }
 
+        root.addArrangedSubview(thicknessBlock(thicknessValue(), limit: AnnotationStyle.maxLineWidth))
         root.addArrangedSubview(makePrimaryRow())
-        root.addArrangedSubview(makeSeparator())
         root.addArrangedSubview(makeColorArea())
 
         root.layoutSubtreeIfNeeded()
@@ -129,23 +127,19 @@ final class StylePanel: NSPanel {
 
         switch tool {
         case .rect:
-            row.addArrangedSubview(thicknessDot(style.lineWidth, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(fillButton())
             row.addArrangedSubview(cornerDots())
 
         case .arrow:
-            row.addArrangedSubview(thicknessDot(style.lineWidth, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(makeArrowShapes())
 
         case .pen:
-            row.addArrangedSubview(thicknessDot(style.lineWidth, limit: AnnotationStyle.maxLineWidth))
+            break
 
         case .mosaic:
-            row.addArrangedSubview(thicknessDot(style.mosaicStrength * AnnotationStyle.maxLineWidth, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(makeMosaicModes())
 
         case .text:
-            row.addArrangedSubview(thicknessDot(style.fontSize / 3, limit: AnnotationStyle.maxLineWidth))
             row.addArrangedSubview(toggle("B", on: style.bold, bold: true) { self.style.bold = $0 })
             row.addArrangedSubview(toggle("I", on: style.italic) { self.style.italic = $0 })
             row.addArrangedSubview(fontPopup())
@@ -161,7 +155,7 @@ final class StylePanel: NSPanel {
     private func makeColorArea() -> NSView {
         let stack = NSStackView()
         stack.orientation = .horizontal
-        stack.spacing = 4
+        stack.spacing = 6
         stack.alignment = .centerY
 
         let well = NSColorWell()
@@ -172,20 +166,34 @@ final class StylePanel: NSPanel {
                              green: CGFloat(style.color.green),
                              blue: CGFloat(style.color.blue),
                              alpha: 1)
+        well.isBordered = false
+        well.wantsLayer = true
+        well.layer?.cornerRadius = 0
         well.target = self
         well.action = #selector(colorWellChanged(_:))
         stack.addArrangedSubview(well)
 
+        // 右下角的小三角＝取色器入口（对齐实机）
+        let triangle = PickerTriangleView(frame: CGRect(x: 0, y: 0, width: 9, height: 9))
+        triangle.translatesAutoresizingMaskIntoConstraints = false
+        well.addSubview(triangle)
+        NSLayoutConstraint.activate([
+            triangle.trailingAnchor.constraint(equalTo: well.trailingAnchor),
+            triangle.bottomAnchor.constraint(equalTo: well.bottomAnchor),
+            triangle.widthAnchor.constraint(equalToConstant: 9),
+            triangle.heightAnchor.constraint(equalToConstant: 9)
+        ])
+
         let grid = NSStackView()
         grid.orientation = .vertical
-        grid.spacing = 3
+        grid.spacing = 2
         grid.alignment = .leading
         for rowColors in Self.palette {
             let row = NSStackView()
             row.orientation = .horizontal
-            row.spacing = 3
+            row.spacing = 2
             for color in rowColors {
-                let swatch = SwatchButton(color: color, size: 13)
+                let swatch = SwatchButton(color: color, size: 15)
                 swatch.onTap = { [weak self] in
                     guard let self else { return }
                     self.style.color = color
@@ -210,6 +218,50 @@ final class StylePanel: NSPanel {
         box.widthAnchor.constraint(equalToConstant: 1).isActive = true
         box.heightAnchor.constraint(equalToConstant: 28).isActive = true
         return box
+    }
+
+    /// 实机二级条最左：一块蓝底圆角方块，白色圆点直径=当前粗细，右上角小圆点=当前颜色
+    private func thicknessValue() -> Double {
+        switch tool {
+        case .mosaic: return style.mosaicStrength * AnnotationStyle.maxLineWidth
+        case .text: return style.fontSize / 3
+        default: return style.lineWidth
+        }
+    }
+
+    private func thicknessBlock(_ value: Double, limit: Double) -> NSView {
+        let side: CGFloat = 30
+        let block = NSView(frame: CGRect(x: 0, y: 0, width: side, height: side))
+        block.translatesAutoresizingMaskIntoConstraints = false
+        block.widthAnchor.constraint(equalToConstant: side).isActive = true
+        block.heightAnchor.constraint(equalToConstant: side).isActive = true
+        block.wantsLayer = true
+        block.layer?.backgroundColor = Theme.selectionBlue.cgColor
+        block.layer?.cornerRadius = 6
+        block.toolTip = "滚动滚轮调整粗细"
+
+        let ratio = max(0, min(1, value / limit))
+        let diameter = 5 + 17 * CGFloat(ratio)
+        let dot = NSView(frame: CGRect(x: (side - diameter) / 2, y: (side - diameter) / 2,
+                                       width: diameter, height: diameter))
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.white.cgColor
+        dot.layer?.cornerRadius = diameter / 2
+        block.addSubview(dot)
+
+        let badge = NSView(frame: CGRect(x: side - 8.5, y: side - 8.5, width: 6, height: 6))
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = colorNSColor(style.color).cgColor
+        badge.layer?.cornerRadius = 3
+        badge.layer?.borderWidth = 1
+        badge.layer?.borderColor = NSColor.white.cgColor
+        block.addSubview(badge)
+        return block
+    }
+
+    private func colorNSColor(_ color: RGBAColor) -> NSColor {
+        NSColor(srgbRed: CGFloat(color.red), green: CGFloat(color.green),
+                blue: CGFloat(color.blue), alpha: 1)
     }
 
     /// 单个圆点：直径就是当前粗细（连续，无档位），滚轮在旁边滚动即可改
@@ -640,5 +692,26 @@ private final class PopupButton: NSPopUpButton {
 
     @objc private func selectionChanged() {
         onSelect?(indexOfSelectedItem)
+    }
+}
+
+
+/// 当前颜色块右下角的小三角（取色器入口，纯视觉对齐实机）
+private final class PickerTriangleView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(calibratedWhite: 1, alpha: 0.95).setFill()
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: bounds.maxX, y: bounds.minY))
+        path.line(to: NSPoint(x: bounds.maxX, y: bounds.maxY))
+        path.line(to: NSPoint(x: bounds.minX, y: bounds.minY))
+        path.close()
+        path.fill()
+        NSColor(calibratedRed: 0.1, green: 0.65, blue: 0.85, alpha: 1).setFill()
+        let inner = NSBezierPath()
+        inner.move(to: NSPoint(x: bounds.maxX - 1, y: bounds.minY + 1))
+        inner.line(to: NSPoint(x: bounds.maxX - 1, y: bounds.maxY - 3))
+        inner.line(to: NSPoint(x: bounds.minX + 3, y: bounds.minY + 1))
+        inner.close()
+        inner.fill()
     }
 }
