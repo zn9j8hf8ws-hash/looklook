@@ -45,7 +45,8 @@ SOFTWARE.
 - 来源：https://github.com/nasadunadu/screen-capture-macos
 - 许可：Apache License 2.0
 - 用到的部分：`ScreenCapture/LongCapture/ScrollStitcher.swift` 里 `stationaryEdgeInsets` 的静态边带识别思路（逐行同位置差分 + 行结构能量、空白行不算固定栏、中间区域必须真有位移），以及 `LongCaptureSession.swift` 里「固定底栏只出现一次」的累积裁剪（`fixedFooterTrim` / `trimOutputTail`）。
-- 改写内容：按本项目的增量画布重写为 `looklook/Scroll/ScrollEdgeBands.swift` + `ScrollCanvas.footerTrim`，没有整段照抄；阈值与惩罚项做了简化（当前只处理底栏，顶部固定栏仍靠估算器「丢最差 1/3 行」扛）。
+- 用到的部分（第二批）：`ScrollStitcher.render(segments:)` 的「输出存成一串条带、需要时才拼整图」——`ScrollCanvas` 的条带存储与 `render` 照此实现（原实现每帧重建整张画布，O(n²)，拼十几屏就卡）。
+- 改写内容：按本项目的增量画布重写为 `looklook/Scroll/ScrollEdgeBands.swift` + `ScrollCanvas.footerTrim`，没有整段照抄；阈值与惩罚项做了简化（当前只处理底栏，顶部固定栏仍靠估算器「丢最差 1/3 行」扛）。条带版画布在 `looklook/Scroll/ScrollCanvas.swift`，追加逻辑与裁剪仍是我们自己的。
 - Apache-2.0 要求保留声明与变更说明：本文件即为声明，变更见上一条与 `DECISIONS.md` D-076。
 
 ## 只用思路、未复制代码

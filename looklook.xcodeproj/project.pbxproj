@@ -19,6 +19,7 @@
 		1A438A9E69613B63FF1621D0 /* rule.png in Resources */ = {isa = PBXBuildFile; fileRef = C66637A2431F910499B9A40E /* rule.png */; };
 		1C407900BF54040D2BBE8EAB /* RecordingAnnotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5119A04A8E26ABC0E86282A /* RecordingAnnotation.swift */; };
 		1C73C30C5174F961ED9E55AF /* TablePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF66D9E56C65B9B63D287AE1 /* TablePanel.swift */; };
+		1D3DA9BF80CA37EB2ABC9125 /* LongShotChunkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B46589F5100770E6A7D51F9 /* LongShotChunkTests.swift */; };
 		1E6FAEBCF37518ED750CD198 /* ScreenGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 737D7753CD74F6350C30A6BE /* ScreenGeometry.swift */; };
 		1F0BD8E9F674A3169C89E1F2 /* ClickHighlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A07145A4B8226D6AE8EF576 /* ClickHighlight.swift */; };
 		20C934A3149A0A6367981C50 /* SelectionOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81A48196CA7EEDE7C251598A /* SelectionOverlayView.swift */; };
@@ -84,6 +85,7 @@
 		AA8B6950E990F22A6BF8D618 /* StylePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06351ED9B80B8DDF7FA66E4B /* StylePanel.swift */; };
 		ABB187765612264F16A64082 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F61EE1EDC4766B538EC3FA9 /* AppDelegate.swift */; };
 		AC3BBCB1B83733835E0C9BA3 /* OCRTextPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D29A83EC22BDC104D175D9 /* OCRTextPanel.swift */; };
+		AC501DCDE5A61CCCE4A2AF2F /* ScrollPerfSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96772BEB1C876AAE1F3D4224 /* ScrollPerfSelfTest.swift */; };
 		ACDC852E4453A03F4DE86300 /* PinTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AFCFD144FFB58621A21B3C /* PinTableView.swift */; };
 		AD052F967067CB1686E49276 /* NamingTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1997F4ED277993B2AD1BEE3 /* NamingTemplate.swift */; };
 		AE2B33F96501D202D3CDB67A /* RecordRegionPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C1B186D7347F655A733F7EC /* RecordRegionPicker.swift */; };
@@ -169,6 +171,7 @@
 		4D56D5DA8E66B692EE52EC9C /* RecordSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordSelfTest.swift; sourceTree = "<group>"; };
 		527A2618A10A127A7B504449 /* en.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = en.png; sourceTree = "<group>"; };
 		54BAB2A9A448FF5E0A44C26F /* OCROverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCROverlayView.swift; sourceTree = "<group>"; };
+		5B46589F5100770E6A7D51F9 /* LongShotChunkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotChunkTests.swift; sourceTree = "<group>"; };
 		5D71DFA88CB2D9BF5BBB0B8F /* LongShotOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotOCR.swift; sourceTree = "<group>"; };
 		5F377172318E1E2BF3D80F95 /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
 		5F81731A02F3E2461E2B7430 /* SelectionOverlayWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionOverlayWindow.swift; sourceTree = "<group>"; };
@@ -197,6 +200,7 @@
 		926BEF458F65210DD70AC5B3 /* OCRSelectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRSelectionModel.swift; sourceTree = "<group>"; };
 		9502240CAEA4CA4927AFBAD7 /* RecordingMarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingMarkTests.swift; sourceTree = "<group>"; };
 		95CA56A1162966073918FB09 /* looklook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = looklook.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		96772BEB1C876AAE1F3D4224 /* ScrollPerfSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollPerfSelfTest.swift; sourceTree = "<group>"; };
 		9985B4EAD0AC561C09596411 /* ScrollEdgeBands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollEdgeBands.swift; sourceTree = "<group>"; };
 		99F307DA79A8A899EA136123 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		9A8D3A8310B46694E1C48764 /* LongShotPinFitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotPinFitTests.swift; sourceTree = "<group>"; };
@@ -274,6 +278,7 @@
 				4D56D5DA8E66B692EE52EC9C /* RecordSelfTest.swift */,
 				CE6DD19C71A7626847AEF452 /* RecordTrimSelfTest.swift */,
 				B518AC020F68ACB9E6BC1EF2 /* ScrollExitSelfTest.swift */,
+				96772BEB1C876AAE1F3D4224 /* ScrollPerfSelfTest.swift */,
 				F50CFEFCA455E801C351EFB8 /* ScrollSelfTest.swift */,
 				07A8813E52936912113670A2 /* ScrollViewportSelfTest.swift */,
 				605D5146CC93332323786903 /* TableSelfTest.swift */,
@@ -335,6 +340,7 @@
 				0A9594FFEC103E10A487C840 /* ClickHighlightTests.swift */,
 				327EBC81F1F3839FE872FF39 /* GIFExporterTests.swift */,
 				082C66BF07D4388A070A3168 /* LayoutAndOutputTests.swift */,
+				5B46589F5100770E6A7D51F9 /* LongShotChunkTests.swift */,
 				9A8D3A8310B46694E1C48764 /* LongShotPinFitTests.swift */,
 				E76A3E7DDB89315D5C658FD0 /* OCRReflowTests.swift */,
 				8B3307B104698BE357BCE300 /* OCRSelectionTests.swift */,
@@ -624,6 +630,7 @@
 				500E0F3B0943DDF04C8988A0 /* ClickHighlightTests.swift in Sources */,
 				9EF5159453FE474F1F11180E /* GIFExporterTests.swift in Sources */,
 				B93DB15B4FFE0297C934FDAC /* LayoutAndOutputTests.swift in Sources */,
+				1D3DA9BF80CA37EB2ABC9125 /* LongShotChunkTests.swift in Sources */,
 				96C47DFB3B4F37480D4D3257 /* LongShotPinFitTests.swift in Sources */,
 				F1008CC7AE1861CD909FA6B8 /* OCRReflowTests.swift in Sources */,
 				67B2879366B1B87316FBD2FE /* OCRSelectionTests.swift in Sources */,
@@ -708,6 +715,7 @@
 				84DF2AF46546B3144A664C70 /* ScrollEdgeBands.swift in Sources */,
 				3157D557F6FBB784F0DD5390 /* ScrollExitSelfTest.swift in Sources */,
 				84888A61E643C4C52D349366 /* ScrollOffsetEstimator.swift in Sources */,
+				AC501DCDE5A61CCCE4A2AF2F /* ScrollPerfSelfTest.swift in Sources */,
 				3F2AC2ED0A29B0B3B9A5D2E9 /* ScrollSelfTest.swift in Sources */,
 				57ED188F7AF08D2B82A4FB63 /* ScrollStepGate.swift in Sources */,
 				BFB309461DDC414E891F1F4D /* ScrollTestPage.swift in Sources */,

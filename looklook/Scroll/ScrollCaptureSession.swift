@@ -11,7 +11,7 @@ final class ScrollCaptureSession {
     /// 输出高度上限（像素）。再长就停，避免一次性分配超大位图
     static let maxOutputHeight = 24000
     /// 抓帧间隔（秒）
-    static let interval: TimeInterval = 0.05
+    static let interval: TimeInterval = 0.07
 
     private let region: CGRect
     private let canvas = ScrollCanvas()
@@ -34,8 +34,8 @@ final class ScrollCaptureSession {
     }
 
     var outputHeight: Int { canvas.height }
-    /// 已拼好的长图（预览面板用）
-    var currentImage: CGImage? { canvas.image }
+    /// 预览缩略（按需从条带画一张小的，避免每次预览都合成整图）
+    func previewThumbnail(width: Int) -> CGImage? { canvas.thumbnail(width: width) }
     /// 一屏在像素上有多高：把「已拼 N px」换算成「几屏」
     var screenPixelHeight: CGFloat { max(1, region.height * scale) }
     /// 抓到的像素 / 点 的倍率（Retina 2x）；贴图按点尺寸开窗口时要用

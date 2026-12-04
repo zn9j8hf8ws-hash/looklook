@@ -32,9 +32,16 @@ enum ScrollOffsetEstimator {
             return Estimate(offset: 0, confidence: 1)
         }
 
-        // 行摘要粗筛只算一次：后面可能要因为 Vision 提议重算，不能让粗筛重复跑
-        let coarse = (-overlap.maximumOffset...overlap.maximumOffset)
-            .map { (offset: $0, errors: overlap.columnErrors(at: $0, coarse: true)) }
+        // 行摘要粗筛只算一次：后面可能要因为 Vision 提议重算，不能让粗筛重复跑。
+        // 按 3 px 步长扫一遍再在候选附近补齐——搜索范围到 0.85 屏高时，逐像素扫是每帧几十毫秒的大头
+        let stride = 3
+        var coarseOffsets: [Int] = []
+        var offsetCursor = -overlap.maximumOffset
+        while offsetCursor <= overlap.maximumOffset {
+            coarseOffsets.append(offsetCursor)
+            offsetCursor += stride
+        }
+        let coarse = coarseOffsets.map { (offset: $0, errors: overlap.columnErrors(at: $0, coarse: true)) }
         let weights = overlap.columnWeights
         // 只要求 1/4 权重：真实页面里常常只有中间一列在滚，左右是固定侧栏。
         // 原来的 1/2 会让这种页面永远被判成「没滚动」——长截图在真机上「滚了没反应」就是这个。
@@ -46,7 +53,7 @@ enum ScrollOffsetEstimator {
             var candidates: Set<Int> = []
             for column in 0..<3 {
                 for candidate in coarse.sorted(by: { $0.errors[column] < $1.errors[column] }).prefix(3) {
-                    candidates.formUnion((candidate.offset - 2)...(candidate.offset + 2))
+                    candidates.formUnion((candidate.offset - stride)...(candidate.offset + stride))
                 }
             }
             if let proposed { candidates.formUnion((proposed - 2)...(proposed + 2)) }
@@ -234,7 +241,7 @@ private struct PixelOverlap {
     func columnErrors(at offset: Int, coarse: Bool = false) -> [Double] {
         let overlapHeight = height - abs(offset)
         guard overlapHeight > 0 else { return Array(repeating: .infinity, count: 3) }
-        let sampleCount = min(coarse ? 32 : 128, overlapHeight)
+        let sampleCount = min(coarse ? 32 : 64, overlapHeight)
         let currentShift = max(0, -offset)
         let previousShift = max(0, offset)
         var columnErrors: [Double] = []

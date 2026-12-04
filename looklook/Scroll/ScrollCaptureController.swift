@@ -87,31 +87,34 @@ final class ScrollCaptureController {
             Self.presentAlert(title: "只有一屏", message: "还没滚动就结束了。滚动页面后再点「完成」。")
             return
         }
-        guard let url = Self.save(image: image) else { return }
-        // 长图的常见用法是直接粘到聊天/文档里，落盘顺手也放一份到剪贴板
-        Self.copyToPasteboard(image)
-        Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) copied=true")
-        showExitPanel(image: image, url: url, scale: session.scale)
+        guard let urls = Self.save(image: image), let url = urls.first else { return }
+        // 长图的常见用法是直接粘到聊天/文档里，落盘顺手也放一份到剪贴板（分段时给第一段）
+        let pasted = urls.count == 1 ? image : (urls.count > 1 ? Self.firstChunk(of: image) : image)
+        Self.copyToPasteboard(pasted)
+        Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) parts=\(urls.count, privacy: .public) copied=true")
+        showExitPanel(image: image, url: url, parts: urls.count, scale: session.scale)
     }
 
-    /// 预览每帧都重画太费：长图缩略按 150ms 节流
+    /// 预览每帧都重画太费：长图缩略按 300ms 节流
     private var previewRefresh: Date = .distantPast
 
     private func refreshPreview() {
         guard let session, let preview else { return }
         let now = Date()
-        guard now.timeIntervalSince(previewRefresh) >= 0.15 else { return }
+        guard now.timeIntervalSince(previewRefresh) >= 0.3 else { return }
         previewRefresh = now
-        preview.update(image: session.currentImage,
+        preview.update(image: session.previewThumbnail(width: 96),
                        height: session.outputHeight,
                        screens: CGFloat(session.outputHeight) / session.screenPixelHeight)
     }
 
     // MARK: - 收尾条
 
-    private func showExitPanel(image: CGImage, url: URL, scale: CGFloat) {
+    private func showExitPanel(image: CGImage, url: URL, parts: Int, scale: CGFloat) {
         let panel = LongShotExitPanel(imageSize: CGSize(width: image.width, height: image.height))
-        panel.show(detail: "接下来：贴图 / 识别文字，或直接粘贴（已在剪贴板）")
+        panel.show(detail: parts > 1
+                   ? "超长已分 \(parts) 张（每张 ≤\(Self.chunkHeight) px）；剪贴板里是第一张"
+                   : "接下来：贴图 / 识别文字，或直接粘贴（已在剪贴板）")
         panel.onPin = { [weak self] in
             self?.pin(image: image, scale: scale)
         }
@@ -170,8 +173,30 @@ final class ScrollCaptureController {
 
     // MARK: - 落盘
 
+    /// 单张最大高度：再长就分段写，避免一张几十兆的 PNG 打不开、发不出去
+    static let chunkHeight = 20000
+
+    /// 从上往下切成若干段（每段 ≤ chunkHeight）；只有一段时原样返回
+    static func chunks(of image: CGImage, limit: Int = chunkHeight) -> [CGImage] {
+        guard image.height > limit else { return [image] }
+        var result: [CGImage] = []
+        var top = 0
+        while top < image.height {
+            let height = min(limit, image.height - top)
+            if let piece = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height)) {
+                result.append(piece)
+            }
+            top += height
+        }
+        return result
+    }
+
+    private static func firstChunk(of image: CGImage) -> CGImage {
+        chunks(of: image).first ?? image
+    }
+
     /// 保存位置和命名沿用截图配置，格式固定 PNG（长图用 JPEG 会出明显色块）
-    private static func save(image: CGImage) -> URL? {
+    private static func save(image: CGImage) -> [URL]? {
         let output = SettingsStore.shared.settings.output
         let directory: URL
         if let custom = output.quickSaveDirectory, !custom.isEmpty {
@@ -180,23 +205,29 @@ final class ScrollCaptureController {
             directory = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
         }
 
-        var index = 1
-        var url = directory.appendingPathComponent("tmp")
-        repeat {
-            let name = NamingTemplate.render(template: output.namingTemplate,
-                                             date: Date(), index: index,
-                                             appName: nil, windowTitle: nil)
-            url = directory.appendingPathComponent(name).appendingPathExtension("png")
-            index += 1
-        } while FileManager.default.fileExists(atPath: url.path) && index < 1000
+        let pieces = chunks(of: image)
+        var urls: [URL] = []
+        for (offset, piece) in pieces.enumerated() {
+            var index = 1
+            var url = directory.appendingPathComponent("tmp")
+            repeat {
+                let base = NamingTemplate.render(template: output.namingTemplate,
+                                                 date: Date(), index: index,
+                                                 appName: nil, windowTitle: nil)
+                let name = pieces.count > 1 ? "\(base)-\(offset + 1)" : base
+                url = directory.appendingPathComponent(name).appendingPathExtension("png")
+                index += 1
+            } while FileManager.default.fileExists(atPath: url.path) && index < 1000
 
-        do {
-            try ImageEncoder.write(image, to: url, format: .png)
-            return url
-        } catch {
-            presentAlert(title: "保存失败", message: error.localizedDescription)
-            return nil
+            do {
+                try ImageEncoder.write(piece, to: url, format: .png)
+                urls.append(url)
+            } catch {
+                presentAlert(title: "保存失败", message: error.localizedDescription)
+                return urls.isEmpty ? nil : urls
+            }
         }
+        return urls.isEmpty ? nil : urls
     }
 
     private static func copyToPasteboard(_ image: CGImage) {
