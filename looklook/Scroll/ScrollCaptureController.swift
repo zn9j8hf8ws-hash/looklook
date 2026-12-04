@@ -10,6 +10,7 @@ final class ScrollCaptureController {
 
     private var session: ScrollCaptureSession?
     private var hud: ScrollCaptureHUD?
+    private var viewport: ScrollCaptureViewport?
     private var region: CGRect = .zero
 
     private init() {}
@@ -31,9 +32,14 @@ final class ScrollCaptureController {
         let appKitRegion = geometry.appKitRect(fromQuartz: region)
         let screen = NSScreen.screens.first { $0.frame.intersects(appKitRegion) } ?? NSScreen.main
         hud.place(near: appKitRegion, visible: screen?.visibleFrame ?? appKitRegion)
-        hud.show(text: "长截图 · 开始滚动页面，完成后点「完成」")
+        hud.show(text: "长截图 · 滚动页面，完成后保存并复制")
         hud.orderFrontRegardless()
         self.hud = hud
+
+        // 范围框：让用户始终知道在截哪一块；鼠标事件穿透，滚轮照样进下面的应用
+        let viewport = ScrollCaptureViewport(region: appKitRegion)
+        viewport.orderFrontRegardless()
+        self.viewport = viewport
 
         let session = ScrollCaptureSession(region: region)
         session.onProgress = { [weak hud] height in hud?.update(height: height) }
@@ -50,6 +56,8 @@ final class ScrollCaptureController {
         self.session = nil
         hud?.orderOut(nil)
         hud = nil
+        viewport?.orderOut(nil)
+        viewport = nil
 
         guard let image = session.compose() else {
             Self.presentAlert(title: "没有内容", message: "没识别到滚动，长截图没有生成。滚动页面后再试一次。")
@@ -60,7 +68,9 @@ final class ScrollCaptureController {
             return
         }
         guard let url = Self.save(image: image) else { return }
-        Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height)")
+        // 长图的常见用法是直接粘到聊天/文档里，落盘顺手也放一份到剪贴板
+        Self.copyToPasteboard(image)
+        Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) copied=true")
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
@@ -69,6 +79,8 @@ final class ScrollCaptureController {
         session = nil
         hud?.orderOut(nil)
         hud = nil
+        viewport?.orderOut(nil)
+        viewport = nil
         Log.capture.info("scroll capture cancelled")
     }
 
@@ -101,6 +113,15 @@ final class ScrollCaptureController {
             presentAlert(title: "保存失败", message: error.localizedDescription)
             return nil
         }
+    }
+
+    private static func copyToPasteboard(_ image: CGImage) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if let data = try? ImageEncoder.encode(image, as: .png) {
+            pasteboard.setData(data, forType: .png)
+        }
+        pasteboard.setData(NSImage(cgImage: image, size: .zero).tiffRepresentation, forType: .tiff)
     }
 
     private static func presentAlert(title: String, message: String) {

@@ -204,6 +204,8 @@
 | 静止画面不攒帧 / 不自动结束 | **DONE** | 静止两帧偏移 0；只有点「完成」才收尾 |
 | 增量合成（内存 O(结果)、回滚不缩） | **DONE** | `testCanvasMatchesGroundTruth`、`testBacktrackKeepsCapturedExtent` |
 | 工具条「长截图」入口 | **CODE COMPLETE** | 白名单已开；待真机验收 |
+| 采集期范围框（不遮挡、事件穿透、不入图） | **DONE** | `--selftest-scroll-viewport` PASS：显示/隐藏框抓图平均差 0.0000；`scroll-viewport.png`；D-075 |
+| 完成后保存 + 复制到剪贴板 | **DONE** | PNG + TIFF 双写；D-075 |
 | 实时预览 / 接缝纠错 | 未做 | 切片 2 |
 | 固定栏识别去重 | 未做 | 切片 3 |
 | 横向长截图 | 未做 | 切片 4 |

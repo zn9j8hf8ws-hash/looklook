@@ -22,6 +22,7 @@
 | `Scroll/ScrollCanvas.swift` | 增量合成：只追加新露出的条带 | 移植 ScrollSnap `StitchingWorker`（MIT） |
 | `Scroll/ScrollCaptureSession.swift` | 50ms 定时抓帧、单帧在飞、裁选区、交给画布 | 节拍参考 `ScrollingCaptureSession` |
 | `Scroll/ScrollCaptureHUD.swift` | 顶部提示条：已拼 N px + 完成/取消 | 本项目 |
+| `Scroll/ScrollCaptureViewport.swift` | 采集期范围框：白圈+蓝线边框、尺寸标签、事件穿透 | 本项目 |
 | `Scroll/ScrollCaptureController.swift` | 编排、结束判定、存 PNG、Finder 选中 | 本项目 |
 | `Scroll/ScrollTestPage.swift` | 自检与单测共用的合成长页 | 本项目 |
 
@@ -49,7 +50,9 @@
 
 ### 3.4 交互
 
-截图工具条「长截图」→ 当前选区当视口（截图界面收起）→ 顶部提示条「已拼 N px · 滚动页面，完成后点完成」→ 点「完成」存 PNG（截图输出目录，命名沿用模板）并 Finder 选中。
+截图工具条「长截图」→ 当前选区当视口（截图界面收起）→ **选区原地留一圈白圈+蓝线的范围框，右下角标尺寸** → 顶部提示条「已拼 N px · 完成后保存并复制」→ 点「完成」存 PNG（截图输出目录，命名沿用模板）、同时把图复制到剪贴板、Finder 选中。
+
+范围框 `ignoresMouseEvents = true`，滚轮照常进下面的应用；它属于本应用，采集时被 `SCContentFilter(excludingApplications:)` 排除，不会拼进长图（自检实测平均差 0.0000）。
 
 - 一帧都没接上（只看到一屏）时点完成，提示「还没滚动」，不出图。
 - 静止阅读不攒帧、不自动结束，只有点「完成」才收尾。
@@ -82,6 +85,15 @@
 | 静止两帧偏移 | 0 |
 | 裁图 | `build/evidence/scroll-real-crop.png` |
 
+### 4.5 范围框（`--selftest-scroll-viewport`）
+
+| 项 | 结果 |
+| --- | --- |
+| 框位置 | AppKit 728,515 600×300 / Quartz 728,514 600×300 |
+| 框显示时抓选区 | 1200×600 像素 |
+| 显示框 vs 隐藏框 抓图平均差 | **0.0000**（框没进图） |
+| 真屏证据 | `build/evidence/scroll-viewport.png`（局部 `scroll-viewport-crop.png`） |
+
 ### 4.4 单测
 
 `Tests/ScrollCanvasTests.swift` 6 项：向下偏移、静止为 0、回滚给负值、90px 固定表头下仍识别 140、增量拼接与 ground truth 逐像素一致、回滚不缩短已采集范围。全量单测 **136 项通过**。
@@ -98,7 +110,7 @@
 - 抓帧是整屏截图，50ms 一次；屏幕很大时单帧开销约 20–60ms，处理慢时实际帧率下降（不积压）。
 - 快速滚动一帧跨过多屏时，估算可能低置信被跳过，表现为「那一屏没接上」——不会拼错，但会缺一段。
 - 拼接按整数像素位移；被截应用若有缩放动画或半像素滚动，接缝可能差一行。
-- 拼接完成目前只存 PNG，还没接裁剪/贴图/OCR 出口（基线要求，属切片 2）。
+- 拼接完成只做了「保存 + 复制」，还没接裁剪/贴图/OCR 出口（基线要求，属切片 2）。贴图不能直接复用 `PinManager.pin(image:)`：贴图窗按点尺寸开，几千像素高的长图会被夹成负坐标，得先按屏幕高度等比缩小。
 
 ## 7. 手工验收清单
 

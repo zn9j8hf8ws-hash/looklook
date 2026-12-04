@@ -61,7 +61,7 @@ final class ScrollCaptureHUD: NSPanel {
     }
 
     func update(height: Int) {
-        label.stringValue = "长截图 · 已拼 \(height) px · 滚动页面，完成后点「完成」"
+        label.stringValue = "长截图 · 已拼 \(height) px · 完成后保存并复制"
     }
 
     func show(text: String) {

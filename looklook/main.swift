@@ -37,6 +37,20 @@ if let index = arguments.firstIndex(of: "--selftest-capture-perf") {
     exit(MainActor.assumeIsolated { CapturePerfSelfTest.run(frames: frames) })
 }
 
+if let index = arguments.firstIndex(of: "--selftest-scroll-viewport") {
+    let path = arguments.count > index + 1 ? arguments[index + 1] : "build/evidence"
+    let semaphore = DispatchSemaphore(value: 0)
+    var code: Int32 = 1
+    Task { @MainActor in
+        code = await ScrollViewportSelfTest.run(directory: path)
+        semaphore.signal()
+    }
+    while semaphore.wait(timeout: .now()) == .timedOut {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    exit(code)
+}
+
 if let index = arguments.firstIndex(of: "--selftest-scroll") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     let semaphore = DispatchSemaphore(value: 0)
