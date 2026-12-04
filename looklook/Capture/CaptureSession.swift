@@ -175,19 +175,8 @@ final class CaptureSession {
             return
         }
 
-        // 绘制工具下点到已有对象：切换到选择并拖动它（Snipaste 也是这样）
+        // 绘制工具
         if currentTool != .select {
-            if let object = document.object(at: canvas) {
-                document.beginMutation()
-                document.select(object.id)
-                mode = .movingObject(origin: canvas, original: object)
-                isDragging = true
-                currentTool = .select
-                hideStylePanel()
-                refreshToolbarState()
-                refresh()
-                return
-            }
             beginDrawing(at: canvas)
             return
         }
@@ -440,10 +429,8 @@ final class CaptureSession {
             return
         }
         document.update(object)
-        // Snipaste 行为：画完一个就回到选择模式，对象保持选中，方便马上拖/缩放/旋转
-        currentTool = .select
-        hideStylePanel()
-        refreshToolbarState()
+        // 用户 2026-12-04：画完一笔要留在当前工具、二级条不关、样式保持，方便连续画
+        if stylePanel == nil { showStylePanel() }
     }
 
     /// 文字编辑器提交

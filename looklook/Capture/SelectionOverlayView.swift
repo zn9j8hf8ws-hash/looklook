@@ -389,9 +389,16 @@ final class SelectionOverlayView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / 10 : event.scrollingDeltaY
-        if abs(delta) < 0.5 { return }
-        session?.handleScroll(delta: delta)
+        // 触控板按像素细分（慢慢滑就慢慢变），鼠标滚轮一格 1pt；不再用 0.5 的粗过滤，避免顿挫
+        let raw = event.scrollingDeltaY
+        let step: CGFloat
+        if event.hasPreciseScrollingDeltas {
+            step = raw / 10 * 0.35
+        } else {
+            step = raw > 0 ? 1 : (raw < 0 ? -1 : 0)
+        }
+        guard abs(step) >= 0.01 else { return }
+        session?.handleScroll(delta: step)
     }
 
     override func keyDown(with event: NSEvent) {
