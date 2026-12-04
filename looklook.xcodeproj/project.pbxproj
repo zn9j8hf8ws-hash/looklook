@@ -27,6 +27,7 @@
 		B4D67D5CFDE78277281A6039 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D250B05DFE4E50C612C550D /* ClipboardService.swift */; };
 		B8FF47CB07D88B0F122E74BE /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 858CAC3F14E113A86A2F0C7E /* KeyboardShortcuts */; };
 		B93DB15B4FFE0297C934FDAC /* LayoutAndOutputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 082C66BF07D4388A070A3168 /* LayoutAndOutputTests.swift */; };
+		DDE8754CEEF5B57938665586 /* CaptureSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */; };
 		E699729E2AE8025547AF9123 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99F307DA79A8A899EA136123 /* Settings.swift */; };
 		FC2CC34A74F4A24B50C09F54 /* CompositeComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36DE37FE6437FDD60BCAB5DF /* CompositeComposer.swift */; };
 /* End PBXBuildFile section */
@@ -59,6 +60,7 @@
 		95CA56A1162966073918FB09 /* looklook.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = looklook.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		99F307DA79A8A899EA136123 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		A1997F4ED277993B2AD1BEE3 /* NamingTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamingTemplate.swift; sourceTree = "<group>"; };
+		A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSelfTest.swift; sourceTree = "<group>"; };
 		BBD00E6F09797FC5D8AEA348 /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
 		BBE2C06C4E35BD6339C4BA49 /* HotkeyCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyCenter.swift; sourceTree = "<group>"; };
 		BD02252766D821307157EFE4 /* looklookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = looklookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -83,6 +85,7 @@
 			isa = PBXGroup;
 			children = (
 				1F61EE1EDC4766B538EC3FA9 /* AppDelegate.swift */,
+				A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -270,6 +273,7 @@
 			files = (
 				ABB187765612264F16A64082 /* AppDelegate.swift in Sources */,
 				7629D0731FD467DCE07ED695 /* CaptureController.swift in Sources */,
+				DDE8754CEEF5B57938665586 /* CaptureSelfTest.swift in Sources */,
 				138F1C264C7419C6B8BB744B /* CaptureSession.swift in Sources */,
 				07F99D42D22839EB9068590A /* CaptureToolbarPanel.swift in Sources */,
 				B4D67D5CFDE78277281A6039 /* ClipboardService.swift in Sources */,
