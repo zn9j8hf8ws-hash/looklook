@@ -79,6 +79,8 @@ final class ScrollCaptureSession {
     }
 
     private func consume(frame: CGImage, scale: CGFloat) {
+        // 已经点了完成/取消：在飞的那一帧直接丢掉，别让收尾等它
+        guard !stopped else { return }
         if !started {
             canvas.start(with: frame, scale: scale)
             self.scale = scale

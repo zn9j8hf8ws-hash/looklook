@@ -16,8 +16,12 @@ enum ScrollEdgeBands {
     static func insets(previous: CGImage, next: CGImage) -> (leading: Int, trailing: Int) {
         guard previous.width == next.width, previous.height == next.height else { return (0, 0) }
         guard let a = grayBytes(previous), let b = grayBytes(next) else { return (0, 0) }
-        let width = previous.width, height = previous.height
+        // 与 grayBytes 同口径：按降采样后的宽度算行统计
+        let width = min(analysisWidth, previous.width), height = previous.height
         guard width > 4, height >= 48 else { return (0, 0) }
+
+        // 两帧一模一样就没有条带可量（也省掉整轮扫描）
+        if a == b { return (0, 0) }
 
         var rowDiff = [Double](repeating: 0, count: height)
         var rowStructure = [Double](repeating: 0, count: height)
@@ -88,8 +92,12 @@ enum ScrollEdgeBands {
 
     // MARK: - 灰度
 
+    /// 缩到 ≤256 列再做行分析：原始 2200×1910 逐像素扫一遍要 2.5 秒（Debug），
+    /// 而这里只要判断「这一行有没有结构、有没有变化」，横向降采样后结论完全一样。
+    private static let analysisWidth = 256
+
     private static func grayBytes(_ image: CGImage) -> [UInt8]? {
-        let width = image.width, height = image.height
+        let width = min(analysisWidth, image.width), height = image.height
         var data = [UInt8](repeating: 0, count: width * height)
         let ok = data.withUnsafeMutableBytes { buffer -> Bool in
             guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,

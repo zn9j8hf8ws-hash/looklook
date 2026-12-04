@@ -32,7 +32,63 @@ enum ScrollOffsetEstimator {
             return Estimate(offset: 0, confidence: 1)
         }
 
-        // Vision 的提议只用来扩展候选集合，最终仍由像素误差拍板
+        // 行摘要粗筛只算一次：后面可能要因为 Vision 提议重算，不能让粗筛重复跑
+        let coarse = (-overlap.maximumOffset...overlap.maximumOffset)
+            .map { (offset: $0, errors: overlap.columnErrors(at: $0, coarse: true)) }
+        let weights = overlap.columnWeights
+        // 只要求 1/4 权重：真实页面里常常只有中间一列在滚，左右是固定侧栏。
+        // 原来的 1/2 会让这种页面永远被判成「没滚动」——长截图在真机上「滚了没反应」就是这个。
+        let requiredWeight = max(1, weights.reduce(0, +) / 4)
+        // 亚像素滚动会让同一列的抗锯齿灰度差几个色阶，容忍到 6
+        let maximumPixelError = 6.0
+
+        func decide(proposed: Int?) -> Estimate? {
+            var candidates: Set<Int> = []
+            for column in 0..<3 {
+                for candidate in coarse.sorted(by: { $0.errors[column] < $1.errors[column] }).prefix(3) {
+                    candidates.formUnion((candidate.offset - 2)...(candidate.offset + 2))
+                }
+            }
+            if let proposed { candidates.formUnion((proposed - 2)...(proposed + 2)) }
+            let checked = candidates.filter { abs($0) <= overlap.maximumOffset }
+                .map { (offset: $0, errors: overlap.columnErrors(at: $0)) }
+            let minima = (0..<3).map { column in checked.map { $0.errors[column] }.min() ?? .infinity }
+
+            let reliable = (0..<3).filter { weights[$0] > 0 && minima[$0] <= maximumPixelError }
+            guard reliable.reduce(0, { $0 + weights[$1] }) > requiredWeight else { return nil }
+
+            let agreeing = checked.compactMap { candidate -> (offset: Int, error: Double, weight: Int)? in
+                let columns = reliable.filter { column in
+                    candidate.errors[column] <= maximumPixelError && checked.contains { neighbour in
+                        abs(neighbour.offset - candidate.offset) <= 1 && neighbour.errors[column] <= minima[column] + 0.5
+                    }
+                }
+                let weight = columns.reduce(0) { $0 + weights[$1] }
+                guard weight > requiredWeight else { return nil }
+                let error = columns.reduce(0.0) { $0 + candidate.errors[$1] * Double(weights[$1]) } / Double(weight)
+                return (candidate.offset, error, weight)
+            }
+            // 误差打平时选位移大的那个：画面既然已经确认有变化（整帧相同在上面就短路了），
+            // 「偏移 0」只是固定区域给出的假解
+            guard let best = agreeing.min(by: { lhs, rhs in
+                abs(lhs.error - rhs.error) <= 0.5
+                    ? abs(lhs.offset) > abs(rhs.offset)
+                    : lhs.error < rhs.error
+            }) else { return nil }
+
+            // 置信度：可靠列占比越大越可信；误差 0 → 1，误差 6 → 约 0.5
+            let reliableWeight = Double(reliable.reduce(0) { $0 + weights[$1] })
+            let totalWeight = max(1, Double(weights.reduce(0, +)))
+            let errorScore = max(0, 1 - best.error / maximumPixelError)
+            // 1/3 权重的一列也应有 ~0.66：门槛是 0.5，乘 1.4 时单列只有 0.46，会被自己判成低置信
+            let confidence = min(1, max(0, reliableWeight / totalWeight) * (0.5 + 0.5 * errorScore) * 2.0)
+            return Estimate(offset: best.offset, confidence: confidence)
+        }
+
+        // 像素证据先拍板。像素这条路过不了（画面变化太碎、或跳得太远）才请 Vision 出提议再复核——
+        // Vision 一次约 20ms，跑在 50ms 的采集节拍里纯属浪费，改成兜底。
+        if let fast = decide(proposed: nil), fast.isConfident { return fast }
+
         var proposed: Int?
         let request = VNTranslationalImageRegistrationRequest(targetedCGImage: previous)
         try? VNImageRequestHandler(cgImage: current, options: [:]).perform([request])
@@ -46,57 +102,9 @@ enum ScrollOffsetEstimator {
                 }
             }
         }
-
-        // 先用行摘要粗筛候选，再逐像素复核
-        let coarse = (-overlap.maximumOffset...overlap.maximumOffset)
-            .map { (offset: $0, errors: overlap.columnErrors(at: $0, coarse: true)) }
-        var candidates: Set<Int> = []
-        for column in 0..<3 {
-            for candidate in coarse.sorted(by: { $0.errors[column] < $1.errors[column] }).prefix(3) {
-                candidates.formUnion((candidate.offset - 2)...(candidate.offset + 2))
-            }
-        }
-        if let proposed { candidates.formUnion((proposed - 2)...(proposed + 2)) }
-        let checked = candidates.filter { abs($0) <= overlap.maximumOffset }
-            .map { (offset: $0, errors: overlap.columnErrors(at: $0)) }
-        let minima = (0..<3).map { column in checked.map { $0.errors[column] }.min() ?? .infinity }
-
-        // 亚像素滚动会让同一列的抗锯齿灰度差几个色阶，容忍到 6
-        let maximumPixelError = 6.0
-        let weights = overlap.columnWeights
-        // 只要求 1/4 权重：真实页面里常常只有中间一列在滚，左右是固定侧栏。
-        // 原来的 1/2 会让这种页面永远被判成「没滚动」——长截图在真机上「滚了没反应」就是这个。
-        let requiredWeight = max(1, weights.reduce(0, +) / 4)
-        let reliable = (0..<3).filter { weights[$0] > 0 && minima[$0] <= maximumPixelError }
-        guard reliable.reduce(0, { $0 + weights[$1] }) > requiredWeight else { return nil }
-
-        let agreeing = checked.compactMap { candidate -> (offset: Int, error: Double, weight: Int)? in
-            let columns = reliable.filter { column in
-                candidate.errors[column] <= maximumPixelError && checked.contains { neighbour in
-                    abs(neighbour.offset - candidate.offset) <= 1 && neighbour.errors[column] <= minima[column] + 0.5
-                }
-            }
-            let weight = columns.reduce(0) { $0 + weights[$1] }
-            guard weight > requiredWeight else { return nil }
-            let error = columns.reduce(0.0) { $0 + candidate.errors[$1] * Double(weights[$1]) } / Double(weight)
-            return (candidate.offset, error, weight)
-        }
-        // 误差打平时选位移大的那个：画面既然已经确认有变化（整帧相同在上面就短路了），
-        // 「偏移 0」只是固定区域给出的假解
-        guard let best = agreeing.min(by: { lhs, rhs in
-            abs(lhs.error - rhs.error) <= 0.5
-                ? abs(lhs.offset) > abs(rhs.offset)
-                : lhs.error < rhs.error
-        }) else { return nil }
-
-        // 置信度：可靠列占比越大越可信；误差 0 → 1，误差 6 → 约 0.5
-        let reliableWeight = Double(reliable.reduce(0) { $0 + weights[$1] })
-        let totalWeight = max(1, Double(weights.reduce(0, +)))
-        let errorScore = max(0, 1 - best.error / maximumPixelError)
-        // 1/3 权重的一列也应有 ~0.66：门槛是 0.5，乘 1.4 时单列只有 0.46，会被自己判成低置信
-        let confidence = min(1, max(0, reliableWeight / totalWeight) * (0.5 + 0.5 * errorScore) * 2.0)
-        return Estimate(offset: best.offset, confidence: confidence)
+        return decide(proposed: proposed)
     }
+
 }
 
 /// 灰度缩略采样：只看结构和对比度，不看颜色
@@ -105,13 +113,15 @@ private struct PixelOverlap {
     let previous: [UInt8]
     private let width: Int
     private let height: Int
-    private let currentRows: [RowSignature]
-    private let previousRows: [RowSignature]
+    /// 每行三列的统计，扁平存放（行主序，长度 height*3）。
+    /// 原来这里每行 new 一个结构体、5730 个/帧，Debug 下光这一步就 71ms；扁平数组 + 单遍扫描后降到个位数。
+    private let currentRows: RowStats
+    private let previousRows: RowStats
 
-    private struct RowSignature {
-        let mean: Double
-        let weightedMean: Double
-        let contrast: Int
+    struct RowStats {
+        var mean: [Double]
+        var weightedMean: [Double]
+        var contrast: [Int]
     }
 
     var maximumOffset: Int { Int(Double(height) * 0.85) }
@@ -119,10 +129,15 @@ private struct PixelOverlap {
     /// 每列的「有内容的纵向跨度」权重：整列都没什么对比度就当作不存在
     var columnWeights: [Int] {
         (0..<3).map { column in
-            let rows = (0..<height).filter { y in
-                max(currentRows[y * 3 + column].contrast, previousRows[y * 3 + column].contrast) >= 20
+            var count = 0, first = -1, last = -1
+            for y in 0..<height {
+                let index = y * 3 + column
+                guard max(currentRows.contrast[index], previousRows.contrast[index]) >= 20 else { continue }
+                count += 1
+                if first < 0 { first = y }
+                last = y
             }
-            guard rows.count >= max(4, height / 10), let first = rows.first, let last = rows.last else { return 0 }
+            guard count >= max(4, height / 10), first >= 0 else { return 0 }
             return last - first + 1
         }
     }
@@ -143,68 +158,101 @@ private struct PixelOverlap {
         }
         guard let current = pixels(currentImage), let previous = pixels(previousImage) else { return nil }
 
-        func signatures(_ pixels: [UInt8]) -> [RowSignature] {
-            let rows = (0..<height * 3).map { index -> RowSignature in
-                let y = index / 3
-                let column = index % 3
-                let range = Self.columnRange(column, width: width)
-                let start = range.lowerBound
-                let end = range.upperBound
-                var sum = 0, weighted = 0, weights = 0, low = 255, high = 0
-                for x in start..<end {
-                    let value = Int(pixels[y * width + x])
-                    let weight = (x - start) % 7 + 1
-                    sum += value; weighted += value * weight; weights += weight
-                    low = min(low, value); high = max(high, value)
-                }
-                return RowSignature(mean: Double(sum) / Double(max(1, end - start)),
-                                    weightedMean: Double(weighted) / Double(max(1, weights)),
-                                    contrast: high - low)
-            }
-            // 平坦区域里用上下邻行的差异补一点「纵向信息」，否则大片留白会全是 0 对比度
-            let radius = max(1, height / 20)
-            return rows.enumerated().map { index, row in
-                let y = index / 3, column = index % 3
-                let above = rows[max(0, y - radius) * 3 + column]
-                let below = rows[min(height - 1, y + radius) * 3 + column]
-                guard row.contrast < 20, above.contrast < 20, below.contrast < 20 else { return row }
-                let verticalContrast = max(row.mean, max(above.mean, below.mean)) - min(row.mean, min(above.mean, below.mean))
-                return RowSignature(mean: row.mean, weightedMean: row.weightedMean,
-                                    contrast: max(row.contrast, Int(verticalContrast)))
-            }
-        }
-        currentRows = signatures(current)
-        previousRows = signatures(previous)
         self.current = current
         self.previous = previous
         self.width = width
         self.height = height
+        currentRows = Self.stats(current, width: width, height: height)
+        previousRows = Self.stats(previous, width: width, height: height)
+    }
+
+    /// 每行按三列分别求均值、加权均值、对比度；再给平坦区域补一点纵向信息
+    private static func stats(_ pixels: [UInt8], width: Int, height: Int) -> RowStats {
+        let count = height * 3
+        var mean = [Double](repeating: 0, count: count)
+        var weighted = [Double](repeating: 0, count: count)
+        var contrast = [Int](repeating: 0, count: count)
+
+        let ranges = (0..<3).map { columnRange($0, width: width) }
+
+        mean.withUnsafeMutableBufferPointer { meanBuffer in
+            weighted.withUnsafeMutableBufferPointer { weightedBuffer in
+                contrast.withUnsafeMutableBufferPointer { contrastBuffer in
+                    pixels.withUnsafeBufferPointer { source in
+                        for column in 0..<3 {
+                            let range = ranges[column]
+                            guard !range.isEmpty else { continue }
+                            // 每列横向权重固定，先算好，避免行内重复取模
+                            var weights = [Int](repeating: 1, count: range.count)
+                            for offset in 0..<range.count { weights[offset] = offset % 7 + 1 }
+                            let weightTotal = weights.reduce(0, +)
+
+                            for y in 0..<height {
+                                let base = y * width
+                                var sum = 0, weightSum = 0, low = 255, high = 0
+                                for offset in 0..<range.count {
+                                    let value = Int(source[base + range.lowerBound + offset])
+                                    sum += value
+                                    weightSum += value * weights[offset]
+                                    if value < low { low = value }
+                                    if value > high { high = value }
+                                }
+                                let index = y * 3 + column
+                                meanBuffer[index] = Double(sum) / Double(range.count)
+                                weightedBuffer[index] = Double(weightSum) / Double(weightTotal)
+                                contrastBuffer[index] = high - low
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 平坦区域里用上下邻行的差异补一点「纵向信息」，否则大片留白会全是 0 对比度
+        let radius = max(1, height / 20)
+        for y in 0..<height {
+            for column in 0..<3 {
+                let index = y * 3 + column
+                guard contrast[index] < 20 else { continue }
+                let aboveIndex = max(0, y - radius) * 3 + column
+                let belowIndex = min(height - 1, y + radius) * 3 + column
+                guard contrast[aboveIndex] < 20, contrast[belowIndex] < 20 else { continue }
+                let spread = max(mean[index], max(mean[aboveIndex], mean[belowIndex]))
+                    - min(mean[index], min(mean[aboveIndex], mean[belowIndex]))
+                if spread > Double(contrast[index]) { contrast[index] = Int(spread) }
+            }
+        }
+        return RowStats(mean: mean, weightedMean: weighted, contrast: contrast)
     }
 
     private static func columnRange(_ column: Int, width: Int) -> Range<Int> {
         // 滚动条和采集边框会独立变化，两头各留一点边距
         let margin = min(3, width / 12)
-        return max(margin, column * width / 3)..<min(width - margin, (column + 1) * width / 3)
+        return max(margin, column * width / 3)..<max(max(margin, column * width / 3), min(width - margin, (column + 1) * width / 3))
     }
 
     func columnErrors(at offset: Int, coarse: Bool = false) -> [Double] {
         let overlapHeight = height - abs(offset)
         guard overlapHeight > 0 else { return Array(repeating: .infinity, count: 3) }
         let sampleCount = min(coarse ? 32 : 128, overlapHeight)
+        let currentShift = max(0, -offset)
+        let previousShift = max(0, offset)
         var columnErrors: [Double] = []
         for column in 0..<3 {
             let range = Self.columnRange(column, width: width)
             var rowErrors: [Double] = []
+            rowErrors.reserveCapacity(sampleCount)
             for sample in 0..<sampleCount {
                 let y = (sample * 2 + 1) * overlapHeight / (sampleCount * 2)
-                let currentRow = (y + max(0, -offset)) * width
-                let previousRow = (y + max(0, offset)) * width
-                let a = currentRows[(y + max(0, -offset)) * 3 + column]
-                let b = previousRows[(y + max(0, offset)) * 3 + column]
-                guard max(a.contrast, b.contrast) >= 20 else { continue }
+                let currentIndex = (y + currentShift) * 3 + column
+                let previousIndex = (y + previousShift) * 3 + column
+                guard max(currentRows.contrast[currentIndex], previousRows.contrast[previousIndex]) >= 20 else { continue }
                 if coarse {
-                    rowErrors.append((abs(a.mean - b.mean) + abs(a.weightedMean - b.weightedMean)) / 2)
+                    rowErrors.append((abs(currentRows.mean[currentIndex] - previousRows.mean[previousIndex])
+                                      + abs(currentRows.weightedMean[currentIndex] - previousRows.weightedMean[previousIndex])) / 2)
                 } else {
+                    let currentRow = (y + currentShift) * width
+                    let previousRow = (y + previousShift) * width
                     var difference = 0
                     for x in range.lowerBound..<range.upperBound {
                         difference += abs(Int(current[currentRow + x]) - Int(previous[previousRow + x]))

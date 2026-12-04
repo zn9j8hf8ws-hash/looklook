@@ -55,8 +55,8 @@ final class ScrollCanvas {
             return true
         }
         // 静态边带：先量再估。顺序反过来会死锁——半屏大的固定表头会把偏移直接拽成 0（甚至判不出置信），
-        // 于是永远走不到「量边带」这一步。没有边带时最多试 20 帧（约 1 秒）就停止测量。
-        if leadingTrim == 0, footerTrim == 0, bandAttempts < 20 {
+        // 于是永远走不到「量边带」这一步。没有边带时最多试 3 帧（约 0.15 秒）就停止测量。
+        if leadingTrim == 0, footerTrim == 0, bandAttempts < 3 {
             bandAttempts += 1
             let insets = ScrollEdgeBands.insets(previous: anchor, next: frame)
             if insets.trailing >= 8, insets.trailing < frame.height / 3 {
