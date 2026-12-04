@@ -236,3 +236,19 @@
 | 性能自检（真机尺寸每帧耗时） | **DONE** | `--selftest-scroll-perf`：Release 48.5ms/帧、合成 8900px 10ms |
 | 真超长（>24000px）流式写盘 | **DONE** | 条带超预算落盘 + 按需读回；`--selftest-scroll-long` PASS（45212px，3 段差 0.0000，内存 16MB vs 全内存 70MB）；D-083 |
 
+
+## P8 设置 / 兼容 / 发布（切片 1，2026-12-04）
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| 设置窗口（左侧分组导航 + 右侧内容页） | **DONE** | 7 页：通用/快捷键/截图/工具条/输出/录屏/权限与诊断；`settings-通用.png`、`settings-快捷键.png`、`settings-输出.png`、`settings-权限与诊断.png`；D-084 |
+| 设置项覆盖（工具条/截图/输出/录屏/贴图/长图/OCR） | **部分** | 已有消费点的项全部上架；标注/OCR/贴图/长图目前无独立配置项，不造空开关 |
+| schemaVersion + 迁移 + 损坏备份 + 原子写 | **DONE** | v3 老配置补默认值不丢改动；坏文件备份成 `corrupt-*.json`；`SettingsMigrationTests` 3 项；D-084 |
+| 普通开关即时保存 / 文本防抖 | **DONE** | 文本 400ms 防抖；`SettingsStore.update` 发 `.looklookSettingsChanged` 同步菜单勾选 |
+| 开机启动 | **DONE（受签名限制）** | `SMAppService.mainApp`；未安装到 /Applications 时如实报错并回弹开关 |
+| 快捷键冲突提示 | **DONE（间接）** | 诊断页 5 秒自检看 `lastCaptureAt`；系统库不回报注册失败，无法在注册时直接判定 |
+| 权限状态与跳转 | **DONE** | 屏幕录制/辅助功能/麦克风真实状态 + 直达系统设置 |
+| 全量回归矩阵 | 未做 | 见 P8_RELEASE_REPORT（待写） |
+| 用户手册 / 已知问题 / 许可证 / 发布包 | 未做 | 后续切片 |
+
+全量单测 **153 项通过**（tag `p8-slice1`）。

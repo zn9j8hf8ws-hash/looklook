@@ -689,3 +689,17 @@ D-081 留的尾巴是「24000px 封顶，到顶就停」。原因不是逻辑，
 代价与已知点：落盘是主线程同步 PNG 编码（4112 宽的一段约几十毫秒），拼到需要落盘的长度时，大约每几十帧会有一次轻微顿挫；真嫌卡就改成后台队列编码，现在没做。
 
 验证：`--selftest-scroll-long` PASS；`ScrollCanvasSpillTests` 3 项（落盘后与原图一致、落盘后调接缝仍准、临时文件随裁段清理）；全量 **150 项**。
+
+## D-084 P8 起点：设置窗口只放真的会生效的项（2026-12-04）
+
+设置窗口用「左侧分组导航 + 右侧内容页」：常用（通用、快捷键）、功能（截图、工具条、输出、录屏）、高级（权限与诊断）。
+
+- **不做摆设**：每个开关都先确认代码里有消费点才放上去。`launchAtLogin` 之前没人读，所以这一切片先把 `SMAppService.mainApp` 接上，再放开关；注册失败（开发构建没装进 /Applications、未签名）如实弹错误并把开关拨回去，不假装成功。
+- **改完立刻生效**：开关即时写；文本（命名模板）防抖 400ms，避免把半截模板存进配置。`SettingsStore.update` 改动后发 `.looklookSettingsChanged`，菜单栏那几个勾选跟着对齐，不会出现「设置里关了、菜单还是勾着」。
+- **配置迁移原来是个假动作**：`AppSettings` 早就写了 `decodeIfPresent` 兜 `recording` 段，但每个分组自己是合成解码——老文件只要缺一个字段，整份配置就解码失败、被当成损坏备份掉，用户改过的东西全没了。这一版给每个分组都加了容错 `init(from:)`，逐项兜默认值；`schemaVersion` 升到 5，加载时发现版本旧就升号并回写。是 `SettingsMigrationTests` 把这个问题抓出来的。
+- **快捷键冲突**：KeyboardShortcuts 不暴露 Carbon 注册失败，所以没法在注册那一刻报错。诊断页给的是「按下有没有反应」：点开始检测，记下时间，5 秒内看 `HotkeyCenter.lastCaptureAt` 有没有更新——更新说明键是通的，没更新就明确说「可能被占用或被安全软件拦了」。这比装个「检测冲突」的假按钮诚实。
+- **权限页**：屏幕录制 / 辅助功能 / 麦克风三项显示真实状态（`CGPreflightScreenCaptureAccess`、`AXIsProcessTrusted`、`AVCaptureDevice.authorizationStatus`），按钮直接跳到对应的系统设置面板；不谎称能在应用内授权。
+
+已知点：`SMAppService` 在未签名的 Debug 构建下多半报错，设置页会写清「装到 /Applications 再试」；自检截图用的是整屏抓取再按窗口 frame 裁（`screencapture -l` 在自检里拿不稳窗口号）。
+
+验证：`--selftest-settings` PASS（四页真开窗截图 + 改一项后重新读文件一致，schemaVersion=5）；`SettingsMigrationTests` 3 项（v3 老配置补默认值不丢改动、坏文件备份不覆盖、原子写无残留）；全量 **153 项**。

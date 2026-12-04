@@ -18,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }, record: {
             RecordingController.shared.handleHotkey()
         })
+        // 设置窗口改了录屏那几个开关，菜单勾选要跟着变，不然两边显示不一致
+        NotificationCenter.default.addObserver(forName: .looklookSettingsChanged, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.syncMenuStates() }
+        }
         Log.app.info("looklook launched")
     }
 
@@ -111,12 +115,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
         let quitItem = NSMenuItem(title: "退出 looklook", action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
         item.menu = menu
         statusItem = item
+    }
+
+    @objc private func openSettings() {
+        SettingsWindowController.shared.show()
+    }
+
+    /// 把菜单栏勾选对齐到当前配置
+    private func syncMenuStates() {
+        let settings = SettingsStore.shared.settings
+        systemAudioItemRef?.state = settings.recording.systemAudio ? .on : .off
+        microphoneItemRef?.state = settings.recording.microphone ? .on : .off
+        cursorItemRef?.state = settings.recording.showCursor ? .on : .off
+        highlightItemRef?.state = settings.recording.clickHighlight ? .on : .off
     }
 
     @objc private func pinClipboard() {

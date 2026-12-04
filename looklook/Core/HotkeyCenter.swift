@@ -20,6 +20,8 @@ final class HotkeyCenter {
     private var handler: (@MainActor () -> Void)?
     private var recordHandler: (@MainActor () -> Void)?
     private var started = false
+    /// 上一次截图快捷键真正被按下的时间：系统不回报注册失败，只能靠这个判断"键通不通"
+    private(set) var lastCaptureAt: Date?
 
     func start(handler: @escaping @MainActor () -> Void) {
         start(capture: handler, record: nil)
@@ -35,6 +37,7 @@ final class HotkeyCenter {
             Task { @MainActor in
                 guard let self else { return }
                 Log.hotkey.debug("capture hotkey triggered")
+                self.lastCaptureAt = Date()
                 self.handler?()
             }
         }

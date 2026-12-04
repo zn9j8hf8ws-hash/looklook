@@ -5,6 +5,9 @@ enum NamingTemplate {
 
     static let defaultTemplate = "{date}_{time}_{index}"
 
+    /// 设置页展示用；改模板时这里和 `render` 必须同步
+    static let availableTokens = ["{date}", "{time}", "{index}", "{app}", "{title}"]
+
     static func render(template: String,
                        date: Date,
                        index: Int?,
