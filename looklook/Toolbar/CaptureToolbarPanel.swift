@@ -22,7 +22,7 @@ final class CaptureToolbarPanel: NSPanel {
                    defer: false)
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
-        level = .screenSaver
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear

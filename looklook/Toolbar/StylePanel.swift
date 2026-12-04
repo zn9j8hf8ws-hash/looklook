@@ -56,7 +56,7 @@ final class StylePanel: NSPanel {
                    defer: false)
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
-        level = .screenSaver
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
@@ -72,6 +72,16 @@ final class StylePanel: NSPanel {
     func update(style: AnnotationStyle) {
         self.style = style
         buildContent()
+    }
+
+    /// 控件改动后必须重建，否则点下去看不出任何变化（用户 2026-12-04 反馈）
+    private func applyChange() {
+        Log.capture.debug("style panel: control changed -> rebuild")
+        onChange?(style)
+        // 异步重建：避免在按钮自己的 action 里拆掉正在响应事件的视图
+        DispatchQueue.main.async { [weak self] in
+            self?.buildContent()
+        }
     }
 
     // MARK: - 布局
@@ -198,7 +208,7 @@ final class StylePanel: NSPanel {
                     guard let self else { return }
                     self.style.color = color
                     self.updateSwatchSelection()
-                    self.onChange?(self.style)
+                    self.applyChange()
                 }
                 swatches.append(swatch)
                 row.addArrangedSubview(swatch)
@@ -282,7 +292,7 @@ final class StylePanel: NSPanel {
             guard let self else { return }
             self.style.filled.toggle()
             button.isChosen = self.style.filled
-            self.onChange?(self.style)
+            self.applyChange()
         }
         return button
     }
@@ -292,13 +302,13 @@ final class StylePanel: NSPanel {
         let stack = NSStackView()
         stack.orientation = .horizontal
         stack.spacing = 1
-        for radius in [0.0, 4.0, 8.0] {
+        for radius in [0.0, 3.0, 6.0, 12.0] {
             let button = CornerButton(radius: CGFloat(radius))
-            button.isChosen = abs(style.cornerRadius - radius) < 0.5
+            button.isChosen = abs(style.cornerRadius - radius) < 0.6
             button.onTap = { [weak self] in
                 guard let self else { return }
                 self.style.cornerRadius = radius
-                self.onChange?(self.style)
+                self.applyChange()
             }
             stack.addArrangedSubview(button)
         }
@@ -311,10 +321,12 @@ final class StylePanel: NSPanel {
         row.spacing = 1
         for head in ArrowHead.allCases {
             let button = ArrowShapeButton(head: head)
+            // 用户 2026-12-04 最新要求：点了就要有反馈（此前的"无反馈"作废）
+            button.isChosen = head == style.arrowHead
             button.onTap = { [weak self] in
                 guard let self else { return }
                 self.style.arrowHead = head
-                self.onChange?(self.style)
+                self.applyChange()
             }
             row.addArrangedSubview(button)
         }
@@ -337,7 +349,7 @@ final class StylePanel: NSPanel {
             button.onChange = { [weak self] _ in
                 guard let self else { return }
                 self.style.mosaicMode = mode
-                self.onChange?(self.style)
+                self.applyChange()
             }
             row.addArrangedSubview(button)
         }
@@ -358,7 +370,7 @@ final class StylePanel: NSPanel {
             button.onChange = { [weak self] _ in
                 guard let self else { return }
                 self.style.alignment = alignment
-                self.onChange?(self.style)
+                self.applyChange()
             }
             row.addArrangedSubview(button)
         }
@@ -380,7 +392,7 @@ final class StylePanel: NSPanel {
         popup.onSelect = { [weak self] index in
             guard let self, index >= 0, index < Self.fonts.count else { return }
             self.style.fontName = Self.fonts[index].1
-            self.onChange?(self.style)
+            self.applyChange()
         }
         return popup
     }
@@ -486,7 +498,8 @@ private final class CornerButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         let r = CGRect(x: 4, y: 6, width: 12, height: 12)
-        let path = NSBezierPath(roundedRect: r, xRadius: radius / 2, yRadius: radius / 2)
+        let corner = min(radius / 2, 6)
+        let path = NSBezierPath(roundedRect: r, xRadius: corner, yRadius: corner)
         path.lineWidth = 1.4
         (isChosen ? NSColor.controlAccentColor : NSColor.labelColor).setStroke()
         path.stroke()
