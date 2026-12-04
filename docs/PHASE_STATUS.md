@@ -194,12 +194,15 @@
 
 ## P7 长截图（切片 1，2026-12-04）
 
+拼接改用 MIT 的 ScrollSnap 移植（估算器 + 增量画布），自研拼接器已删；来源见 `THIRD_PARTY.md`，决策见 D-074。
+
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| 手动纵向长截图（选区视口 + 定时抓帧 + 拼接 + 存 PNG） | **CODE COMPLETE** | `--selftest-scroll` PASS：偏移 300/360/490/350 全对，整图与 ground truth 差 0.0000，接缝 0.0000 |
+| 手动纵向长截图（选区视口 + 定时抓帧 + 拼接 + 存 PNG） | **CODE COMPLETE** | `--selftest-scroll` PASS：偏移 300/360/490/350 全对（置信 1.00），整图与 ground truth 差 0.0000，接缝 0.0000 |
 | 真实抓屏裁剪（Retina 换算） | **DONE** | 600×400 点 → 1200×800 像素；`scroll-real-crop.png` |
+| 固定表头/底栏不带偏偏移 | **DONE** | 90px 固定表头下真实滚动 420 识别为 420 |
 | 静止画面不攒帧 / 不自动结束 | **DONE** | 静止两帧偏移 0；只有点「完成」才收尾 |
-| 低置信丢帧（重复纹理、动画） | **DONE** | `testRepeatingTextureIsLowConfidence` |
+| 增量合成（内存 O(结果)、回滚不缩） | **DONE** | `testCanvasMatchesGroundTruth`、`testBacktrackKeepsCapturedExtent` |
 | 工具条「长截图」入口 | **CODE COMPLETE** | 白名单已开；待真机验收 |
 | 实时预览 / 接缝纠错 | 未做 | 切片 2 |
 | 固定栏识别去重 | 未做 | 切片 3 |
@@ -207,5 +210,5 @@
 | 自动滚动 | 未做 | 切片 5 |
 | 超长分块导出 | 部分 | 24000px 上限，未分块 |
 
-全量单测 **135 项通过**。tag `p7-slice1`。
+全量单测 **136 项通过**。tag `p7-slice1` 是自研版，本次移植改造见 `p7-slice2`。
 

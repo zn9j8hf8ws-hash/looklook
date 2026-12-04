@@ -1,37 +1,29 @@
 import AppKit
 import CoreGraphics
 
-/// `--selftest-scroll <dir>`：长截图的两条关键链路各验一次。
+/// `--selftest-scroll <dir>`：长截图三条链路各验一次。
 ///
-/// 1. 合成一页长图 → 按已知间隔切帧 → 拼接 → 与原图逐像素对比（有 ground truth）。
-/// 2. 真抓一次屏幕 → 裁出选区 → 再抓一次 → 偏移必须是 0（静止画面）。
+/// 1. 合成一页长图 → 按已知间隔切帧 → 走真实增量拼接（ScrollCanvas）→ 与原图逐像素比
+/// 2. 同一页加固定表头 → 偏移不能被带偏（ScrollSnap 的按列加权 + 丢最差行在这里起作用）
+/// 3. 真抓一次屏幕 → 裁选区 → 再抓一次 → 静止偏移必须是 0
 enum ScrollSelfTest {
 
-    // MARK: - 合成素材
-
     private static func makePage(width: Int = 640, height: Int = 2400) -> CGImage {
-        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                space: CGColorSpaceCreateDeviceRGB(),
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.setFillColor(NSColor.white.cgColor)
-        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        // 横纹：每 36 行一条，深浅轮换
-        for row in stride(from: 0, to: height, by: 36) {
-            let shade = CGFloat((row / 36) % 6) / 8.0
-            context.setFillColor(NSColor(white: shade, alpha: 1).cgColor)
-            context.fill(CGRect(x: 0, y: height - row - 5, width: width, height: 5))
-        }
-        // 文字块：模拟段落，长度不一，避免等距重复
-        for block in stride(from: 40, to: height, by: 90) {
-            context.setFillColor(NSColor(white: Double((block / 90) % 4) / 7.0, alpha: 1).cgColor)
-            let width2 = 120 + (block * 7) % 320
-            context.fill(CGRect(x: 24, y: height - block - 26, width: width2, height: 22))
-        }
-        return context.makeImage()!
+        ScrollTestPage.render(width: width, height: height)
     }
 
     private static func crop(_ image: CGImage, top: Int, height: Int) -> CGImage {
         image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height))!
+    }
+
+    private static func sticky(_ frame: CGImage, header: CGImage) -> CGImage {
+        let context = CGContext(data: nil, width: frame.width, height: frame.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: frame.width, height: frame.height))
+        context.draw(header, in: CGRect(x: 0, y: frame.height - header.height,
+                                        width: header.width, height: header.height))
+        return context.makeImage()!
     }
 
     private static func pixelDifference(_ a: CGImage, _ b: CGImage, rowRange: Range<Int>? = nil) -> Double? {
@@ -50,10 +42,9 @@ enum ScrollSelfTest {
             return ok ? data : nil
         }
         guard let left = bytes(a), let right = bytes(b) else { return nil }
-        let rows = rowRange ?? 0..<height
         var total = 0.0
         var count = 0
-        for y in rows {
+        for y in (rowRange ?? 0..<height) {
             for x in 0..<width {
                 let index = (y * width + x) * 4
                 total += abs(Double(left[index]) - Double(right[index]))
@@ -69,128 +60,107 @@ enum ScrollSelfTest {
         }
     }
 
-    // MARK: - 主流程
-
-    @MainActor static func run(directory: String) -> Int32 {
+    @MainActor static func run(directory: String) async -> Int32 {
         let dir = URL(fileURLWithPath: directory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        // ---- 1. 合成拼接
         let page = makePage()
+        write(page, to: dir.appendingPathComponent("scroll-page.png"))
         let frameHeight = 800
         let tops = [0, 300, 660, 1150, 1500]
         let frames = tops.map { crop(page, top: $0, height: frameHeight) }
-        write(page, to: dir.appendingPathComponent("scroll-page.png"))
 
+        // ---- 1. 增量拼接 vs 原图
+        let canvas = ScrollCanvas()
+        canvas.start(with: frames[0], scale: 1)
         var offsets: [Int] = []
-        var scores: [Double] = []
-        var ambiguities: [Double] = []
-        var previous = ScrollStitcher.grayImage(from: frames[0])
+        var confidences: [Double] = []
+        var lastFrame = frames[0]
         for frame in frames.dropFirst() {
-            guard let last = previous, let gray = ScrollStitcher.grayImage(from: frame),
-                  let match = ScrollStitcher.match(previous: last, next: gray) else {
-                print("FAIL: 匹配失败")
+            guard let estimate = ScrollOffsetEstimator.estimate(current: frame, previous: lastFrame) else {
+                print("FAIL: 估算失败")
                 return 1
             }
-            offsets.append(match.offset)
-            scores.append(match.score)
-            ambiguities.append(match.ambiguity)
-            previous = gray
+            offsets.append(estimate.offset)
+            confidences.append(estimate.confidence)
+            canvas.add(frame)
+            lastFrame = frame
         }
         let expected = [300, 360, 490, 350]
         guard offsets == expected else {
             print("FAIL: 偏移不对，得到 \(offsets)，期望 \(expected)")
             return 1
         }
-
-        guard let stitched = ScrollStitcher.stitch(frames: frames, offsets: offsets) else {
-            print("FAIL: 拼接失败")
-            return 1
-        }
+        guard let stitched = canvas.image else { print("FAIL: 没有拼出图"); return 1 }
         write(stitched, to: dir.appendingPathComponent("scroll-stitched.png"))
 
         let truth = crop(page, top: 0, height: stitched.height)
         let overall = pixelDifference(stitched, truth) ?? 1
-
-        // 接缝处单独看：每段接缝上下各 8 行
-        var seams: [(Int, Double)] = []
         var running = 0
+        var seamDiffs: [(Int, Double)] = []
         for offset in offsets {
             running += offset
-            let seamRow = max(0, min(stitched.height - 17, running - 8))
-            if let diff = pixelDifference(stitched, truth, rowRange: seamRow..<(seamRow + 16)) {
-                seams.append((running, diff))
+            let row = max(0, min(stitched.height - 17, running - 8))
+            if let diff = pixelDifference(stitched, truth, rowRange: row..<(row + 16)) {
+                seamDiffs.append((running, diff))
             }
         }
-        let worstSeam = seams.map(\.1).max() ?? 1
+        let worstSeam = seamDiffs.map(\.1).max() ?? 1
 
-        // ---- 2. 真实抓屏 + 裁剪 + 静止偏移
+        // ---- 2. 固定表头
+        let header = crop(page, top: 0, height: 90)
+        let stickyFirst = sticky(frames[0], header: header)
+        let stickySecond = sticky(crop(page, top: 420, height: frameHeight), header: header)
+        let stickyEstimate = ScrollOffsetEstimator.estimate(current: stickySecond, previous: stickyFirst)
+        let stickyOffset = stickyEstimate?.offset ?? -9999
+
+        // ---- 3. 真实抓屏 + 静止
         var realCropSize = "n/a"
         var realOffset = -9999
+        var realTall: CGSize = .zero
         if PermissionManager.hasScreenRecordingPermission {
-            let box = RealCaptureBox()
-            Task {
-                box.result = try? await ScreenCapturer.captureAllDisplays(includeCursor: false)
-            }
-            let deadline = Date().addingTimeInterval(10)
-            while box.result == nil, Date() < deadline {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-            }
-            if let result = box.result {
-                let region = CGRect(x: 300, y: 300, width: 600, height: 400)
-                if let first = ScrollCaptureSession.crop(region: region, from: result),
-                   let firstGray = ScrollStitcher.grayImage(from: first) {
-                    realCropSize = "\(first.width)x\(first.height)"
-                    box.second = nil
-                    Task { box.second = try? await ScreenCapturer.captureAllDisplays(includeCursor: false) }
-                    let deadline2 = Date().addingTimeInterval(10)
-                    while box.second == nil, Date() < deadline2 {
-                        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-                    }
-                    if let second = box.second,
-                       let cropped = ScrollCaptureSession.crop(region: region, from: second),
-                       let gray = ScrollStitcher.grayImage(from: cropped),
-                       let match = ScrollStitcher.match(previous: firstGray, next: gray) {
-                        realOffset = match.offset
-                    }
-                    write(first, to: dir.appendingPathComponent("scroll-real-crop.png"))
+            if let (first, scale) = await ScrollCaptureSession.capture(region: CGRect(x: 300, y: 300, width: 600, height: 400)) {
+                realCropSize = "\(first.width)x\(first.height) (scale \(Int(scale)))"
+                write(first, to: dir.appendingPathComponent("scroll-real-crop.png"))
+                if let (second, _) = await ScrollCaptureSession.capture(region: CGRect(x: 300, y: 300, width: 600, height: 400)),
+                   let estimate = ScrollOffsetEstimator.estimate(current: second, previous: first) {
+                    realOffset = estimate.offset
+                    realTall = CGSize(width: second.width, height: second.height)
                 }
             }
         }
 
-        // ---- 3. 报告
         let lines = [
             "# 长截图自检",
             "",
-            "## 合成拼接（有 ground truth）",
+            "## 合成拼接（ground truth 对照）",
             "",
             "- 原页：`scroll-page.png`（\(page.width)×\(page.height)）",
-            "- 切帧：\(tops.count) 帧，每帧高 \(frameHeight)，顶部起点 \(tops)",
+            "- 切帧：\(tops.count) 帧 × \(frameHeight)，顶部起点 \(tops)",
             "- 识别偏移：\(offsets)（期望 \(expected)）",
-            "- 匹配分数：" + scores.map { String(format: "%.4f", $0) }.joined(separator: " / "),
-            "- 歧义比：" + ambiguities.map { String(format: "%.1f", $0) }.joined(separator: " / "),
+            "- 置信度：" + confidences.map { String(format: "%.2f", $0) }.joined(separator: " / "),
             "- 拼出：`scroll-stitched.png`（\(stitched.width)×\(stitched.height)）",
-            "- 整图平均差：\(String(format: "%.4f", overall))（0 = 完全一致）",
-            "- 接缝平均差：" + seams.map { "第\($0.0)行 \(String(format: "%.4f", $0.1))" }.joined(separator: " / "),
+            "- 整图平均差：\(String(format: "%.4f", overall))",
+            "- 接缝平均差：" + seamDiffs.map { "第\($0.0)行 \(String(format: "%.4f", $0.1))" }.joined(separator: " / "),
             "- 最差接缝：\(String(format: "%.4f", worstSeam))",
+            "",
+            "## 固定表头（90px 每帧不变）",
+            "",
+            "- 真实滚动量 420，识别为 \(stickyOffset)，置信度 \(String(format: "%.2f", stickyEstimate?.confidence ?? 0))",
             "",
             "## 真实抓屏",
             "",
-            "- 选区 600×400 点，裁出的像素块：\(realCropSize)（Retina 应为 1200×800）",
-            "- 静止画面两次抓图的偏移：\(realOffset)（应为 0）",
+            "- 选区 600×400 点 → 像素块：\(realCropSize)",
+            "- 静止两帧偏移：\(realOffset)（应为 0），帧尺寸 \(Int(realTall.width))×\(Int(realTall.height))",
             "- 裁图：`scroll-real-crop.png`"
         ]
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("scroll.md"),
                                                  atomically: true, encoding: .utf8)
         print(lines.joined(separator: "\n"))
 
-        let passed = offsets == expected && overall < 0.02 && worstSeam < 0.05 && realOffset == 0
+        let passed = offsets == expected && overall < 0.02 && worstSeam < 0.05
+            && stickyOffset == 420 && realOffset == 0
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1
-    }
-
-    private final class RealCaptureBox {
-        var result: CaptureResult?
-        var second: CaptureResult?
     }
 }

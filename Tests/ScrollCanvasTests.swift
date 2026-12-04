@@ -1,0 +1,134 @@
+import XCTest
+import AppKit
+@testable import looklook
+
+/// 长截图拼接的 ground truth 测试：自己造一页「长图」，按已知滚动量切帧，
+/// 走真实增量拼接路径（ScrollCanvas + ScrollOffsetEstimator），再逐像素和原图比。
+final class ScrollCanvasTests: XCTestCase {
+
+    // MARK: - 造素材
+
+    /// 一页 400×1600 的「网页」，纹理由 ScrollTestPage 统一生成（等距条纹会产生零误差的等价解）
+    private func makePage(width: Int = 400, height: Int = 1600) -> CGImage {
+        ScrollTestPage.render(width: width, height: height)
+    }
+
+    /// 从长图顶部起裁一块（top 为顶部起算的行号）
+    private func crop(_ image: CGImage, top: Int, height: Int) -> CGImage {
+        image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height))!
+    }
+
+    /// 模拟固定表头：把每一帧顶部若干行替换成同一段内容
+    private func withStickyHeader(_ frame: CGImage, header: CGImage) -> CGImage {
+        let width = frame.width, height = frame.height
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(header, in: CGRect(x: 0, y: height - header.height, width: width, height: header.height))
+        return context.makeImage()!
+    }
+
+    // MARK: - 偏移识别
+
+    func testFindsDownwardScrollOffset() throws {
+        let page = makePage()
+        let frameHeight = 400
+        let first = crop(page, top: 0, height: frameHeight)
+        let second = crop(page, top: 120, height: frameHeight)
+
+        let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: second, previous: first))
+        XCTAssertEqual(estimate.offset, 120, "向下滚 120 像素")
+        XCTAssertTrue(estimate.isConfident, "confidence=\(estimate.confidence)")
+    }
+
+    func testNoScrollReportsZero() throws {
+        let page = makePage()
+        let frame = crop(page, top: 200, height: 400)
+        let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: frame, previous: frame))
+        XCTAssertEqual(estimate.offset, 0)
+        XCTAssertEqual(estimate.confidence, 1, accuracy: 1e-9)
+    }
+
+    func testFindsBackwardScroll() throws {
+        let page = makePage()
+        let first = crop(page, top: 300, height: 400)
+        let second = crop(page, top: 180, height: 400)
+        let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: second, previous: first))
+        XCTAssertEqual(estimate.offset, -120, "反向滚动要给负偏移")
+    }
+
+    /// 固定表头：表头占约 1/6 高度且每帧不变，不能把偏移带偏
+    @MainActor func testStickyHeaderDoesNotBiasOffset() throws {
+        let page = makePage()
+        let frameHeight = 400
+        let header = crop(page, top: 0, height: 60)
+        let first = withStickyHeader(crop(page, top: 0, height: frameHeight), header: header)
+        let second = withStickyHeader(crop(page, top: 140, height: frameHeight), header: header)
+
+        let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: second, previous: first))
+        XCTAssertEqual(estimate.offset, 140, accuracy: 0, "固定表头存在时仍应识别出 140")
+        XCTAssertTrue(estimate.isConfident)
+    }
+
+    // MARK: - 增量拼接
+
+    @MainActor func testCanvasMatchesGroundTruth() throws {
+        let page = makePage()
+        let frameHeight = 400
+        let tops = [0, 120, 260, 520]
+        let canvas = ScrollCanvas()
+        canvas.start(with: crop(page, top: tops[0], height: frameHeight), scale: 1)
+        for top in tops.dropFirst() {
+            canvas.add(crop(page, top: top, height: frameHeight))
+        }
+
+        XCTAssertEqual(canvas.height, 520 + frameHeight, "高度 = 总滚动量 + 一屏")
+        let stitched = try XCTUnwrap(canvas.image)
+        XCTAssertEqual(stitched.width, page.width)
+
+        let truth = crop(page, top: 0, height: stitched.height)
+        let difference = try XCTUnwrap(pixelDifference(stitched, truth))
+        XCTAssertLessThan(difference, 0.02, "与原图平均差 \(difference)")
+        XCTAssertFalse(canvas.hasUnmatchedFrame)
+    }
+
+    /// 往上回滚时不能把已经拼好的内容缩回去
+    @MainActor func testBacktrackKeepsCapturedExtent() throws {
+        let page = makePage()
+        let frameHeight = 400
+        let canvas = ScrollCanvas()
+        canvas.start(with: crop(page, top: 0, height: frameHeight), scale: 1)
+        canvas.add(crop(page, top: 200, height: frameHeight))
+        let tall = canvas.height
+        canvas.add(crop(page, top: 80, height: frameHeight))     // 回滚 120
+        XCTAssertEqual(canvas.height, tall, "回滚不应缩短已采集的范围")
+    }
+
+    // MARK: - 工具
+
+    private func pixelDifference(_ a: CGImage, _ b: CGImage) -> Double? {
+        guard a.width == b.width, a.height == b.height else { return nil }
+        let width = a.width, height = a.height
+        func bytes(_ image: CGImage) -> [UInt8]? {
+            var data = [UInt8](repeating: 0, count: width * height * 4)
+            let ok = data.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                              bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            return ok ? data : nil
+        }
+        guard let left = bytes(a), let right = bytes(b) else { return nil }
+        var total = 0.0
+        var count = 0
+        for index in stride(from: 0, to: left.count, by: 4) {
+            total += abs(Double(left[index]) - Double(right[index]))
+            count += 1
+        }
+        return total / Double(count) / 255.0
+    }
+}

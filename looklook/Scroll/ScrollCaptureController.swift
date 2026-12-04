@@ -45,7 +45,7 @@ final class ScrollCaptureController {
 
     private func finish() {
         guard let session else { return }
-        let frameCount = session.frameCount
+        let hadScroll = session.outputHeight > 0 && session.hasScrolled
         session.stop()
         self.session = nil
         hud?.orderOut(nil)
@@ -55,7 +55,7 @@ final class ScrollCaptureController {
             Self.presentAlert(title: "没有内容", message: "没识别到滚动，长截图没有生成。滚动页面后再试一次。")
             return
         }
-        guard frameCount > 1 else {
+        guard hadScroll else {
             Self.presentAlert(title: "只有一屏", message: "还没滚动就结束了。滚动页面后再点「完成」。")
             return
         }
