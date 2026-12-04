@@ -10,7 +10,6 @@ final class SelectionOverlayView: NSView {
     private var textEditor: AnnotationTextView?
     private var scrollStepConsumed = false
     private var scrollGate = ScrollStepGate()
-    private var editingRotation: CGFloat = 0
     private var editingObjectID: UUID?
 
     init(frame: NSRect, captured: CapturedDisplay, session: CaptureSession) {
@@ -121,7 +120,8 @@ final class SelectionOverlayView: NSView {
         context.restoreGState()
 
         if session.currentTool == .select {
-            if let object = session.document.selectedObject {
+            // 正在编辑的那条文字只画编辑框（正的），不要再叠一圈旋转的虚线框
+            if let object = session.document.selectedObject, editingObjectID != object.id {
                 drawObjectSelection(object)
             }
             Theme.selectionBlue.setStroke()
@@ -152,7 +152,8 @@ final class SelectionOverlayView: NSView {
 
     /// 编辑中的文字：细蓝框 + 四角小方点 + 旋转柄，框子随文字尺寸走
     private func drawEditingFrame(_ object: AnnotationObject) {
-        let corners = objectCornerPoints(object)
+        // 编辑期间输入框是正的（原生 NSTextView 不能旋转），框也按未旋转画，避免框斜字正
+        let corners = unrotatedCornerPoints(object)
         guard corners.count == 4 else { return }
 
         let frame = NSBezierPath()
@@ -207,6 +208,15 @@ final class SelectionOverlayView: NSView {
             CGPoint(x: object.rect.minX, y: object.rect.maxY)
         ]
         return corners.map { viewPoint(fromCanvas: rotate($0, around: object.center, by: object.rotation)) }
+    }
+
+    /// 只做画布→视图换算，不带旋转（编辑态用）
+    private func unrotatedCornerPoints(_ object: AnnotationObject) -> [CGPoint] {
+        let r = object.rect
+        return [CGPoint(x: r.minX, y: r.minY),
+                CGPoint(x: r.maxX, y: r.minY),
+                CGPoint(x: r.maxX, y: r.maxY),
+                CGPoint(x: r.minX, y: r.maxY)].map { viewPoint(fromCanvas: $0) }
     }
 
     /// 八个控制点（考虑旋转）
@@ -333,41 +343,15 @@ final class SelectionOverlayView: NSView {
               let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
 
         let rect = AnnotationPreviewDrawer.viewRect(object.rect, canvasOrigin: canvasOrigin)
-        let text = object.text ?? ""
-        let size = TextMetrics.size(of: text,
-                                    style: object.style,
-                                    maxWidth: object.textAutoSize ? nil : max(20, rect.width))
-        // 编辑框顶边 = 文字顶边：和预览绘制共用同一个原点，所以进编辑不会跳
-        let height = max(size.height, TextMetrics.lineHeight(for: object.style))
-        let width = object.textAutoSize ? max(max(rect.width, size.width) + 60, 120) : max(rect.width, 40)
+        let size = TextLayoutEngine.measure(text: object.text ?? "",
+                                            style: object.style,
+                                            mode: object.layoutMode)
         let editorFrame = CGRect(x: rect.minX,
-                                 y: rect.maxY - height,
-                                 width: width,
-                                 height: height)
+                                 y: rect.maxY - size.height,
+                                 width: max(size.width, 1) + (object.layoutMode.isAuto ? 2 : 0),
+                                 height: size.height)
 
-        let editor = AnnotationTextView(frame: editorFrame)
-        editor.string = text
-        editor.font = TextMetrics.font(for: object.style)
-        editor.textColor = NSColor(srgbRed: CGFloat(object.style.color.red),
-                                   green: CGFloat(object.style.color.green),
-                                   blue: CGFloat(object.style.color.blue),
-                                   alpha: 1)
-        editor.drawsBackground = false
-        editor.isRichText = false
-        editor.allowsUndo = true
-        editor.textContainerInset = .zero
-        editor.textContainer?.lineFragmentPadding = 0
-        editor.isHorizontallyResizable = true
-        editor.textContainer?.widthTracksTextView = false
-        editor.textContainer?.containerSize = NSSize(width: 100_000, height: 100_000)
-        editor.maxSize = NSSize(width: 100_000, height: 100_000)
-        editor.onTextChanged = { [weak self] text in
-            self?.textDidChange(text, objectID: objectID)
-        }
-        editor.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
-        editor.onCancel = { [weak self] in self?.endTextEditing(commit: true) }
-        editingRotation = object.rotation
-        applyEditorRotation(object.rotation, to: editor, frame: editorFrame)
+        let editor = makeEditor(object: object, frame: editorFrame)
         addSubview(editor)
         window?.makeFirstResponder(editor)
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
@@ -376,42 +360,71 @@ final class SelectionOverlayView: NSView {
         textDidChange(editor.string, objectID: objectID)
     }
 
-    /// 旋转过的文字也能编辑：编辑框跟着一起转，锚点取中心，视觉位置与绘制重合
-    private func applyEditorRotation(_ angle: CGFloat, to editor: NSTextView, frame: CGRect) {
-        guard angle != 0 else { return }
-        editor.wantsLayer = true
-        editor.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        editor.layer?.position = CGPoint(x: frame.midX, y: frame.midY)
-        editor.layer?.transform = CATransform3DMakeRotation(-angle, 0, 0, 1)
+    private func makeEditor(object: AnnotationObject, frame: CGRect) -> AnnotationTextView {
+        let editor = AnnotationTextView(frame: frame)
+        let attributes = TextMetrics.attributes(for: object.style)
+        editor.drawsBackground = false
+        editor.isRichText = false
+        editor.allowsUndo = true
+        editor.isEditable = true
+        editor.isHorizontallyResizable = false
+        editor.isVerticallyResizable = false
+        // 容器宽度就是排版宽度：自动模式下不限（不换行），定宽模式下等于用户拉的宽度
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.textContainer?.widthTracksTextView = false
+        editor.textContainer?.containerSize = CGSize(width: object.layoutMode.fixedWidth ?? 1_000_000,
+                                                     height: 1_000_000)
+        editor.textContainerInset = .zero
+        editor.typingAttributes = attributes
+        editor.defaultParagraphStyle = TextMetrics.paragraph(for: object.style)
+        editor.alignment = TextMetrics.paragraph(for: object.style).alignment
+        editor.textStorage?.setAttributedString(NSAttributedString(string: object.text ?? "",
+                                                                   attributes: attributes))
+        editor.font = TextMetrics.font(for: object.style)
+        editor.textColor = NSColor(srgbRed: CGFloat(object.style.color.red),
+                                   green: CGFloat(object.style.color.green),
+                                   blue: CGFloat(object.style.color.blue),
+                                   alpha: 1)
+        editor.onTextChanged = { [weak self] text in
+            self?.textDidChange(text, objectID: object.id)
+        }
+        editor.onFinish = { [weak self] in self?.endTextEditing(commit: true) }
+        return editor
     }
 
-    /// 输入即量尺寸：编辑框与对象矩形都贴着文字走（用户 2026-12-04 要求）
+    /// 输入即量尺寸：宽高都来自统一排版；删除文字也会缩回去（用户 2026-12-04）
     private func textDidChange(_ text: String, objectID: UUID) {
         guard let session,
               let editor = textEditor,
-              let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
-        let maxWidth: CGFloat? = object.textAutoSize ? nil : max(20, editor.frame.width)
-        let size = TextMetrics.size(of: text, style: object.style, maxWidth: maxWidth)
-        let height = max(size.height, TextMetrics.lineHeight(for: object.style))
-        session.resizeTextObject(id: objectID, to: size)
+              var object = session.document.objects.first(where: { $0.id == objectID }) else { return }
+        let size = TextLayoutEngine.measure(text: text, style: object.style, mode: object.layoutMode)
+        session.resizeTextObject(id: objectID, to: CGSize(width: max(size.width, 1),
+                                                          height: max(size.height, 1)))
+        object.rect.size = CGSize(width: max(size.width, 1), height: max(size.height, 1))
 
-        var frame = editor.frame
-        frame.origin.y = frame.maxY - height   // 顶边固定，只往下长
-        frame.size.height = height
-        if object.textAutoSize {
-            frame.size.width = max(size.width + 60, frame.width)
-        }
+        var frame = CGRect(x: editor.frame.minX,
+                           y: editor.frame.maxY - size.height,
+                           width: max(size.width, 1) + (object.layoutMode.isAuto ? 2 : 0),
+                           height: size.height)
+        if let fixed = object.layoutMode.fixedWidth { frame.size.width = fixed }
         editor.frame = frame
-        if object.rotation != 0 {
-            editor.layer?.position = CGPoint(x: frame.midX, y: frame.midY)
-        }
         session.ensureStylePanelVisible()
         needsDisplay = true
     }
 
-    /// 样式面板改字号/字体/颜色时，编辑框要跟着变（尺寸也重算，别让框停在旧字号）
+    /// 样式面板改字号/字体/颜色/粗斜体/对齐时，整段文字、光标输入属性、段落样式一起同步
     func applyStyleToEditor(_ style: AnnotationStyle) {
         guard let editor = textEditor, let id = editingObjectID else { return }
+        let attributes = TextMetrics.attributes(for: style)
+        let paragraph = TextMetrics.paragraph(for: style)
+        editor.typingAttributes = attributes
+        editor.defaultParagraphStyle = paragraph
+        editor.alignment = paragraph.alignment
+        if let storage = editor.textStorage {
+            storage.beginEditing()
+            storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+        }
         editor.font = TextMetrics.font(for: style)
         editor.textColor = NSColor(srgbRed: CGFloat(style.color.red),
                                    green: CGFloat(style.color.green),
@@ -426,7 +439,6 @@ final class SelectionOverlayView: NSView {
         let id = editingObjectID
         textEditor = nil
         editingObjectID = nil
-        editingRotation = 0
         editor.removeFromSuperview()
         window?.makeFirstResponder(self)
         if let id, commit {
@@ -442,22 +454,10 @@ final class SelectionOverlayView: NSView {
         return session.geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation)
     }
 
-    /// 编辑框命中：旋转过的编辑框用反旋转判断，避免点在自己看得见的文字上却把编辑关掉
+    /// 编辑框命中：编辑态不旋转，直接判矩形
     private func isPointInEditor(_ point: CGPoint) -> Bool {
         guard let editor = textEditor else { return false }
-        let frame = editor.frame.insetBy(dx: -2, dy: -2)
-        guard editingRotation != 0 else { return frame.contains(point) }
-        let center = CGPoint(x: editor.frame.midX, y: editor.frame.midY)
-        let dx = point.x - center.x
-        let dy = point.y - center.y
-        for angle in [editingRotation, -editingRotation] {
-            let cosA = cos(angle)
-            let sinA = sin(angle)
-            let local = CGPoint(x: center.x + dx * cosA - dy * sinA,
-                                y: center.y + dx * sinA + dy * cosA)
-            if frame.contains(local) { return true }
-        }
-        return false
+        return editor.frame.insetBy(dx: -2, dy: -2).contains(point)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -526,11 +526,10 @@ final class SelectionOverlayView: NSView {
     }
 }
 
-/// 覆盖层里的原生文字输入框：无背景、Esc 结束编辑、⌘Return 结束编辑。
+/// 覆盖层里的原生文字输入框：无背景、Esc 结束编辑（保留内容）、⌘Return 结束编辑、Return 换行。
 final class AnnotationTextView: NSTextView {
 
-    var onCommit: (() -> Void)?
-    var onCancel: (() -> Void)?
+    var onFinish: (() -> Void)?
     var onTextChanged: ((String) -> Void)?
 
     override func didChangeText() {
@@ -539,18 +538,19 @@ final class AnnotationTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // Esc / ⌘Return = 结束编辑并保留内容；Enter 走默认换行
         if event.keyCode == 53 {
-            onCancel?()
+            onFinish?()
             return
         }
         if event.keyCode == 36 && event.modifierFlags.contains(.command) {
-            onCommit?()
+            onFinish?()
             return
         }
         super.keyDown(with: event)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        onCancel?()
+        onFinish?()
     }
 }

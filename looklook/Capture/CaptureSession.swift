@@ -177,6 +177,22 @@ final class CaptureSession {
 
         // 文本工具：先抓已有文字的柄、再拖框，点空白才新建（用户 2026-12-04）
         if currentTool == .text {
+            // 双击左右边中 = 恢复自动宽度（否则手动定宽后没法回到包里）
+            if clickCount >= 2,
+               let selected = document.selectedObject, selected.tool == .text,
+               let anchor = objectAnchor(at: canvas, in: selected),
+               anchor == .left || anchor == .right {
+                var updated = selected
+                document.beginMutation()
+                updated.layoutMode = .autoWidth
+                updated.rect.size = TextLayoutEngine.measure(text: updated.text ?? "",
+                                                             style: updated.style,
+                                                             mode: .autoWidth)
+                document.update(updated)
+                document.select(updated.id)
+                refresh()
+                return
+            }
             if let selected = document.selectedObject, selected.tool == .text,
                let anchor = objectAnchor(at: canvas, in: selected) {
                 document.beginMutation()
@@ -297,25 +313,30 @@ final class CaptureSession {
                 resized.rect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
             case .text:
                 let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+                var updated = original
                 if anchor == .left || anchor == .right {
-                    // 左右边中：定宽换行，文字在这个宽度里折行
-                    resized.textAutoSize = false
+                    // 左右边中：定宽换行，宽度就是用户拉到的宽度
                     let width = max(20, newRect.width)
-                    let size = TextMetrics.size(of: original.text ?? "",
-                                                style: original.style,
-                                                maxWidth: width)
-                    resized.rect = CGRect(x: newRect.minX,
+                    updated.layoutMode = .fixedWidth(width)
+                    let size = TextLayoutEngine.measure(text: original.text ?? "",
+                                                        style: original.style,
+                                                        mode: updated.layoutMode)
+                    updated.rect = CGRect(x: newRect.minX,
                                           y: original.rect.minY,
                                           width: width,
-                                          height: max(size.height, TextMetrics.lineHeight(for: original.style)))
+                                          height: max(size.height, TextLayoutEngine.lineHeight(for: original.style)))
                 } else {
-                    // 四角与上下边中：等比改字号，框永远包着字，对角固定
+                    // 四角与上下边中：等比放大字号，定宽模式连宽度一起等比缩放，对角固定
                     let ratio = original.rect.height > 1 ? newRect.height / original.rect.height : 1
-                    resized.style.fontSize = min(160, max(6, original.style.fontSize * ratio))
-                    resized.textAutoSize = true
-                    let size = TextMetrics.size(of: original.text ?? "", style: resized.style, maxWidth: nil)
+                    updated.style.fontSize = min(200, max(6, original.style.fontSize * ratio))
+                    if let fixed = original.layoutMode.fixedWidth {
+                        updated.layoutMode = .fixedWidth(max(20, fixed * ratio))
+                    }
+                    let size = TextLayoutEngine.measure(text: original.text ?? "",
+                                                        style: updated.style,
+                                                        mode: updated.layoutMode)
                     let w = max(size.width, 20)
-                    let h = max(size.height, TextMetrics.lineHeight(for: resized.style))
+                    let h = max(size.height, TextLayoutEngine.lineHeight(for: updated.style))
                     var origin = CGPoint(x: newRect.minX, y: newRect.minY)
                     switch anchor {
                     case .topLeft: origin = CGPoint(x: newRect.maxX - w, y: newRect.maxY - h)
@@ -326,8 +347,9 @@ final class CaptureSession {
                     case .bottom: origin = CGPoint(x: newRect.minX, y: newRect.minY)
                     default: break
                     }
-                    resized.rect = CGRect(origin: origin, size: CGSize(width: w, height: h))
+                    updated.rect = CGRect(origin: origin, size: CGSize(width: w, height: h))
                 }
+                resized = updated
             case .arrow:
                 if original.points.count >= 2 {
                     var points = original.points
@@ -411,13 +433,13 @@ final class CaptureSession {
         var object: AnnotationObject
         switch currentTool {
         case .text:
-            // 画布 y 向下，点击点就是文字左上角
-            let height = TextMetrics.lineHeight(for: style)
+            // 画布 y 向下，点击点就是文字左上角；初始只有一行高，宽度跟着第一个字符长
+            let height = TextLayoutEngine.lineHeight(for: style)
             object = AnnotationObject(tool: .text,
-                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: 60, height: height)),
+                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: 1, height: height)),
                                       text: "",
                                       style: style,
-                                      textAutoSize: true)
+                                      layoutMode: .autoWidth)
         case .pen:
             object = AnnotationObject(tool: .pen,
                                       rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
@@ -442,7 +464,7 @@ final class CaptureSession {
         drawingObject = document.selectedObject
         if currentTool == .text {
             // 文字先落一个空对象，等编辑器提交
-            onRequestTextEditing?(object)
+            beginTextEditing(object, isNew: true)
         }
         refresh()
     }
@@ -491,8 +513,7 @@ final class CaptureSession {
             document.discard(objectID)
             return
         }
-        let measureWidth: CGFloat? = object.textAutoSize ? nil : max(20, object.rect.width)
-        object.rect.size = TextMetrics.size(of: text, style: object.style, maxWidth: measureWidth)
+        object.rect.size = TextLayoutEngine.measure(text: text, style: object.style, mode: object.layoutMode)
         document.update(object)
         // 用户 2026-12-04：输完一个继续点空白还能接着输，不要自动跳回选择工具
         document.select(nil)
@@ -563,8 +584,9 @@ final class CaptureSession {
         guard var object = document.objects.first(where: { $0.id == id }) else { return }
         object.style = style
         if object.tool == .text {
-            let maxWidth: CGFloat? = object.textAutoSize ? nil : max(20, object.rect.width)
-            object.rect.size = TextMetrics.size(of: object.text ?? "", style: style, maxWidth: maxWidth)
+            object.rect.size = TextLayoutEngine.measure(text: object.text ?? "",
+                                                        style: style,
+                                                        mode: object.layoutMode)
         }
         document.beginMutation()
         document.update(object)
@@ -945,7 +967,9 @@ final class CaptureSession {
     // MARK: - 辅助
 
     /// 在包含该文字对象的覆盖层上挂载原生输入框
-    private func beginTextEditing(_ object: AnnotationObject) {
+    /// `isNew` 为真表示这是刚 add 的对象，撤销快照已经由 add 压过，不重复压
+    private func beginTextEditing(_ object: AnnotationObject, isNew: Bool = false) {
+        if !isNew { document.beginMutation() }
         editingTextID = object.id
         let origin = quartzPoint(fromCanvas: object.rect.origin)
         let quartzRect = CGRect(origin: origin, size: object.rect.size)

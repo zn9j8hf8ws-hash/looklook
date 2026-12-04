@@ -304,25 +304,16 @@ enum AnnotationRenderer {
             context.fill(target)
         }
 
-        let attributes = TextMetrics.attributes(for: object.style, scale: scale)
-        let attributed = NSAttributedString(string: text, attributes: attributes)
-
-        // CoreText 在 y 向上的位图上下文里直接画会上下颠倒/错位，
-        // 统一翻成「左上角原点、y 向下」后用 AppKit 排版绘制，行为与覆盖层一致。
+        // 位图 y 向上：从框顶边起，局部翻成 y 向下，交给与预览/测量同一个排版引擎
         context.saveGState()
-        context.textMatrix = .identity
-        context.translateBy(x: 0, y: canvasHeight)
+        context.translateBy(x: target.minX, y: target.maxY)
         context.scaleBy(x: 1, y: -1)
-        let graphics = NSGraphicsContext(cgContext: context, flipped: true)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphics
-        // rect 的 minY 就是顶边，翻转上下文里从顶边往下排，三处一致
-        attributed.draw(with: CGRect(x: object.rect.minX * scale,
-                                     y: object.rect.minY * scale,
-                                     width: max(1, object.rect.width * scale),
-                                     height: max(1, object.rect.height * scale)),
-                        options: [.usesLineFragmentOrigin, .usesFontLeading])
-        NSGraphicsContext.restoreGraphicsState()
+        TextLayoutEngine.draw(text: text,
+                              style: object.style,
+                              mode: object.layoutMode,
+                              topLeft: .zero,
+                              in: context,
+                              scale: scale)
         context.restoreGState()
     }
 

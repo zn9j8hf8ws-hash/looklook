@@ -46,21 +46,6 @@ enum TextMetrics {
         ]
     }
 
-    /// 文字排版尺寸。`maxWidth` 传 nil = 单行自动宽；传具体宽度 = 框内换行后的尺寸。
-    static func size(of text: String, style: AnnotationStyle, maxWidth: CGFloat? = nil) -> CGSize {
-        let sample = text.isEmpty ? "国" : text
-        let limit = CGSize(width: maxWidth ?? .greatestFiniteMagnitude,
-                           height: .greatestFiniteMagnitude)
-        var size = (sample as NSString).boundingRect(with: limit,
-                                                     options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                     attributes: attributes(for: style)).size
-        size.width = ceil(size.width) + 1
-        size.height = ceil(size.height)
-        return size
-    }
-
-    /// 空文字也要占一行高度，否则新建时框会是 0 高
-    static func lineHeight(for style: AnnotationStyle) -> CGFloat {
-        size(of: "", style: style).height
-    }
+    /// 注意：尺寸一律走 `TextLayoutEngine.measure`（TextKit 真实排版）。
+    /// 这里只提供字体/段落/属性，不再自己量文字，避免出现第二套口径。
 }

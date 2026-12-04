@@ -265,3 +265,16 @@ Snipaste 的粗细控件是**一个圆点**，直径就是当前线宽，不需�
 另加 `fallbackCooldown = 0.35s`：即便设备永不发 ended，也不会永久卡死。
 单测 6 条覆盖：一次手势 40 事件=1 档、连续 5 次手势=5 档（正对「只能调两次」）、惯性 40 事件不吃档且下一手势仍可调、相位缺失=1 档、相位停不下来能续调且不失控、鼠标一格一档。
 另加取证开关：`LOOKLOOK_SCROLL_DEBUG=1` 启动时把真实事件（phase/momentum/precise/delta/step）追加到 `/tmp/looklook-scroll.log`，下次再错可直接看真机事件流，不再靠推测。
+
+## D-039 文本子系统重构：统一 TextKit 排版（2026-12-04，取代 D-036 文字部分）
+问题不是偏移量，是「测量/编辑/预览/导出」四套排版各算一遍。本次只重构文本子系统，其余标注不动。
+
+1. 新增 `Annotate/TextLayout.swift`：`TextLayoutMode`（`.autoWidth` / `.fixedWidth(CGFloat)`）+ `TextLayoutEngine`。`measure` 与 `draw` 都基于 TextKit 1 的 `NSLayoutManager.usedRect` / `drawGlyphs`，预览与导出都调同一个 `draw`，只是各自把上下文局部翻成「顶边原点、y 向下」。
+2. `TextMetrics` 降级为纯属性来源（font/paragraph/attributes），删掉自家的 `size()`，杜绝第二套口径。
+3. `AnnotationObject.textAutoSize: Bool` → `layoutMode: TextLayoutMode`。定宽模式容器宽度 = 用户拉的宽度；自动模式容器宽无限、不换行。
+4. 删掉 `+60` 与 `min 120` 魔法值：编辑框宽 = 排版宽（自动模式 +2pt 只为光标），每次输入/删除都重新排版，框能长能缩。
+5. 样式同步补全：`typingAttributes`、`defaultParagraphStyle`、`alignment`、`textStorage` 全段属性一次写齐，改字号/颜色/粗斜体/对齐后续输入的字符也继承。
+6. Esc / ⌘Return = 结束编辑并保留内容（闭包改名 `onFinish`，不再叫 `onCancel` 却提交），Enter 走默认换行。
+7. 旋转后编辑：原生 `NSTextView` 无法旋转，取消 layer 旋转与「正负角度都试一遍」的命中 hack；编辑期间框与文字都是正的，退出后恢复旋转。这是明确的取舍，写在这里以免以后再翻。
+8. 撤销粒度：进入既有文字的编辑时压一条快照，编辑过程中的 resize 不压栈，一次编辑 = 一步撤销。
+9. 测试从 46 项加到 56 项：新增 `TextLayoutEngineTests`（7 条）与 `TextEditorLayoutParityTests`（3 条，用真实 `NSTextView` 的 usedRect 对引擎测量），`--selftest-annotate` 新增「预览 vs 导出墨迹包围盒一致」。

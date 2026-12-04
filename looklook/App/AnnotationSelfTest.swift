@@ -50,7 +50,7 @@ enum AnnotationSelfTest {
         // 矩形尺寸直接取 TextMetrics，这是编辑框/预览/导出共用的唯一测量，
         // 顺便验证「墨迹左上角 == 框左上角」，也就是输入完文字不该跳位置。
         let textSample = "looklook 标注"
-        let textSize = TextMetrics.size(of: textSample, style: textStyle)
+        let textSize = TextLayoutEngine.measure(text: textSample, style: textStyle, mode: .autoWidth)
         let textOrigin = CGPoint(x: 330, y: 300)
         let textObject = AnnotationObject(tool: .text,
                                           rect: CGRect(origin: textOrigin, size: textSize),
@@ -183,6 +183,53 @@ enum AnnotationSelfTest {
             }
         }
 
+        // 预览 vs 导出：同一段文字两条路径画出来，墨迹包围盒必须一致（用户要求的验收标准）
+        func inkBox(_ image: CGImage) -> (Int, Int, Int, Int)? {
+            var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+            for x in 0..<image.width {
+                for y in 0..<image.height {
+                    let c = sample(image, x: x, y: y)
+                    if c.0 < 120 && c.1 < 120 {
+                        minX = min(minX, x); maxX = max(maxX, x)
+                        minY = min(minY, y); maxY = max(maxY, y)
+                    }
+                }
+            }
+            return minX == Int.max ? nil : (minX, minY, maxX, maxY)
+        }
+
+        var previewImage: CGImage?
+        if let rep = NSBitmapImageRep(bitmapDataPlanes: nil,
+                                      pixelsWide: Int(canvas.width),
+                                      pixelsHigh: Int(canvas.height),
+                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+           let graphics = NSGraphicsContext(bitmapImageRep: rep) {
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = graphics
+            let ctx = graphics.cgContext
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fill(CGRect(origin: .zero, size: canvas))
+            AnnotationPreviewDrawer.draw(textObject,
+                                         in: ctx,
+                                         canvasOrigin: CGPoint(x: 0, y: canvas.height),
+                                         sourceImage: nil,
+                                         sourceScale: 1)
+            NSGraphicsContext.restoreGraphicsState()
+            previewImage = rep.cgImage
+        }
+        let exportOneX = AnnotationRenderer.render(base: base,
+                                                   canvasSize: canvas,
+                                                   objects: [textObject],
+                                                   scale: 1)
+        var previewMatchesExport = false
+        var previewBox = "none"
+        if let previewImage, let exportOneX, let a = inkBox(previewImage), let b = inkBox(exportOneX) {
+            previewMatchesExport = abs(a.0 - b.0) <= 1 && abs(a.1 - b.1) <= 1
+                && abs(a.2 - b.2) <= 2 && abs(a.3 - b.3) <= 2
+            previewBox = "\(a) vs \(b)"
+        }
+
         let directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         let outputURL = directoryURL.appendingPathComponent("annotate-selftest.png")
@@ -202,6 +249,7 @@ enum AnnotationSelfTest {
         print("annotate-selftest: text dark pixels=\(textHits) -> \(textOK ? "ok" : "fail")")
         let inkText = ink.map { "\($0.0),\($0.1)" } ?? "none"
         print("annotate-selftest: text ink origin=\(inkText) box=\(Int(textOrigin.x)),\(Int(textOrigin.y)) -> \(inkAligned ? "ok" : "fail")")
+        print("annotate-selftest: preview vs export ink \(previewBox) -> \(previewMatchesExport ? "ok" : "fail")")
         print("annotate-selftest: text ink stable when box taller -> \(inkStable ? "ok" : "fail")")
         print("annotate-selftest: mosaic changed \(mosaicDiff)/\(samples) -> \(mosaicOK ? "ok" : "fail")")
         if let headImage,
@@ -213,7 +261,8 @@ enum AnnotationSelfTest {
         }
         print("annotate-selftest: arrowheads \(headCounts) -> \(headAllOK ? "ok" : "fail")")
         print("annotate-selftest: wrote \(outputURL.path) -> \(writeOK ? "ok" : "fail")")
-        let allOK = undoOK && rectOK && arrowOK && penOK && textOK && inkAligned && inkStable && mosaicOK && writeOK && headAllOK
+        let allOK = undoOK && rectOK && arrowOK && penOK && textOK && inkAligned && inkStable
+            && previewMatchesExport && mosaicOK && writeOK && headAllOK
         print("annotate-selftest: \(allOK ? "PASS" : "FAIL")")
         return allOK ? 0 : 1
     }

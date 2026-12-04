@@ -392,3 +392,149 @@ final class ScrollStepGateTests: XCTestCase {
         XCTAssertEqual(steps, 3, "鼠标滚轮一格就是一档")
     }
 }
+
+
+/// 统一排版引擎：宽高必须来自 TextKit 真实布局，且三种模式行为分明
+final class TextLayoutEngineTests: XCTestCase {
+
+    private func style(size: Double = 20) -> AnnotationStyle {
+        var style = AnnotationStyle.default(for: .text)
+        style.fontSize = size
+        return style
+    }
+
+    func testAutoWidthGrowsAndShrinks() {
+        let style = style()
+        let one = TextLayoutEngine.measure(text: "1", style: style, mode: .autoWidth)
+        let three = TextLayoutEngine.measure(text: "111", style: style, mode: .autoWidth)
+        let six = TextLayoutEngine.measure(text: "111111", style: style, mode: .autoWidth)
+        XCTAssertGreaterThan(three.width, one.width)
+        XCTAssertGreaterThan(six.width, three.width)
+        // 自动宽度不换行：再多也只有一行高
+        XCTAssertEqual(six.height, one.height, accuracy: 1)
+    }
+
+    func testEmptyTextHasOneLineHeight() {
+        let style = style()
+        let empty = TextLayoutEngine.measure(text: "", style: style, mode: .autoWidth)
+        let one = TextLayoutEngine.measure(text: "国", style: style, mode: .autoWidth)
+        XCTAssertEqual(empty.height, one.height, accuracy: 1)
+        XCTAssertLessThan(empty.width, 1)
+    }
+
+    func testFixedWidthKeepsWidthAndWraps() {
+        let style = style()
+        let text = "这是一段用来换行的比较长的文字"
+        let auto = TextLayoutEngine.measure(text: text, style: style, mode: .autoWidth)
+        let fixed = TextLayoutEngine.measure(text: text, style: style, mode: .fixedWidth(60))
+        XCTAssertEqual(fixed.width, 60, accuracy: 0.5, "定宽模式宽度必须就是设定值")
+        XCTAssertGreaterThan(fixed.height, auto.height, "定宽后必须换行变高")
+        XCTAssertGreaterThan(auto.width, 60, "自动模式应当是一整行")
+    }
+
+    func testNewlineAddsALine() {
+        let style = style()
+        let single = TextLayoutEngine.measure(text: "abc", style: style, mode: .autoWidth)
+        let double = TextLayoutEngine.measure(text: "abc\ndef", style: style, mode: .autoWidth)
+        XCTAssertEqual(double.height, single.height * 2, accuracy: 2)
+    }
+
+    func testStyleChangeChangesSize() {
+        let small = style(size: 14)
+        let big = style(size: 28)
+        let a = TextLayoutEngine.measure(text: "文字", style: small, mode: .autoWidth)
+        let b = TextLayoutEngine.measure(text: "文字", style: big, mode: .autoWidth)
+        XCTAssertGreaterThan(b.width, a.width)
+        XCTAssertGreaterThan(b.height, a.height)
+    }
+
+    func testBoldIsWiderThanRegular() {
+        var regular = style()
+        regular.bold = false
+        var bold = style()
+        bold.bold = true
+        let a = TextLayoutEngine.measure(text: "mmmm", style: regular, mode: .autoWidth)
+        let b = TextLayoutEngine.measure(text: "mmmm", style: bold, mode: .autoWidth)
+        XCTAssertGreaterThanOrEqual(b.width, a.width)
+    }
+
+    func testOverwriteModeKeepsText() {
+        // 切换模式不能动文字内容，也不该因为换模式把文字挤没
+        var object = AnnotationObject(tool: .text,
+                                      rect: .zero,
+                                      text: "切换模式",
+                                      style: style(),
+                                      layoutMode: .autoWidth)
+        let autoSize = TextLayoutEngine.measure(text: object.text ?? "", style: object.style, mode: object.layoutMode)
+        object.rect.size = autoSize
+        object.layoutMode = .fixedWidth(40)
+        let fixedSize = TextLayoutEngine.measure(text: object.text ?? "", style: object.style, mode: object.layoutMode)
+        XCTAssertEqual(object.text, "切换模式")
+        XCTAssertEqual(fixedSize.width, 40, accuracy: 0.5)
+        XCTAssertGreaterThan(fixedSize.height, autoSize.height)
+    }
+}
+
+
+/// 编辑器（真实 NSTextView）与统一排版引擎必须给出同一份尺寸。
+/// 这条如果红了，说明「看到的」和「算出来的」又分家了。
+final class TextEditorLayoutParityTests: XCTestCase {
+
+    private func makeEditor(text: String, style: AnnotationStyle, mode: TextLayoutMode) -> NSTextView {
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 200))
+        view.isRichText = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = false
+        view.textContainer?.containerSize = CGSize(width: mode.fixedWidth ?? 1_000_000, height: 1_000_000)
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = false
+        view.textStorage?.setAttributedString(NSAttributedString(string: text,
+                                                                 attributes: TextMetrics.attributes(for: style)))
+        view.typingAttributes = TextMetrics.attributes(for: style)
+        if let container = view.textContainer, let manager = view.layoutManager {
+            manager.ensureLayout(for: container)
+        }
+        return view
+    }
+
+    private func usedSize(_ view: NSTextView) -> CGSize {
+        guard let container = view.textContainer, let manager = view.layoutManager else { return .zero }
+        var used = manager.usedRect(for: container)
+        if manager.extraLineFragmentTextContainer != nil {
+            used = used.union(manager.extraLineFragmentRect)
+        }
+        return CGSize(width: ceil(used.width), height: ceil(used.height))
+    }
+
+    func testAutoWidthParity() {
+        var style = AnnotationStyle.default(for: .text)
+        style.fontSize = 22
+        let text = "中英混排 abc 123"
+        let engine = TextLayoutEngine.measure(text: text, style: style, mode: .autoWidth)
+        let editor = makeEditor(text: text, style: style, mode: .autoWidth)
+        let actual = usedSize(editor)
+        XCTAssertEqual(actual.width, engine.width, accuracy: 1.5)
+        XCTAssertEqual(actual.height, engine.height, accuracy: 1.5)
+    }
+
+    func testFixedWidthParity() {
+        var style = AnnotationStyle.default(for: .text)
+        style.fontSize = 18
+        let text = "固定宽度之后这段文字必须换行才能放下"
+        let engine = TextLayoutEngine.measure(text: text, style: style, mode: .fixedWidth(80))
+        let editor = makeEditor(text: text, style: style, mode: .fixedWidth(80))
+        let actual = usedSize(editor)
+        XCTAssertEqual(engine.width, 80, accuracy: 0.5)
+        XCTAssertEqual(actual.height, engine.height, accuracy: 1.5, "换行行数必须一致")
+    }
+
+    func testMultilineParity() {
+        var style = AnnotationStyle.default(for: .text)
+        style.fontSize = 20
+        let text = "第一行\n第二行"
+        let engine = TextLayoutEngine.measure(text: text, style: style, mode: .autoWidth)
+        let editor = makeEditor(text: text, style: style, mode: .autoWidth)
+        XCTAssertEqual(usedSize(editor).height, engine.height, accuracy: 1.5)
+    }
+}

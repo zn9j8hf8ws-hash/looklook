@@ -163,15 +163,17 @@ enum AnnotationPreviewDrawer {
             nsColor(background).setFill()
             rect.fill()
         }
-        // 尺寸只从 TextMetrics 取；这里按「顶边对齐」画，和编辑框、导出完全同一个原点
-        let size = TextMetrics.size(of: text,
-                                    style: object.style,
-                                    maxWidth: object.textAutoSize ? nil : max(20, rect.width))
-        let target = CGRect(x: rect.minX,
-                            y: rect.maxY - size.height,
-                            width: object.textAutoSize ? max(rect.width, size.width) : rect.width,
-                            height: size.height)
-        (text as NSString).draw(in: target, withAttributes: TextMetrics.attributes(for: object.style))
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        // 视图 y 向上，局部翻成「顶边原点、y 向下」交给统一排版，和导出走同一条路径
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        TextLayoutEngine.draw(text: text,
+                              style: object.style,
+                              mode: object.layoutMode,
+                              topLeft: .zero,
+                              in: context)
+        context.restoreGState()
     }
 
     private static func pixelate(_ image: CGImage, block: CGFloat) -> CGImage? {

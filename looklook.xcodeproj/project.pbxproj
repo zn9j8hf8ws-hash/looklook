@@ -34,6 +34,7 @@
 		ABB187765612264F16A64082 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F61EE1EDC4766B538EC3FA9 /* AppDelegate.swift */; };
 		AD052F967067CB1686E49276 /* NamingTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1997F4ED277993B2AD1BEE3 /* NamingTemplate.swift */; };
 		B4D67D5CFDE78277281A6039 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D250B05DFE4E50C612C550D /* ClipboardService.swift */; };
+		B8B94D7D0AADAF9723582617 /* TextLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 392251FA4D96709B5B11DE2C /* TextLayout.swift */; };
 		B8FF47CB07D88B0F122E74BE /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 858CAC3F14E113A86A2F0C7E /* KeyboardShortcuts */; };
 		B93DB15B4FFE0297C934FDAC /* LayoutAndOutputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 082C66BF07D4388A070A3168 /* LayoutAndOutputTests.swift */; };
 		CACC11EFCF050DDA80F73EE3 /* UISelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC2FA2808E6AC9EC4CF6F22 /* UISelfTest.swift */; };
@@ -65,6 +66,7 @@
 		2D12B7DCCCE647E0E66349A2 /* AnnotationDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationDocument.swift; sourceTree = "<group>"; };
 		3597C02401B2B5B8E30A8297 /* AnnotationStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationStyle.swift; sourceTree = "<group>"; };
 		36DE37FE6437FDD60BCAB5DF /* CompositeComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompositeComposer.swift; sourceTree = "<group>"; };
+		392251FA4D96709B5B11DE2C /* TextLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextLayout.swift; sourceTree = "<group>"; };
 		3D250B05DFE4E50C612C550D /* ClipboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardService.swift; sourceTree = "<group>"; };
 		3F0767F9EDA3EA440E94328A /* AnnotationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationTests.swift; sourceTree = "<group>"; };
 		46E9215F8A8E3C998049DB2E /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -214,6 +216,7 @@
 				8556D66F233C295B0BF08B33 /* AnnotationPreviewDrawer.swift */,
 				5F377172318E1E2BF3D80F95 /* AnnotationRenderer.swift */,
 				3597C02401B2B5B8E30A8297 /* AnnotationStyle.swift */,
+				392251FA4D96709B5B11DE2C /* TextLayout.swift */,
 				5FCA2C1C80A927B890960FD3 /* TextMetrics.swift */,
 			);
 			path = Annotate;
@@ -349,6 +352,7 @@
 				873101E67CB3C58D315DD96C /* SelectionOverlayWindow.swift in Sources */,
 				E699729E2AE8025547AF9123 /* Settings.swift in Sources */,
 				AA8B6950E990F22A6BF8D618 /* StylePanel.swift in Sources */,
+				B8B94D7D0AADAF9723582617 /* TextLayout.swift in Sources */,
 				A079FCA0D4F657D76F12D50F /* TextMetrics.swift in Sources */,
 				0EA7F7E9D5A350C2AEF68D74 /* Theme.swift in Sources */,
 				49EE98B24995A91529FE2079 /* ToolbarAction.swift in Sources */,

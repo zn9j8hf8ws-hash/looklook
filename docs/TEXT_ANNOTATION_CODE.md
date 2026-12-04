@@ -1,19 +1,122 @@
-# 文本标注：当前实现的全部相关代码
+# 文本标注：重构后的实现全貌
 
-> 直接从工作区源码抽取（未改写），对应提交 `47099b3` 之后、滚轮修复之前的结构。
-> 目的：让你审「文字位置/尺寸到底由谁决定」。
+> 本次按「统一排版」重构后的真实代码（直接抽取，未改写）。
+> 目标：测量 / 编辑 / 预览 / 导出 共用同一套 TextKit 排版，框尺寸永远由排版结果派生。
 
-## 0. 一句话架构
+## 0. 架构
 
-- 文字尺寸只有一个来源：`Annotate/TextMetrics.swift`
-- 坐标语义固定：`rect.minY` = 文字**顶边**（画布 y 向下）
-- 三条绘制/编辑路径都调 `TextMetrics`：编辑框（NSTextView）、预览（AppKit 直绘）、导出（离屏渲染）
-- 交互入口两个：`CaptureSession.handleMouseDown`（命中/拖动/缩放/旋转）、`SelectionOverlayView`（编辑框生命周期）
-- 「自动包字 / 手动定宽」由 `AnnotationObject.textAutoSize` 决定
+```
+TextMetrics        只提供字体 / 段落 / 属性（不再自己量文字）
+        ↓
+TextLayoutEngine   唯一的排版实现：measure() 与 draw()，TextKit 1 的 NSLayoutManager
+        ↑            ↑                    ↑
+  NSTextView      预览绘制            导出渲染
+ （编辑，容器宽度=排版宽度）  （局部翻成 y 向下）   （局部翻成 y 向下，按 scale）
+        ↓
+AnnotationObject.rect  宽度模式决定：autoWidth 跟字走 / fixedWidth 定宽换行
+```
+
+关键不变式：
+1. `rect.maxY`（画布 y 向下时是 minY）= 文字顶边；四条路径都从顶边开始。
+2. 任何模块都不得自己量文字，必须调 `TextLayoutEngine.measure`。
+3. 编辑框宽度 = 排版宽度（定宽模式）或 排版宽度 + 2pt 光标余量（自动模式），没有 60/120 这类魔法值。
 
 ---
 
-## 1. TextMetrics.swift（唯一测量源，全文）
+## 1. TextLayout.swift（排版引擎 + 宽度模式，全文）
+
+```swift
+import AppKit
+
+/// 文本框宽度模式。
+///
+/// 之前用 `textAutoSize: Bool`，导致「自动」「手动」「对象实际尺寸」三者互相覆盖。
+/// 现在语义唯一：要么跟着文字长，要么固定成用户拉的宽度。
+enum TextLayoutMode: Equatable, Codable {
+    case autoWidth
+    case fixedWidth(CGFloat)
+
+    var fixedWidth: CGFloat? {
+        if case let .fixedWidth(width) = self { return width }
+        return nil
+    }
+
+    var isAuto: Bool { fixedWidth == nil }
+}
+
+/// 唯一的文字排版实现（TextKit 1 布局管理器）。
+///
+/// 测量、屏幕预览、导出三处都调这里，用的都是 NSLayoutManager 的真实排版结果，
+/// 不再出现「boundingRect 量、NSString.draw 画、NSTextView 排」三套结果不一致。
+enum TextLayoutEngine {
+
+    /// 只用于给光标和斜体留一点余量，不参与排版宽度
+    static let widthSlack: CGFloat = 1
+
+    /// 单行行高（空文本也要占一行）
+    static func lineHeight(for style: AnnotationStyle) -> CGFloat {
+        let font = TextMetrics.font(for: style)
+        return ceil(font.ascender - font.descender + font.leading)
+    }
+
+    /// 文字在给定模式下占的尺寸。`fixedWidth` 时宽度就是设定值，高度随换行增长。
+    static func measure(text: String, style: AnnotationStyle, mode: TextLayoutMode) -> CGSize {
+        let fixed = mode.fixedWidth
+        let sample = text.isEmpty ? "国" : text
+        let storage = NSTextStorage(attributedString: NSAttributedString(string: sample,
+                                                                        attributes: TextMetrics.attributes(for: style)))
+        let container = makeContainer(width: fixed)
+        let manager = NSLayoutManager()
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+
+        var used = manager.usedRect(for: container)
+        if manager.extraLineFragmentTextContainer != nil {
+            used = used.union(manager.extraLineFragmentRect)
+        }
+        let height = max(ceil(used.height), lineHeight(for: style))
+        if text.isEmpty {
+            return CGSize(width: fixed ?? 0, height: height)
+        }
+        let width = fixed ?? (ceil(used.width) + widthSlack)
+        return CGSize(width: max(width, 1), height: height)
+    }
+
+    /// 在「原点左上、y 向下」的上下文里，从 topLeft 开始画。
+    /// 调用方负责把上下文摆成这样（预览翻转视图局部、导出翻转位图局部）。
+    static func draw(text: String,
+                     style: AnnotationStyle,
+                     mode: TextLayoutMode,
+                     topLeft: CGPoint,
+                     in context: CGContext,
+                     scale: CGFloat = 1) {
+        guard !text.isEmpty else { return }
+        let storage = NSTextStorage(attributedString: NSAttributedString(string: text,
+                                                                        attributes: TextMetrics.attributes(for: style, scale: scale)))
+        let container = makeContainer(width: mode.fixedWidth.map { $0 * scale })
+        let manager = NSLayoutManager()
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        manager.ensureLayout(for: container)
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        manager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: storage.length), at: topLeft)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private static func makeContainer(width: CGFloat?) -> NSTextContainer {
+        let container = NSTextContainer(size: CGSize(width: width ?? .greatestFiniteMagnitude,
+                                                     height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        container.widthTracksTextView = false
+        return container
+    }
+}
+```
+
+## 2. TextMetrics.swift（纯属性来源，全文）
 
 ```swift
 import AppKit
@@ -64,33 +167,16 @@ enum TextMetrics {
         ]
     }
 
-    /// 文字排版尺寸。`maxWidth` 传 nil = 单行自动宽；传具体宽度 = 框内换行后的尺寸。
-    static func size(of text: String, style: AnnotationStyle, maxWidth: CGFloat? = nil) -> CGSize {
-        let sample = text.isEmpty ? "国" : text
-        let limit = CGSize(width: maxWidth ?? .greatestFiniteMagnitude,
-                           height: .greatestFiniteMagnitude)
-        var size = (sample as NSString).boundingRect(with: limit,
-                                                     options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                     attributes: attributes(for: style)).size
-        size.width = ceil(size.width) + 1
-        size.height = ceil(size.height)
-        return size
-    }
-
-    /// 空文字也要占一行高度，否则新建时框会是 0 高
-    static func lineHeight(for style: AnnotationStyle) -> CGFloat {
-        size(of: "", style: style).height
-    }
+    /// 注意：尺寸一律走 `TextLayoutEngine.measure`（TextKit 真实排版）。
+    /// 这里只提供字体/段落/属性，不再自己量文字，避免出现第二套口径。
 }
 ```
 
-## 2. AnnotationObject：textAutoSize 与初始化
-
-文件：`looklook/Annotate/AnnotationObject.swift`
+## 3. 对象模型：layoutMode
 
 ```swift
-    /// 文本框自动包字：true = 宽高都由文字算出来；false = 用户拉过宽度，按这个宽度换行
-    var textAutoSize: Bool = true
+    /// 文字宽度模式：.autoWidth 跟着文字长；.fixedWidth(w) 固定宽度并换行
+    var layoutMode: TextLayoutMode = .autoWidth
 
     init(id: UUID = UUID(),
          tool: AnnotationTool,
@@ -99,7 +185,7 @@ enum TextMetrics {
          text: String? = nil,
          style: AnnotationStyle,
          rotation: CGFloat = 0,
-         textAutoSize: Bool = true) {
+         layoutMode: TextLayoutMode = .autoWidth) {
         self.id = id
         self.tool = tool
         self.rect = rect
@@ -107,40 +193,12 @@ enum TextMetrics {
         self.text = text
         self.style = style
         self.rotation = rotation
-        self.textAutoSize = textAutoSize
+        self.layoutMode = layoutMode
     }
 
 ```
 
-命中测试（文字直接按 rect 加容差，旋转用 `unrotated` 反算）：
-
-```swift
-    func hitTest(_ rawPoint: CGPoint, tolerance: CGFloat) -> Bool {
-        let point = unrotated(rawPoint)
-        switch tool {
-        case .rect, .mosaic, .text:
-            if style.filled && tool == .rect { return rect.contains(point) }
-            return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
-        case .arrow:
-            guard points.count >= 2 else { return false }
-            return GeometryMath.distance(from: point, toSegment: points[0], points[1]) <= max(style.lineWidth, 6) + tolerance
-        case .pen:
-            guard points.count >= 2 else { return false }
-            for index in 1..<points.count {
-                if GeometryMath.distance(from: point, toSegment: points[index - 1], points[index]) <= max(style.lineWidth, 6) + tolerance {
-                    return true
-                }
-            }
-            return false
-        case .select:
-            return false
-        }
-    }
-```
-
-## 3. 预览绘制（屏幕上看到的文字）
-
-文件：`looklook/Annotate/AnnotationPreviewDrawer.swift`
+## 4. 预览绘制
 
 ```swift
     private static func drawText(_ object: AnnotationObject, in rect: CGRect) {
@@ -150,21 +208,21 @@ enum TextMetrics {
             nsColor(background).setFill()
             rect.fill()
         }
-        // 尺寸只从 TextMetrics 取；这里按「顶边对齐」画，和编辑框、导出完全同一个原点
-        let size = TextMetrics.size(of: text,
-                                    style: object.style,
-                                    maxWidth: object.textAutoSize ? nil : max(20, rect.width))
-        let target = CGRect(x: rect.minX,
-                            y: rect.maxY - size.height,
-                            width: object.textAutoSize ? max(rect.width, size.width) : rect.width,
-                            height: size.height)
-        (text as NSString).draw(in: target, withAttributes: TextMetrics.attributes(for: object.style))
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        // 视图 y 向上，局部翻成「顶边原点、y 向下」交给统一排版，和导出走同一条路径
+        context.saveGState()
+        context.translateBy(x: rect.minX, y: rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        TextLayoutEngine.draw(text: text,
+                              style: object.style,
+                              mode: object.layoutMode,
+                              topLeft: .zero,
+                              in: context)
+        context.restoreGState()
     }
 ```
 
-## 4. 导出渲染（复制/保存出来的图）
-
-文件：`looklook/Annotate/AnnotationRenderer.swift`
+## 5. 导出渲染
 
 ```swift
     private static func drawText(_ object: AnnotationObject,
@@ -180,39 +238,153 @@ enum TextMetrics {
             context.fill(target)
         }
 
-        let attributes = TextMetrics.attributes(for: object.style, scale: scale)
-        let attributed = NSAttributedString(string: text, attributes: attributes)
-
-        // CoreText 在 y 向上的位图上下文里直接画会上下颠倒/错位，
-        // 统一翻成「左上角原点、y 向下」后用 AppKit 排版绘制，行为与覆盖层一致。
+        // 位图 y 向上：从框顶边起，局部翻成 y 向下，交给与预览/测量同一个排版引擎
         context.saveGState()
-        context.textMatrix = .identity
-        context.translateBy(x: 0, y: canvasHeight)
+        context.translateBy(x: target.minX, y: target.maxY)
         context.scaleBy(x: 1, y: -1)
-        let graphics = NSGraphicsContext(cgContext: context, flipped: true)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphics
-        // rect 的 minY 就是顶边，翻转上下文里从顶边往下排，三处一致
-        attributed.draw(with: CGRect(x: object.rect.minX * scale,
-                                     y: object.rect.minY * scale,
-                                     width: max(1, object.rect.width * scale),
-                                     height: max(1, object.rect.height * scale)),
-                        options: [.usesLineFragmentOrigin, .usesFontLeading])
-        NSGraphicsContext.restoreGraphicsState()
+        TextLayoutEngine.draw(text: text,
+                              style: object.style,
+                              mode: object.layoutMode,
+                              topLeft: .zero,
+                              in: context,
+                              scale: scale)
         context.restoreGState()
     }
 ```
 
-## 5. 编辑框与编辑态画框
+## 6. 覆盖层：编辑框生命周期
 
-文件：`looklook/Capture/SelectionOverlayView.swift`
+### 6.1 打开编辑框
 
-### 5.1 编辑态那圈蓝框 + 四角方点 + 旋转柄
+```swift
+    func beginTextEditing(objectID: UUID, canvasRect: CGRect) {
+        endTextEditing(commit: true)
+        guard let session,
+              let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
+
+        let rect = AnnotationPreviewDrawer.viewRect(object.rect, canvasOrigin: canvasOrigin)
+        let size = TextLayoutEngine.measure(text: object.text ?? "",
+                                            style: object.style,
+                                            mode: object.layoutMode)
+        let editorFrame = CGRect(x: rect.minX,
+                                 y: rect.maxY - size.height,
+                                 width: max(size.width, 1) + (object.layoutMode.isAuto ? 2 : 0),
+                                 height: size.height)
+
+        let editor = makeEditor(object: object, frame: editorFrame)
+        addSubview(editor)
+        window?.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        textEditor = editor
+        editingObjectID = objectID
+        textDidChange(editor.string, objectID: objectID)
+    }
+
+    private func makeEditor(object: AnnotationObject, frame: CGRect) -> AnnotationTextView {
+        let editor = AnnotationTextView(frame: frame)
+        let attributes = TextMetrics.attributes(for: object.style)
+        editor.drawsBackground = false
+        editor.isRichText = false
+        editor.allowsUndo = true
+        editor.isEditable = true
+        editor.isHorizontallyResizable = false
+        editor.isVerticallyResizable = false
+        // 容器宽度就是排版宽度：自动模式下不限（不换行），定宽模式下等于用户拉的宽度
+        editor.textContainer?.lineFragmentPadding = 0
+        editor.textContainer?.widthTracksTextView = false
+        editor.textContainer?.containerSize = CGSize(width: object.layoutMode.fixedWidth ?? 1_000_000,
+                                                     height: 1_000_000)
+        editor.textContainerInset = .zero
+        editor.typingAttributes = attributes
+        editor.defaultParagraphStyle = TextMetrics.paragraph(for: object.style)
+        editor.alignment = TextMetrics.paragraph(for: object.style).alignment
+        editor.textStorage?.setAttributedString(NSAttributedString(string: object.text ?? "",
+                                                                   attributes: attributes))
+        editor.font = TextMetrics.font(for: object.style)
+        editor.textColor = NSColor(srgbRed: CGFloat(object.style.color.red),
+                                   green: CGFloat(object.style.color.green),
+                                   blue: CGFloat(object.style.color.blue),
+                                   alpha: 1)
+        editor.onTextChanged = { [weak self] text in
+            self?.textDidChange(text, objectID: object.id)
+        }
+        editor.onFinish = { [weak self] in self?.endTextEditing(commit: true) }
+        return editor
+    }
+```
+
+### 6.2 输入即量（能长能缩）
+
+```swift
+    /// 输入即量尺寸：宽高都来自统一排版；删除文字也会缩回去（用户 2026-12-04）
+    private func textDidChange(_ text: String, objectID: UUID) {
+        guard let session,
+              let editor = textEditor,
+              var object = session.document.objects.first(where: { $0.id == objectID }) else { return }
+        let size = TextLayoutEngine.measure(text: text, style: object.style, mode: object.layoutMode)
+        session.resizeTextObject(id: objectID, to: CGSize(width: max(size.width, 1),
+                                                          height: max(size.height, 1)))
+        object.rect.size = CGSize(width: max(size.width, 1), height: max(size.height, 1))
+
+        var frame = CGRect(x: editor.frame.minX,
+                           y: editor.frame.maxY - size.height,
+                           width: max(size.width, 1) + (object.layoutMode.isAuto ? 2 : 0),
+                           height: size.height)
+        if let fixed = object.layoutMode.fixedWidth { frame.size.width = fixed }
+        editor.frame = frame
+        session.ensureStylePanelVisible()
+        needsDisplay = true
+    }
+```
+
+### 6.3 样式同步（整段 + 光标 + 段落）
+
+```swift
+    /// 样式面板改字号/字体/颜色/粗斜体/对齐时，整段文字、光标输入属性、段落样式一起同步
+    func applyStyleToEditor(_ style: AnnotationStyle) {
+        guard let editor = textEditor, let id = editingObjectID else { return }
+        let attributes = TextMetrics.attributes(for: style)
+        let paragraph = TextMetrics.paragraph(for: style)
+        editor.typingAttributes = attributes
+        editor.defaultParagraphStyle = paragraph
+        editor.alignment = paragraph.alignment
+        if let storage = editor.textStorage {
+            storage.beginEditing()
+            storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+        }
+        editor.font = TextMetrics.font(for: style)
+        editor.textColor = NSColor(srgbRed: CGFloat(style.color.red),
+                                   green: CGFloat(style.color.green),
+                                   blue: CGFloat(style.color.blue),
+                                   alpha: 1)
+        textDidChange(editor.string, objectID: id)
+    }
+```
+
+### 6.4 结束编辑 / 编辑态画框
+
+```swift
+    func endTextEditing(commit: Bool) {
+        guard let editor = textEditor else { return }
+        let text = editor.string
+        let id = editingObjectID
+        textEditor = nil
+        editingObjectID = nil
+        editor.removeFromSuperview()
+        window?.makeFirstResponder(self)
+        if let id, commit {
+            session?.commitText(objectID: id, text: text)
+        }
+        needsDisplay = true
+    }
+```
 
 ```swift
     /// 编辑中的文字：细蓝框 + 四角小方点 + 旋转柄，框子随文字尺寸走
     private func drawEditingFrame(_ object: AnnotationObject) {
-        let corners = objectCornerPoints(object)
+        // 编辑期间输入框是正的（原生 NSTextView 不能旋转），框也按未旋转画，避免框斜字正
+        let corners = unrotatedCornerPoints(object)
         guard corners.count == 4 else { return }
 
         let frame = NSBezierPath()
@@ -237,171 +409,13 @@ enum TextMetrics {
     }
 ```
 
-### 5.2 打开编辑框（顶边对齐 + 旋转跟随）
+### 6.5 原生输入框
 
 ```swift
-    func beginTextEditing(objectID: UUID, canvasRect: CGRect) {
-        endTextEditing(commit: true)
-        guard let session,
-              let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
-
-        let rect = AnnotationPreviewDrawer.viewRect(object.rect, canvasOrigin: canvasOrigin)
-        let text = object.text ?? ""
-        let size = TextMetrics.size(of: text,
-                                    style: object.style,
-                                    maxWidth: object.textAutoSize ? nil : max(20, rect.width))
-        // 编辑框顶边 = 文字顶边：和预览绘制共用同一个原点，所以进编辑不会跳
-        let height = max(size.height, TextMetrics.lineHeight(for: object.style))
-        let width = object.textAutoSize ? max(max(rect.width, size.width) + 60, 120) : max(rect.width, 40)
-        let editorFrame = CGRect(x: rect.minX,
-                                 y: rect.maxY - height,
-                                 width: width,
-                                 height: height)
-
-        let editor = AnnotationTextView(frame: editorFrame)
-        editor.string = text
-        editor.font = TextMetrics.font(for: object.style)
-        editor.textColor = NSColor(srgbRed: CGFloat(object.style.color.red),
-                                   green: CGFloat(object.style.color.green),
-                                   blue: CGFloat(object.style.color.blue),
-                                   alpha: 1)
-        editor.drawsBackground = false
-        editor.isRichText = false
-        editor.allowsUndo = true
-        editor.textContainerInset = .zero
-        editor.textContainer?.lineFragmentPadding = 0
-        editor.isHorizontallyResizable = true
-        editor.textContainer?.widthTracksTextView = false
-        editor.textContainer?.containerSize = NSSize(width: 100_000, height: 100_000)
-        editor.maxSize = NSSize(width: 100_000, height: 100_000)
-        editor.onTextChanged = { [weak self] text in
-            self?.textDidChange(text, objectID: objectID)
-        }
-        editor.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
-        editor.onCancel = { [weak self] in self?.endTextEditing(commit: true) }
-        editingRotation = object.rotation
-        applyEditorRotation(object.rotation, to: editor, frame: editorFrame)
-        addSubview(editor)
-        window?.makeFirstResponder(editor)
-        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
-        textEditor = editor
-        editingObjectID = objectID
-        textDidChange(editor.string, objectID: objectID)
-    }
-
-    /// 旋转过的文字也能编辑：编辑框跟着一起转，锚点取中心，视觉位置与绘制重合
-    private func applyEditorRotation(_ angle: CGFloat, to editor: NSTextView, frame: CGRect) {
-        guard angle != 0 else { return }
-        editor.wantsLayer = true
-        editor.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        editor.layer?.position = CGPoint(x: frame.midX, y: frame.midY)
-        editor.layer?.transform = CATransform3DMakeRotation(-angle, 0, 0, 1)
-    }
-```
-
-### 5.3 每次输入重新量尺寸
-
-```swift
-    /// 输入即量尺寸：编辑框与对象矩形都贴着文字走（用户 2026-12-04 要求）
-    private func textDidChange(_ text: String, objectID: UUID) {
-        guard let session,
-              let editor = textEditor,
-              let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
-        let maxWidth: CGFloat? = object.textAutoSize ? nil : max(20, editor.frame.width)
-        let size = TextMetrics.size(of: text, style: object.style, maxWidth: maxWidth)
-        let height = max(size.height, TextMetrics.lineHeight(for: object.style))
-        session.resizeTextObject(id: objectID, to: size)
-
-        var frame = editor.frame
-        frame.origin.y = frame.maxY - height   // 顶边固定，只往下长
-        frame.size.height = height
-        if object.textAutoSize {
-            frame.size.width = max(size.width + 60, frame.width)
-        }
-        editor.frame = frame
-        if object.rotation != 0 {
-            editor.layer?.position = CGPoint(x: frame.midX, y: frame.midY)
-        }
-        session.ensureStylePanelVisible()
-        needsDisplay = true
-    }
-```
-
-### 5.4 面板改字号/颜色时同步编辑框
-
-```swift
-    /// 样式面板改字号/字体/颜色时，编辑框要跟着变（尺寸也重算，别让框停在旧字号）
-    func applyStyleToEditor(_ style: AnnotationStyle) {
-        guard let editor = textEditor, let id = editingObjectID else { return }
-        editor.font = TextMetrics.font(for: style)
-        editor.textColor = NSColor(srgbRed: CGFloat(style.color.red),
-                                   green: CGFloat(style.color.green),
-                                   blue: CGFloat(style.color.blue),
-                                   alpha: 1)
-        textDidChange(editor.string, objectID: id)
-    }
-```
-
-### 5.5 结束编辑
-
-```swift
-    func endTextEditing(commit: Bool) {
-        guard let editor = textEditor else { return }
-        let text = editor.string
-        let id = editingObjectID
-        textEditor = nil
-        editingObjectID = nil
-        editingRotation = 0
-        editor.removeFromSuperview()
-        window?.makeFirstResponder(self)
-        if let id, commit {
-            session?.commitText(objectID: id, text: text)
-        }
-        needsDisplay = true
-    }
-```
-
-### 5.6 旋转框的命中判断 + 鼠标入口
-
-```swift
-    /// 编辑框命中：旋转过的编辑框用反旋转判断，避免点在自己看得见的文字上却把编辑关掉
-    private func isPointInEditor(_ point: CGPoint) -> Bool {
-        guard let editor = textEditor else { return false }
-        let frame = editor.frame.insetBy(dx: -2, dy: -2)
-        guard editingRotation != 0 else { return frame.contains(point) }
-        let center = CGPoint(x: editor.frame.midX, y: editor.frame.midY)
-        let dx = point.x - center.x
-        let dy = point.y - center.y
-        for angle in [editingRotation, -editingRotation] {
-            let cosA = cos(angle)
-            let sinA = sin(angle)
-            let local = CGPoint(x: center.x + dx * cosA - dy * sinA,
-                                y: center.y + dx * sinA + dy * cosA)
-            if frame.contains(local) { return true }
-        }
-        return false
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        // 点在编辑框里就不要打断输入（否则双击编辑会立刻被提交，看起来像闪一下又没了）
-        if isPointInEditor(convert(event.locationInWindow, from: nil)) {
-            return
-        }
-        window?.makeFirstResponder(self)
-        if textEditor != nil { endTextEditing(commit: true) }
-        session?.handleMouseDown(at: currentQuartzPoint(), clickCount: event.clickCount)
-        window?.invalidateCursorRects(for: self)
-    }
-```
-
-### 5.7 原生输入框子类
-
-```swift
-/// 覆盖层里的原生文字输入框：无背景、Esc 结束编辑、⌘Return 结束编辑。
+/// 覆盖层里的原生文字输入框：无背景、Esc 结束编辑（保留内容）、⌘Return 结束编辑、Return 换行。
 final class AnnotationTextView: NSTextView {
 
-    var onCommit: (() -> Void)?
-    var onCancel: (() -> Void)?
+    var onFinish: (() -> Void)?
     var onTextChanged: ((String) -> Void)?
 
     override func didChangeText() {
@@ -410,32 +424,47 @@ final class AnnotationTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // Esc / ⌘Return = 结束编辑并保留内容；Enter 走默认换行
         if event.keyCode == 53 {
-            onCancel?()
+            onFinish?()
             return
         }
         if event.keyCode == 36 && event.modifierFlags.contains(.command) {
-            onCommit?()
+            onFinish?()
             return
         }
         super.keyDown(with: event)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        onCancel?()
+        onFinish?()
     }
 }
 ```
 
-## 6. 交互：命中、拖动、缩放、旋转、提交
+## 7. 交互层
 
-文件：`looklook/Capture/CaptureSession.swift`
-
-### 6.1 鼠标按下时的优先级（文本工具段）
+### 7.1 点击优先级（文本工具）
 
 ```swift
         // 文本工具：先抓已有文字的柄、再拖框，点空白才新建（用户 2026-12-04）
         if currentTool == .text {
+            // 双击左右边中 = 恢复自动宽度（否则手动定宽后没法回到包里）
+            if clickCount >= 2,
+               let selected = document.selectedObject, selected.tool == .text,
+               let anchor = objectAnchor(at: canvas, in: selected),
+               anchor == .left || anchor == .right {
+                var updated = selected
+                document.beginMutation()
+                updated.layoutMode = .autoWidth
+                updated.rect.size = TextLayoutEngine.measure(text: updated.text ?? "",
+                                                             style: updated.style,
+                                                             mode: .autoWidth)
+                document.update(updated)
+                document.select(updated.id)
+                refresh()
+                return
+            }
             if let selected = document.selectedObject, selected.tool == .text,
                let anchor = objectAnchor(at: canvas, in: selected) {
                 document.beginMutation()
@@ -457,43 +486,48 @@ final class AnnotationTextView: NSTextView {
         }
 ```
 
-### 6.2 新建文字（点击点 = 左上角）
+### 7.2 新建文字
 
 ```swift
         case .text:
-            // 画布 y 向下，点击点就是文字左上角
-            let height = TextMetrics.lineHeight(for: style)
+            // 画布 y 向下，点击点就是文字左上角；初始只有一行高，宽度跟着第一个字符长
+            let height = TextLayoutEngine.lineHeight(for: style)
             object = AnnotationObject(tool: .text,
-                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: 60, height: height)),
+                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: 1, height: height)),
                                       text: "",
                                       style: style,
-                                      textAutoSize: true)
+                                      layoutMode: .autoWidth)
 ```
 
-### 6.3 拖动四角/边中（缩放与定宽）
+### 7.3 拖动缩放（定宽 / 等比）
 
 ```swift
             case .text:
                 let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+                var updated = original
                 if anchor == .left || anchor == .right {
-                    // 左右边中：定宽换行，文字在这个宽度里折行
-                    resized.textAutoSize = false
+                    // 左右边中：定宽换行，宽度就是用户拉到的宽度
                     let width = max(20, newRect.width)
-                    let size = TextMetrics.size(of: original.text ?? "",
-                                                style: original.style,
-                                                maxWidth: width)
-                    resized.rect = CGRect(x: newRect.minX,
+                    updated.layoutMode = .fixedWidth(width)
+                    let size = TextLayoutEngine.measure(text: original.text ?? "",
+                                                        style: original.style,
+                                                        mode: updated.layoutMode)
+                    updated.rect = CGRect(x: newRect.minX,
                                           y: original.rect.minY,
                                           width: width,
-                                          height: max(size.height, TextMetrics.lineHeight(for: original.style)))
+                                          height: max(size.height, TextLayoutEngine.lineHeight(for: original.style)))
                 } else {
-                    // 四角与上下边中：等比改字号，框永远包着字，对角固定
+                    // 四角与上下边中：等比放大字号，定宽模式连宽度一起等比缩放，对角固定
                     let ratio = original.rect.height > 1 ? newRect.height / original.rect.height : 1
-                    resized.style.fontSize = min(160, max(6, original.style.fontSize * ratio))
-                    resized.textAutoSize = true
-                    let size = TextMetrics.size(of: original.text ?? "", style: resized.style, maxWidth: nil)
+                    updated.style.fontSize = min(200, max(6, original.style.fontSize * ratio))
+                    if let fixed = original.layoutMode.fixedWidth {
+                        updated.layoutMode = .fixedWidth(max(20, fixed * ratio))
+                    }
+                    let size = TextLayoutEngine.measure(text: original.text ?? "",
+                                                        style: updated.style,
+                                                        mode: updated.layoutMode)
                     let w = max(size.width, 20)
-                    let h = max(size.height, TextMetrics.lineHeight(for: resized.style))
+                    let h = max(size.height, TextLayoutEngine.lineHeight(for: updated.style))
                     var origin = CGPoint(x: newRect.minX, y: newRect.minY)
                     switch anchor {
                     case .topLeft: origin = CGPoint(x: newRect.maxX - w, y: newRect.maxY - h)
@@ -504,11 +538,12 @@ final class AnnotationTextView: NSTextView {
                     case .bottom: origin = CGPoint(x: newRect.minX, y: newRect.minY)
                     default: break
                     }
-                    resized.rect = CGRect(origin: origin, size: CGSize(width: w, height: h))
+                    updated.rect = CGRect(origin: origin, size: CGSize(width: w, height: h))
                 }
+                resized = updated
 ```
 
-### 6.4 提交文字
+### 7.4 提交
 
 ```swift
     /// 文字编辑器提交
@@ -520,8 +555,7 @@ final class AnnotationTextView: NSTextView {
             document.discard(objectID)
             return
         }
-        let measureWidth: CGFloat? = object.textAutoSize ? nil : max(20, object.rect.width)
-        object.rect.size = TextMetrics.size(of: text, style: object.style, maxWidth: measureWidth)
+        object.rect.size = TextLayoutEngine.measure(text: text, style: object.style, mode: object.layoutMode)
         document.update(object)
         // 用户 2026-12-04：输完一个继续点空白还能接着输，不要自动跳回选择工具
         document.select(nil)
@@ -532,169 +566,21 @@ final class AnnotationTextView: NSTextView {
     }
 ```
 
-### 6.5 输入过程中改矩形尺寸（不压撤销）
+## 8. 验收测试（56 项中的文字相关）
 
-```swift
-    /// 文字输入时按实际文字尺寸改对象矩形（不压撤销栈）
-    func resizeTextObject(id: UUID, to size: CGSize) {
-        guard var object = document.objects.first(where: { $0.id == id }) else { return }
-        object.rect.size = CGSize(width: max(20, size.width), height: max(12, size.height))
-        document.update(object)
-        refresh()
-    }
-```
+- `TextLayoutEngineTests`：自动宽随字增减、空文本一行高、定宽宽度不变且换行变高、换行加行、字号/粗体影响尺寸、切模式不丢字
+- `TextEditorLayoutParityTests`：真实 `NSTextView` 的 `usedRect` 与引擎测量一致（自动宽 / 定宽 / 多行）
+- `--selftest-annotate`：墨迹在框内、框高翻倍墨迹不动、**预览与导出墨迹包围盒一致**
+- `ScrollStepGateTests`：一次滑动一档、连续五次手势五次一档、惯性不吃档、鼠标一格一档
 
-### 6.6 旋转柄位置与命中
+## 9. 与上一版的差别（为什么这次不是打补丁）
 
-```swift
-    /// 旋转柄位置（画布坐标）：对象上边中点沿旋转方向外移 26pt
-    func rotateHandleCanvasPoint(for object: AnnotationObject) -> CGPoint {
-        let center = object.center
-        let local = CGPoint(x: object.rect.midX, y: object.rect.minY - 26)
-        let dx = local.x - center.x
-        let dy = local.y - center.y
-        let cosA = cos(object.rotation)
-        let sinA = sin(object.rotation)
-        return CGPoint(x: center.x + dx * cosA - dy * sinA,
-                       y: center.y + dx * sinA + dy * cosA)
-    }
-
-    func isPointInRotateHandle(_ canvasPoint: CGPoint) -> Bool {
-        guard currentTool == .select || currentTool == .text,
-              let object = document.selectedObject else { return false }
-        let handle = rotateHandleCanvasPoint(for: object)
-        return hypot(canvasPoint.x - handle.x, canvasPoint.y - handle.y) <= 11
-    }
-```
-
-### 6.7 改样式后重算文字框
-
-```swift
-    /// 文字对象自身的样式编辑（字体/字号/粗细/颜色），必须作用在当前这个对象上。
-    func applyStyle(_ style: AnnotationStyle, toObject id: UUID) {
-        guard var object = document.objects.first(where: { $0.id == id }) else { return }
-        object.style = style
-        if object.tool == .text {
-            let maxWidth: CGFloat? = object.textAutoSize ? nil : max(20, object.rect.width)
-            object.rect.size = TextMetrics.size(of: object.text ?? "", style: style, maxWidth: maxWidth)
-        }
-        document.beginMutation()
-        document.update(object)
-        if editingTextID == id {
-            for window in overlayWindows {
-                (window.contentView as? SelectionOverlayView)?.applyStyleToEditor(style)
-            }
-        }
-        refresh()
-    }
-```
-
-### 6.8 滚轮改粗细/字号（节流在 View 侧）
-
-```swift
-    /// 滚轮改粗细/字号：按档位跳，不需要点面板；选择工具下改当前选中的对象
-    func handleScroll(delta: CGFloat) {
-        guard delta != 0 else { return }
-
-        if currentTool == .select {
-            guard var object = document.selectedObject else { return }
-            let step = Double(delta)
-            switch object.tool {
-            case .rect, .arrow, .pen:
-                object.style.lineWidth = AnnotationStyle.steppedWidth(from: object.style.lineWidth, up: step > 0)
-            case .text:
-                object.style.fontSize = min(160, max(8, object.style.fontSize + step))
-            case .mosaic:
-                object.style.mosaicStrength = min(1, max(0.05, object.style.mosaicStrength + step * 0.05))
-            case .select:
-                return
-            }
-            document.update(object)
-            refresh()
-            return
-        }
-
-        var updated = style(for: currentTool)
-        let step = Double(delta)
-        switch currentTool {
-        case .rect, .arrow, .pen:
-            updated.lineWidth = AnnotationStyle.steppedWidth(from: updated.lineWidth, up: step > 0)
-        case .text:
-            updated.fontSize = min(160, max(8, updated.fontSize + step))
-        case .mosaic:
-            updated.mosaicStrength = min(1, max(0.05, updated.mosaicStrength + step * 0.05))
-        case .select:
-            return
-        }
-        updateStyle(updated, for: currentTool)
-        stylePanel?.update(style: updated)
-        refresh()
-    }
-```
-
-### 6.9 滚轮闸门（本次修复）
-
-文件：`looklook/Capture/ScrollStepGate.swift`
-
-```swift
-import Foundation
-
-/// 滚轮调节闸门：一次滑动只放一档。
-///
-/// 之所以单独抽出来，是因为这块已经错了两版：按手势相位会在相位为空的设备上永久卡死，
-/// 按累计距离会在一次滑动里连跳到底。规则简单到可以一眼看懂：
-/// 一次手势（或停手 300ms 之后的下一次事件）只放一档，其余全吞掉。
-struct ScrollStepGate {
-
-    /// 停手多久算「新的一次滑动」
-    static let idleGap: TimeInterval = 0.3
-
-    private var consumed = false
-    private var lastEventTime: TimeInterval = -.greatestFiniteMagnitude
-
-    mutating func reset() {
-        consumed = false
-        lastEventTime = -.greatestFiniteMagnitude
-    }
-
-    /// 返回 +1/-1 表示这一档的方向，nil 表示这次事件被吞掉
-    mutating func step(now: TimeInterval, phaseBegan: Bool, delta: CGFloat) -> CGFloat? {
-        guard abs(delta) > 0.2 else { return nil }
-        let isNewGesture = phaseBegan || now - lastEventTime > Self.idleGap
-        lastEventTime = now
-        if isNewGesture { consumed = false }
-        guard !consumed else { return nil }
-        consumed = true
-        return delta > 0 ? 1 : -1
-    }
-}
-```
-
-```swift
-    override func scrollWheel(with event: NSEvent) {
-        // 一次滑动 = 一档。闸门逻辑在 ScrollStepGate 里，有单测盯着（见 Tests/AnnotationTests）。
-        let began = event.phase == .began || event.phase == .mayBegin
-        guard let step = scrollGate.step(now: ProcessInfo.processInfo.systemUptime,
-                                         phaseBegan: began,
-                                         delta: event.scrollingDeltaY) else { return }
-        session?.handleScroll(delta: step)
-    }
-```
-
-## 7. 工具条 T 图标
-
-文件：`looklook/Toolbar/CaptureToolbarPanel.swift`
-
-```swift
-        if action == .text {
-            button.image = nil
-            button.title = "T"
-            button.font = .systemFont(ofSize: iconSize * 0.62, weight: .regular)
-            button.contentTintColor = Theme.toolbarIconColor
-```
-
-## 8. 已知短板（说清楚，不藏）
-
-1. 斜着的文字用鼠标点某个字定位光标不准：原生 `NSTextView` 不认图层旋转，只能靠反旋转判断「点没点在自己身上」。打字、方向键、⌘A、双击编辑都正常。
-2. 编辑框里的文字比预览里低约 1pt：`NSTextView` 排版带行首 leading，`NSString.draw` 也带，但两者取整差一点。肉眼不可见，不影响位置稳定性。
-3. 手动定宽（拉左右边中）后再输入，框不再缩回包字，要恢得拖回很窄或删掉重输。
+| 项 | 上一版 | 现在 |
+| --- | --- | --- |
+| 测量 | `boundingRect` | `NSLayoutManager.usedRect` |
+| 预览 | `NSString.draw(in:)` | 同一 `NSLayoutManager.drawGlyphs` |
+| 导出 | `NSAttributedString.draw(with:)` | 同一 `NSLayoutManager.drawGlyphs` |
+| 编辑框宽度 | `+60` / `min 120` 魔法值 | 排版宽度（+2pt 仅光标余量） |
+| 删除文字 | 框只增不减 | 每次输入都重新排版，能缩 |
+| 宽度模式 | `textAutoSize: Bool` | `TextLayoutMode.autoWidth / .fixedWidth(w)` |
+| 旋转后编辑 | layer 旋转 + 正负角度试命中 | 编辑态不旋转，单一定义，无双角度试探 |
