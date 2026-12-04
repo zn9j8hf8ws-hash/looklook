@@ -54,6 +54,13 @@
 - **现状**：当前构建未启用 App Sandbox（`ENABLE_HARDENED_RUNTIME=YES`，无 sandbox entitlement）。
 - **待办**：在 P3（贴图 + 任意目录保存）落地前，用真实场景验证沙盒下哪些能力受限，再形成书面结论；不得以"全局快捷键必须关沙盒"作为未经验证的理由。
 
+## D-010 每次截图必须从零开始，不复用上次选区（2026-12-04，用户决定）
+
+- **问题**：首版按基线 §10.5 默认开启 `rememberLastSelection`，导致每次按 ⌥A 都带回上次的选区与工具条，用户认为不是"全新截图"。
+- **选择**：`rememberLastSelection` 默认改为 `false`；不启用时清空已持久化的选区记录；启用时才保存。
+- **影响**：覆盖基线默认值（基线 §17 明确默认值可由用户最新决定覆盖）。复用能力保留为可配置项，P8 设置页提供开关，默认关闭。
+- **证据**：`looklook/Core/Settings.swift`、`looklook/Capture/CaptureSession.swift`；用户口述验收。
+
 ## D-009 覆盖层窗口层级用 .screenSaver（2026-12-04）
 
 - **选择**：`level = .screenSaver`，`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`。

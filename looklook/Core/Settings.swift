@@ -26,7 +26,8 @@ struct CaptureSettings: Codable, Equatable {
     var showAnchors: Bool = true
     var showSizeHint: Bool = true
     var autoDetectWindow: Bool = true
-    var rememberLastSelection: Bool = true
+    /// 默认关闭：每次截图都是全新空白选区（用户 2026-12-04 明确要求，覆盖基线 §10.5 的默认 true）
+    var rememberLastSelection: Bool = false
     var playSoundOnCopy: Bool = false
     var captureMouseCursor: Bool = false
 }

@@ -72,6 +72,9 @@ final class CaptureSession {
            let clamped = SelectionMath.clamped(saved, to: screenBounds) {
             selection = clamped
             showToolbar()
+        } else {
+            // 不复用：清掉残留记录，保证下次仍从零开始
+            UserDefaults.standard.removeObject(forKey: Self.lastSelectionKey)
         }
         refresh()
     }
@@ -325,6 +328,7 @@ final class CaptureSession {
     }
 
     private func saveLastSelection(_ rect: CGRect) {
+        guard settings.capture.rememberLastSelection else { return }
         UserDefaults.standard.set([rect.minX, rect.minY, rect.width, rect.height],
                                   forKey: Self.lastSelectionKey)
     }
