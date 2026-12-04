@@ -60,27 +60,4 @@ final class OCRTests: XCTestCase {
         }
     }
 
-    func testFingerprintStableAndDiscriminating() throws {
-        let a = OCRMetadataStore.fingerprint(of: try fixture("zh"))
-        let b = OCRMetadataStore.fingerprint(of: try fixture("zh"))
-        let c = OCRMetadataStore.fingerprint(of: try fixture("en"))
-        XCTAssertEqual(a, b)
-        XCTAssertNotEqual(a, c)
-        XCTAssertEqual(a.count, 32)
-    }
-
-    func testRecordEncodesAllRequiredFields() throws {
-        let record = OCRRecord(id: "x", createdAt: Date(timeIntervalSince1970: 0),
-                               imageFingerprint: "abc", pixelWidth: 900, pixelHeight: 300,
-                               pointWidth: 450, pointHeight: 150,
-                               languages: ["zh-Hans"], accurate: true, duration: 0.2,
-                               lineCount: 1, text: "文字",
-                               lines: [OCRLine(text: "文字", confidence: 0.9,
-                                               boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1))])
-        let data = try JSONEncoder().encode(record)
-        let decoded = try JSONDecoder().decode(OCRRecord.self, from: data)
-        XCTAssertEqual(decoded.text, "文字")
-        XCTAssertEqual(decoded.lines.count, 1)
-        XCTAssertEqual(decoded.pixelWidth, 900)
-    }
 }

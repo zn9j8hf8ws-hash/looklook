@@ -51,9 +51,9 @@
 		CACC11EFCF050DDA80F73EE3 /* UISelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FC2FA2808E6AC9EC4CF6F22 /* UISelfTest.swift */; };
 		D4B05D396E5252BCFF68B434 /* VisionOCRProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FD6030E2432F491A8945854 /* VisionOCRProvider.swift */; };
 		DDE8754CEEF5B57938665586 /* CaptureSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */; };
-		E2A7A4B73F92506F28DDA40B /* OCRMetadataStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC7AF26864C2A0BD6286D7E5 /* OCRMetadataStore.swift */; };
 		E699729E2AE8025547AF9123 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99F307DA79A8A899EA136123 /* Settings.swift */; };
 		EAD469518230F2E78576AE0F /* en.png in Resources */ = {isa = PBXBuildFile; fileRef = 527A2618A10A127A7B504449 /* en.png */; };
+		F1008CC7AE1861CD909FA6B8 /* OCRReflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76A3E7DDB89315D5C658FD0 /* OCRReflowTests.swift */; };
 		F28EE70BD0368DE3FDCC43A1 /* AnnotationStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3597C02401B2B5B8E30A8297 /* AnnotationStyle.swift */; };
 		FA676773F6EA5D33B72DBF89 /* OCROverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54BAB2A9A448FF5E0A44C26F /* OCROverlayView.swift */; };
 		FA9F1C2A184700FF6B6F368D /* AnnotationSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E086184C4B1F795F062EA4 /* AnnotationSelfTest.swift */; };
@@ -121,9 +121,9 @@
 		C239AB74F92A772C13281A8A /* PinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinTests.swift; sourceTree = "<group>"; };
 		C8F91B86B7E3CBF65D924837 /* CaptureSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSession.swift; sourceTree = "<group>"; };
 		C9C9311FCBA14ED7D7172B56 /* PinWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinWindow.swift; sourceTree = "<group>"; };
-		CC7AF26864C2A0BD6286D7E5 /* OCRMetadataStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRMetadataStore.swift; sourceTree = "<group>"; };
 		D3AD3FE0E5B44E8113C0C932 /* ToolbarAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarAction.swift; sourceTree = "<group>"; };
 		D5ACDD6776D1B39E9FD94E72 /* mixed.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = mixed.png; sourceTree = "<group>"; };
+		E76A3E7DDB89315D5C658FD0 /* OCRReflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRReflowTests.swift; sourceTree = "<group>"; };
 		ED67F5DD43CD4638DDBF3F75 /* OCRProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRProvider.swift; sourceTree = "<group>"; };
 		F0B44401488FB46767B3CD8B /* CaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureController.swift; sourceTree = "<group>"; };
 		FC635CB2B58D048313023652 /* OCRTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTests.swift; sourceTree = "<group>"; };
@@ -156,7 +156,6 @@
 		0A9D7AE0D004EF6CF6C01DA1 /* OCR */ = {
 			isa = PBXGroup;
 			children = (
-				CC7AF26864C2A0BD6286D7E5 /* OCRMetadataStore.swift */,
 				54BAB2A9A448FF5E0A44C26F /* OCROverlayView.swift */,
 				ED67F5DD43CD4638DDBF3F75 /* OCRProvider.swift */,
 				926BEF458F65210DD70AC5B3 /* OCRSelectionModel.swift */,
@@ -200,6 +199,7 @@
 				3BABC08AD42DF02DB4CF297E /* Fixtures */,
 				3F0767F9EDA3EA440E94328A /* AnnotationTests.swift */,
 				082C66BF07D4388A070A3168 /* LayoutAndOutputTests.swift */,
+				E76A3E7DDB89315D5C658FD0 /* OCRReflowTests.swift */,
 				8B3307B104698BE357BCE300 /* OCRSelectionTests.swift */,
 				FC635CB2B58D048313023652 /* OCRTests.swift */,
 				C239AB74F92A772C13281A8A /* PinTests.swift */,
@@ -416,6 +416,7 @@
 			files = (
 				89E1315696D72C40DC417550 /* AnnotationTests.swift in Sources */,
 				B93DB15B4FFE0297C934FDAC /* LayoutAndOutputTests.swift in Sources */,
+				F1008CC7AE1861CD909FA6B8 /* OCRReflowTests.swift in Sources */,
 				67B2879366B1B87316FBD2FE /* OCRSelectionTests.swift in Sources */,
 				FF20164CB9D7156296B3D039 /* OCRTests.swift in Sources */,
 				C15C9BDD9DBFE29E659831DA /* PinTests.swift in Sources */,
@@ -444,7 +445,6 @@
 				8C492EA9E57032FF604162DF /* ImageEncoder.swift in Sources */,
 				749A53323649ABD8D6FF4E73 /* Log.swift in Sources */,
 				AD052F967067CB1686E49276 /* NamingTemplate.swift in Sources */,
-				E2A7A4B73F92506F28DDA40B /* OCRMetadataStore.swift in Sources */,
 				FA676773F6EA5D33B72DBF89 /* OCROverlayView.swift in Sources */,
 				4F2D0DAFCBF338A99AC39832 /* OCRProvider.swift in Sources */,
 				8B0DA2299B352B7B32F94B7F /* OCRSelectionModel.swift in Sources */,

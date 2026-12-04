@@ -36,6 +36,11 @@ enum OCRSelfTest {
                 print("ocr-selftest: \(sample.name) \(ok ? "ok" : "FAIL") lines=\(result.lines.count) \(ms)ms")
                 print("  text: \(result.text.replacingOccurrences(of: "\n", with: " / "))")
                 print("  charBoxes: \(result.lines.map { $0.charBoxes.count })")
+                let model = OCRSelectionModel(result: result)
+                if !model.chars.isEmpty {
+                    let reflowed = model.reflowedText(in: 0...(model.chars.count - 1))
+                    print("  reflowed: \(reflowed.replacingOccurrences(of: "\n", with: " / "))")
+                }
             } else {
                 ok = false
                 print("ocr-selftest: \(sample.name) FAIL (no text)")

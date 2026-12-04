@@ -110,7 +110,7 @@
 | 结果窗口（编辑/选中/复制/导出 TXT·MD） | **DONE** | 原生 NSTextView；待用户真机验收 |
 | 失败保留原截图 | **CODE COMPLETE** | 覆盖层不关闭；待真机验证 |
 | 文字贴图（双击编辑、滚轮滚动、⌘缩放、⌥透明） | **CODE COMPLETE** | `PinTextView` + 1 项单测；待真机验收 |
-| 结构化元数据（JSONL） | **DONE** | `OCRMetadataStore`，含原图 SHA256 指纹 |
+| 结构化元数据（JSONL） | **已废止** | D-052：不保留任何 OCR 记录，`OCRMetadataStore` 已删除 |
 | 固定样本集 | **DONE** | `Tests/Fixtures/ocr` + `tools/make-ocr-fixtures.swift` |
 | `docs/P4_IMPLEMENTATION_REPORT.md` | **DONE** | — |
 
@@ -128,3 +128,14 @@
 | 语言/精度切换 | **未接入新交互** | 引擎支持，缺 UI（见报告 §7） |
 
 全量单测 84 项通过。P4 仍待真机验收（清单见 `P4_IMPLEMENTATION_REPORT.md` §8）。
+
+## P4 追加能力（2026-12-04）
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| 复制成功反馈（鼠标旁气泡 + 可选 Tink） | **DONE** | `flashCopyFeedback`；commit `a1a525d` |
+| 框选后静默后台预识别（点 OCR 零等待） | **DONE** | 真机日志：`prefetch done: 665ms` → `prefetch hit` → `ocr overlay ready` 间隔 10ms |
+| 删除 OCR 落盘记录 | **DONE** | `OCRMetadataStore` 删除，旧 JSONL 已清；D-052 |
+| 复制文本软换行重排 | **DONE** | `reflowedText(in:)` + 8 项单测；用户样张实测拼成单行 |
+
+全量单测 **90 项通过**。

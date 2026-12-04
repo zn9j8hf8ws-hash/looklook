@@ -5,9 +5,16 @@ import Vision
 /// Apple Vision 离线识别。全程不出本机，不需要网络。
 final class VisionOCRProvider: OCRProvider {
 
+    private let qos: DispatchQoS.QoSClass
+
+    /// 预识别用 `.utility`：宁可慢一点，也不跟画标注抢 CPU
+    init(qos: DispatchQoS.QoSClass = .userInitiated) {
+        self.qos = qos
+    }
+
     func recognize(image: CGImage, options: OCROptions) async throws -> OCRResult {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<OCRResult, Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: self.qos).async {
                 do {
                     continuation.resume(returning: try Self.recognizeSync(image: image, options: options))
                 } catch {

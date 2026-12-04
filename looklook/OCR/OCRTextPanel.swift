@@ -123,8 +123,8 @@ final class OCRTextPanel: NSPanel {
         return button
     }
 
-    func configure(result: OCRResult) {
-        textView?.string = result.text
+    func configure(result: OCRResult, text: String) {
+        textView?.string = text
         let ms = Int((result.duration * 1000).rounded())
         headerLabel?.stringValue = "识别结果 · \(result.lines.count) 行 · \(ms) ms"
     }

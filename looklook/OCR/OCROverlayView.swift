@@ -56,6 +56,17 @@ final class OCROverlayView: NSView {
 
     var allText: String { model.text }
 
+    /// 复制用：把容器折行的软换行拼回段落（中文不加空格，英文补空格）
+    var selectedTextReflowed: String {
+        guard let selectionRange else { return "" }
+        return model.reflowedText(in: selectionRange)
+    }
+
+    var allTextReflowed: String {
+        guard !model.chars.isEmpty else { return "" }
+        return model.reflowedText(in: 0...(model.chars.count - 1))
+    }
+
     func selectAll() {
         guard let first = model.chars.indices.first, let last = model.chars.indices.last else { return }
         selectionRange = first...last

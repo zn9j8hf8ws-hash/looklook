@@ -110,6 +110,142 @@ struct OCRSelectionModel {
         return output
     }
 
+    /// 复制用文本：把被容器宽度折出来的软换行拼回段落。
+    ///
+    /// 只有同时满足这三条，行尾的换行才算软换行、才拼起来：
+    /// 1. 下一行紧邻，且选区当前行选到了行尾、下一行从行首开始；
+    /// 2. 两行间距不超过行高 0.8 倍（段落之间会更大）；
+    /// 3. 当前行右边缘贴着整块文字的右边缘（说明它顶到了容器宽度，是被折行的）。
+    /// 中文之间直接相接，拉丁字符之间补一个空格；真正的段落换行原样保留。
+    func reflowedText(in range: ClosedRange<Int>) -> String {
+        let segments = lineSegments(in: range)
+        guard let first = segments.first else { return "" }
+        guard segments.count > 1 else { return first.text }
+        let blockRight = lineBoxes.map(\.maxX).max() ?? 0
+
+        var output = first.text
+        for index in 1..<segments.count {
+            let previous = segments[index - 1]
+            let current = segments[index]
+            let joined: Bool
+            if let previousBox = box(ofLine: previous.line),
+               let currentBox = box(ofLine: current.line) {
+                joined = isSoftWrap(previous: previous, previousBox: previousBox,
+                                    current: current, currentBox: currentBox,
+                                    blockRight: blockRight)
+            } else {
+                joined = false
+            }
+            if joined {
+                if joinedNeedsSpace(previous.text, current.text) {
+                    output += " "
+                }
+            } else {
+                output += "\n"
+            }
+            output += current.text
+        }
+        return output
+    }
+
+    private struct LineSegment {
+        let line: Int
+        let start: Int
+        let end: Int
+        let text: String
+    }
+
+    /// 把字符区间切成“每一行选了哪一段”
+    private func lineSegments(in range: ClosedRange<Int>) -> [LineSegment] {
+        var segments: [LineSegment] = []
+        var current: (line: Int, start: Int, end: Int, text: String)?
+        // 每个字符在它自己那一行里的偏移：选区可能从行中开始，偏移不能按“已遍历字符数”算
+        var lineOffsets: [Int: Int] = [:]
+        var charOffsets = [Int](repeating: 0, count: chars.count)
+        for (index, item) in chars.enumerated() {
+            let offset = lineOffsets[item.lineIndex] ?? 0
+            charOffsets[index] = offset
+            if item.character != "\n" {
+                lineOffsets[item.lineIndex] = item.character == "\u{0}"
+                    ? (lineTexts.indices.contains(item.lineIndex) ? lineTexts[item.lineIndex].count : offset + 1)
+                    : offset + 1
+            }
+        }
+
+        func close() {
+            if let item = current { segments.append(LineSegment(line: item.line, start: item.start, end: item.end, text: item.text)) }
+            current = nil
+        }
+
+        for index in range where chars.indices.contains(index) {
+            let item = chars[index]
+            if item.character == "\n" {
+                close()
+                continue
+            }
+            let offset = charOffsets[index]
+            if item.character == "\u{0}" {
+                // 无逐字框的整行单元：整行原文，偏移按整行算
+                let length = lineTexts.indices.contains(item.lineIndex) ? lineTexts[item.lineIndex].count : 0
+                if var open = current, open.line == item.lineIndex {
+                    open.end = max(open.end, length)
+                    current = open
+                } else {
+                    close()
+                    current = (item.lineIndex, 0, length, lineTexts.indices.contains(item.lineIndex) ? lineTexts[item.lineIndex] : "")
+                }
+
+            } else {
+                if var open = current, open.line == item.lineIndex {
+                    open.text.append(item.character)
+                    open.end = offset + 1
+                    current = open
+                } else {
+                    close()
+                    current = (item.lineIndex, offset, offset + 1, String(item.character))
+                }
+
+            }
+        }
+        close()
+        return segments
+    }
+
+    private func box(ofLine line: Int) -> CGRect? {
+        lineBoxes.indices.contains(line) ? lineBoxes[line] : nil
+    }
+
+    private func isSoftWrap(previous: LineSegment, previousBox: CGRect,
+                            current: LineSegment, currentBox: CGRect,
+                            blockRight: CGFloat) -> Bool {
+        guard current.line == previous.line + 1 else { return false }
+        guard lineTexts.indices.contains(previous.line) else { return false }
+        guard previous.end >= lineTexts[previous.line].count else { return false }
+        guard current.start == 0 else { return false }
+        let height = max(previousBox.height, 0.0001)
+        guard previousBox.minY - currentBox.maxY <= height * 0.8 else { return false }
+        return previousBox.maxX >= blockRight - height * 0.9
+    }
+
+    /// 中文/中文标点相接不留空格；两侧都是拉丁字符时留一个空格
+    private func joinedNeedsSpace(_ previous: String, _ current: String) -> Bool {
+        guard let tail = previous.last, let head = current.first else { return false }
+        if isCJK(tail) || isCJK(head) { return false }
+        if previous.hasSuffix(" ") || current.hasPrefix(" ") { return false }
+        return true
+    }
+
+    private func isCJK(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1 else { return false }
+        switch scalar.value {
+        case 0x2E80...0x2EFF, 0x3000...0x303F, 0x3040...0x30FF, 0x3400...0x4DBF,
+             0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// 选区在每一行里的连续矩形（合并成一段，避免逐字描边闪烁）
     func rects(in range: ClosedRange<Int>) -> [CGRect] {
         var result: [CGRect] = []

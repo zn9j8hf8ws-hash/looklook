@@ -1,12 +1,9 @@
 # looklook OCR 代码全貌
 
-生成时间：2026-12-04。包含 OCR 目录全部实现、CaptureSession 中的集成片段、SelectionOverlayView 的两个挂载方法。
+生成时间：2026-12-04（预识别 + 文本重排版本）。包含 OCR 目录全部实现与 CaptureSession 的集成片段。
+`OCRMetadataStore.swift` 已按 D-052 删除，不再有任何落盘记录。
 
-完整文件请直接看仓库对应路径；本文档是便于通读的合并版，片段均标注了来源文件与所在小节。
-
-## OCR/OCRProvider.swift — 数据模型 + 引擎协议
-
-`looklook/OCR/OCRProvider.swift`（56 行）
+## looklook/OCR/OCRProvider.swift（56 行）
 
 ```swift
 import CoreGraphics
@@ -67,9 +64,7 @@ protocol OCRProvider {
 }
 ```
 
-## OCR/VisionOCRProvider.swift — Apple Vision 离线实现（含逐字框）
-
-`looklook/OCR/VisionOCRProvider.swift`（79 行）
+## looklook/OCR/VisionOCRProvider.swift（86 行）
 
 ```swift
 import CoreGraphics
@@ -79,9 +74,16 @@ import Vision
 /// Apple Vision 离线识别。全程不出本机，不需要网络。
 final class VisionOCRProvider: OCRProvider {
 
+    private let qos: DispatchQoS.QoSClass
+
+    /// 预识别用 `.utility`：宁可慢一点，也不跟画标注抢 CPU
+    init(qos: DispatchQoS.QoSClass = .userInitiated) {
+        self.qos = qos
+    }
+
     func recognize(image: CGImage, options: OCROptions) async throws -> OCRResult {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<OCRResult, Error>) in
-            DispatchQueue.global(qos: .userInitiated).async {
+            DispatchQueue.global(qos: self.qos).async {
                 do {
                     continuation.resume(returning: try Self.recognizeSync(image: image, options: options))
                 } catch {
@@ -153,9 +155,7 @@ final class VisionOCRProvider: OCRProvider {
 }
 ```
 
-## OCR/OCRSelectionModel.swift — 逐字命中/选区/文本提取
-
-`looklook/OCR/OCRSelectionModel.swift`（139 行）
+## looklook/OCR/OCRSelectionModel.swift（275 行）
 
 ```swift
 import CoreGraphics
@@ -270,6 +270,142 @@ struct OCRSelectionModel {
         return output
     }
 
+    /// 复制用文本：把被容器宽度折出来的软换行拼回段落。
+    ///
+    /// 只有同时满足这三条，行尾的换行才算软换行、才拼起来：
+    /// 1. 下一行紧邻，且选区当前行选到了行尾、下一行从行首开始；
+    /// 2. 两行间距不超过行高 0.8 倍（段落之间会更大）；
+    /// 3. 当前行右边缘贴着整块文字的右边缘（说明它顶到了容器宽度，是被折行的）。
+    /// 中文之间直接相接，拉丁字符之间补一个空格；真正的段落换行原样保留。
+    func reflowedText(in range: ClosedRange<Int>) -> String {
+        let segments = lineSegments(in: range)
+        guard let first = segments.first else { return "" }
+        guard segments.count > 1 else { return first.text }
+        let blockRight = lineBoxes.map(\.maxX).max() ?? 0
+
+        var output = first.text
+        for index in 1..<segments.count {
+            let previous = segments[index - 1]
+            let current = segments[index]
+            let joined: Bool
+            if let previousBox = box(ofLine: previous.line),
+               let currentBox = box(ofLine: current.line) {
+                joined = isSoftWrap(previous: previous, previousBox: previousBox,
+                                    current: current, currentBox: currentBox,
+                                    blockRight: blockRight)
+            } else {
+                joined = false
+            }
+            if joined {
+                if joinedNeedsSpace(previous.text, current.text) {
+                    output += " "
+                }
+            } else {
+                output += "\n"
+            }
+            output += current.text
+        }
+        return output
+    }
+
+    private struct LineSegment {
+        let line: Int
+        let start: Int
+        let end: Int
+        let text: String
+    }
+
+    /// 把字符区间切成“每一行选了哪一段”
+    private func lineSegments(in range: ClosedRange<Int>) -> [LineSegment] {
+        var segments: [LineSegment] = []
+        var current: (line: Int, start: Int, end: Int, text: String)?
+        // 每个字符在它自己那一行里的偏移：选区可能从行中开始，偏移不能按“已遍历字符数”算
+        var lineOffsets: [Int: Int] = [:]
+        var charOffsets = [Int](repeating: 0, count: chars.count)
+        for (index, item) in chars.enumerated() {
+            let offset = lineOffsets[item.lineIndex] ?? 0
+            charOffsets[index] = offset
+            if item.character != "\n" {
+                lineOffsets[item.lineIndex] = item.character == "\u{0}"
+                    ? (lineTexts.indices.contains(item.lineIndex) ? lineTexts[item.lineIndex].count : offset + 1)
+                    : offset + 1
+            }
+        }
+
+        func close() {
+            if let item = current { segments.append(LineSegment(line: item.line, start: item.start, end: item.end, text: item.text)) }
+            current = nil
+        }
+
+        for index in range where chars.indices.contains(index) {
+            let item = chars[index]
+            if item.character == "\n" {
+                close()
+                continue
+            }
+            let offset = charOffsets[index]
+            if item.character == "\u{0}" {
+                // 无逐字框的整行单元：整行原文，偏移按整行算
+                let length = lineTexts.indices.contains(item.lineIndex) ? lineTexts[item.lineIndex].count : 0
+                if var open = current, open.line == item.lineIndex {
+                    open.end = max(open.end, length)
+                    current = open
+                } else {
+                    close()
+                    current = (item.lineIndex, 0, length, lineTexts.indices.contains(item.lineIndex) ? lineTexts[item.lineIndex] : "")
+                }
+
+            } else {
+                if var open = current, open.line == item.lineIndex {
+                    open.text.append(item.character)
+                    open.end = offset + 1
+                    current = open
+                } else {
+                    close()
+                    current = (item.lineIndex, offset, offset + 1, String(item.character))
+                }
+
+            }
+        }
+        close()
+        return segments
+    }
+
+    private func box(ofLine line: Int) -> CGRect? {
+        lineBoxes.indices.contains(line) ? lineBoxes[line] : nil
+    }
+
+    private func isSoftWrap(previous: LineSegment, previousBox: CGRect,
+                            current: LineSegment, currentBox: CGRect,
+                            blockRight: CGFloat) -> Bool {
+        guard current.line == previous.line + 1 else { return false }
+        guard lineTexts.indices.contains(previous.line) else { return false }
+        guard previous.end >= lineTexts[previous.line].count else { return false }
+        guard current.start == 0 else { return false }
+        let height = max(previousBox.height, 0.0001)
+        guard previousBox.minY - currentBox.maxY <= height * 0.8 else { return false }
+        return previousBox.maxX >= blockRight - height * 0.9
+    }
+
+    /// 中文/中文标点相接不留空格；两侧都是拉丁字符时留一个空格
+    private func joinedNeedsSpace(_ previous: String, _ current: String) -> Bool {
+        guard let tail = previous.last, let head = current.first else { return false }
+        if isCJK(tail) || isCJK(head) { return false }
+        if previous.hasSuffix(" ") || current.hasPrefix(" ") { return false }
+        return true
+    }
+
+    private func isCJK(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first, character.unicodeScalars.count == 1 else { return false }
+        switch scalar.value {
+        case 0x2E80...0x2EFF, 0x3000...0x303F, 0x3040...0x30FF, 0x3400...0x4DBF,
+             0x4E00...0x9FFF, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// 选区在每一行里的连续矩形（合并成一段，避免逐字描边闪烁）
     func rects(in range: ClosedRange<Int>) -> [CGRect] {
         var result: [CGRect] = []
@@ -299,9 +435,7 @@ struct OCRSelectionModel {
 }
 ```
 
-## OCR/OCROverlayView.swift — 原图选字层
-
-`looklook/OCR/OCROverlayView.swift`（189 行）
+## looklook/OCR/OCROverlayView.swift（200 行）
 
 ```swift
 import AppKit
@@ -361,6 +495,17 @@ final class OCROverlayView: NSView {
     }
 
     var allText: String { model.text }
+
+    /// 复制用：把容器折行的软换行拼回段落（中文不加空格，英文补空格）
+    var selectedTextReflowed: String {
+        guard let selectionRange else { return "" }
+        return model.reflowedText(in: selectionRange)
+    }
+
+    var allTextReflowed: String {
+        guard !model.chars.isEmpty else { return "" }
+        return model.reflowedText(in: 0...(model.chars.count - 1))
+    }
 
     func selectAll() {
         guard let first = model.chars.indices.first, let last = model.chars.indices.last else { return }
@@ -495,9 +640,7 @@ final class OCROverlayView: NSView {
 }
 ```
 
-## OCR/OCRTextPanel.swift — 文字列表面板 / 状态提示 / 文字列表按钮
-
-`looklook/OCR/OCRTextPanel.swift`（253 行）
+## looklook/OCR/OCRTextPanel.swift（253 行）
 
 ```swift
 import AppKit
@@ -625,8 +768,8 @@ final class OCRTextPanel: NSPanel {
         return button
     }
 
-    func configure(result: OCRResult) {
-        textView?.string = result.text
+    func configure(result: OCRResult, text: String) {
+        textView?.string = text
         let ms = Int((result.duration * 1000).rounded())
         headerLabel?.stringValue = "识别结果 · \(result.lines.count) 行 · \(ms) ms"
     }
@@ -755,129 +898,982 @@ final class OCRPanelTextView: NSTextView {
 }
 ```
 
-## OCR/OCRMetadataStore.swift — 结构化元数据 JSONL
-
-`looklook/OCR/OCRMetadataStore.swift`（87 行）
+## CaptureSession 预识别片段（`looklook/Capture/CaptureSession.swift`）
 
 ```swift
-import AppKit
-import CryptoKit
-import Foundation
 
-/// OCR 结构化元数据落盘（手册 §7 第 10 条）：文本、逐行位置、语言、耗时、原图指纹。
-///
-/// 只写本机 `Application Support/looklook/ocr/`，不上传、不进日志（日志里连文本长度都不写全）。
-struct OCRRecord: Codable {
-    let id: String
-    let createdAt: Date
-    let imageFingerprint: String
-    let pixelWidth: Int
-    let pixelHeight: Int
-    let pointWidth: Double
-    let pointHeight: Double
-    let languages: [String]
-    let accurate: Bool
-    let duration: TimeInterval
-    let lineCount: Int
-    let text: String
-    let lines: [OCRLine]
-}
-
-final class OCRMetadataStore {
-
-    static let shared = OCRMetadataStore()
-
-    private let directory: URL
-    private let queue = DispatchQueue(label: "com.looklook.ocr.metadata")
-
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        directory = base.appendingPathComponent("looklook/ocr", isDirectory: true)
+    // MARK: 后台预识别（框完就悄悄算，点 OCR 直接用）
+    private struct OCRJob {
+        let token: Int
+        let image: CGImage
+        let rect: CGRect
+        let pointSize: CGSize
     }
+    private struct OCRPrefetched {
+        let token: Int
+        let rect: CGRect
+        let pointSize: CGSize
+        let result: OCRResult
+    }
+    private var ocrPendingJob: OCRJob?
+    private var ocrPrefetching = false
+    private var ocrPrefetchToken = 0
+    private var ocrPrefetched: OCRPrefetched?
+    var isOCRMode: Bool { ocrOverlay != nil }
+    private var drawingObject: AnnotationObject?
+    private var styles: [AnnotationTool: AnnotationStyle] = [:]
+    private var lastPenPoint: CGPoint?
 
-    /// 原图指纹：用像素数据算 SHA256，用来把识别结果和原图对上，不保存原图本身
-    static func fingerprint(of image: CGImage) -> String {
-        var data = Data()
-        if let provider = image.dataProvider, let cfData = provider.data {
-            data = cfData as Data
+    private static let lastSelectionKey = "looklook.lastSelection"
+
+    init(result: CaptureResult, settings: AppSettings) {
+        self.result = result
+        self.settings = settings
+        self.document = AnnotationDocument(canvasSize: .zero)
+        document.onChange = { [weak self] in self?.refresh() }
+        for tool in AnnotationTool.allCases {
+            styles[tool] = .default(for: tool)
         }
-        let digest = SHA256.hash(data: data)
-        return digest.map { String(format: "%02x", $0) }.joined().prefix(32).description
     }
 
-    @discardableResult
-    func record(_ result: OCRResult, image: CGImage, pointSize: CGSize, accurate: Bool) -> OCRRecord {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd"
-        let record = OCRRecord(id: UUID().uuidString,
-                               createdAt: Date(),
-                               imageFingerprint: Self.fingerprint(of: image),
-                               pixelWidth: image.width,
-                               pixelHeight: image.height,
-                               pointWidth: Double(pointSize.width),
-                               pointHeight: Double(pointSize.height),
-                               languages: result.languages,
-                               accurate: accurate,
-                               duration: result.duration,
-                               lineCount: result.lines.count,
-                               text: result.text,
-                               lines: result.lines)
+    var geometry: ScreenGeometry { result.geometry }
+    var dimEnabled: Bool { settings.capture.dimOutsideSelection }
+    var dimOpacity: Double { settings.capture.dimOpacity }
+    var showAnchors: Bool { settings.capture.showAnchors }
+    var showSizeHint: Bool { settings.capture.showSizeHint }
+    var canvasSize: CGSize { selection?.size ?? .zero }
+    var isStylePanelVisible: Bool { stylePanel != nil }
 
-        let url = directory.appendingPathComponent("records-\(formatter.string(from: record.createdAt)).jsonl")
-        queue.async {
-            do {
-                try FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
-                let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
-                var line = try encoder.encode(record)
-                line.append(0x0A)
-                if FileManager.default.fileExists(atPath: url.path) {
-                    let handle = try FileHandle(forWritingTo: url)
-                    defer { try? handle.close() }
-                    try handle.seekToEnd()
-                    try handle.write(contentsOf: line)
+    private var screenBounds: CGRect {
+        result.displays.dropFirst().reduce(result.displays[0].quartzFrame) { $0.union($1.quartzFrame) }
+    }
+
+    // MARK: - 生命周期
+
+    func start() {
+        onRequestTextEditing = { [weak self] object in
+            self?.beginTextEditing(object)
+        }
+        for display in result.displays {
+            let appKitFrame = geometry.appKitRect(fromQuartz: display.quartzFrame)
+            let window = SelectionOverlayWindow(frame: appKitFrame)
+            let view = SelectionOverlayView(frame: CGRect(origin: .zero, size: appKitFrame.size),
+                                            captured: display,
+                                            session: self)
+            window.contentView = view
+            window.orderFrontRegardless()
+            overlayWindows.append(window)
+        }
+
+        NSApp.activate(ignoringOtherApps: true)
+        let mouseQuartz = geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation)
+        let keyWindow = overlayWindows.first {
+            geometry.quartzRect(fromAppKit: $0.frame).contains(mouseQuartz)
+        } ?? overlayWindows.first
+        keyWindow?.makeKeyAndOrderFront(nil)
+
+        if settings.capture.rememberLastSelection,
+           let saved = Self.loadLastSelection(),
+           let clamped = SelectionMath.clamped(saved, to: screenBounds) {
+            selection = clamped
+            showToolbar()
+            scheduleOCRPrefetch()
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.lastSelectionKey)
+        }
+        refresh()
+    }
+
+    func finish() {
+        guard !didFinish else { return }
+        didFinish = true
+        exitOCRMode()
+        ocrPanel?.orderOut(nil)
+        ocrPanel?.close()
+        ocrPanel = nil
+        ocrChip?.orderOut(nil)
+        ocrChip?.close()
+        ocrChip = nil
+        ocrStatus?.orderOut(nil)
+        ocrStatus = nil
+        hideStylePanel()
+        hideToolbar()
+        for window in overlayWindows {
+            window.orderOut(nil)
+            window.contentView = nil
+            window.close()
+        }
+        overlayWindows.removeAll()
+        NSCursor.arrow.set()
+        onFinish?()
+    }
+
+    // MARK: - 坐标
+
+    func canvasPoint(fromQuartz point: CGPoint) -> CGPoint {
+        guard let selection else { return .zero }
+        return CGPoint(x: point.x - selection.minX, y: point.y - selection.minY)
+    }
+
+    func quartzPoint(fromCanvas point: CGPoint) -> CGPoint {
+        guard let selection else { return .zero }
+        return CGPoint(x: selection.minX + point.x, y: selection.minY + point.y)
+    }
+
+    private func clampToCanvas(_ rect: CGRect) -> CGRect {
+        rect.intersection(CGRect(origin: .zero, size: canvasSize))
+    }
+
+    // MARK: - 鼠标
+
+    func handleMouseDown(at point: CGPoint, clickCount: Int) {
+        guard let selection else {
+            mode = .creatingSelection(anchor: point)
+            selection = nil
+            refresh()
+            return
+        }
+
+        let canvas = canvasPoint(fromQuartz: point)
+        hoverWindow = nil
+
+        // 删除按钮优先命中
+        if isPointInDeleteButton(canvas) {
+            document.removeSelected()
+            hideStylePanel()
+            refresh()
+            return
+        }
+
+        // 旋转柄
+        if isPointInRotateHandle(canvas), let selected = document.selectedObject {
+            document.beginMutation()
+            mode = .rotatingObject(original: selected)
+            isDragging = true
+            hideStylePanel()
+            return
+        }
+
+        // 文字对象双击 → 编辑
+        if clickCount >= 2,
+           let object = document.object(at: canvas), object.tool == .text {
+            document.select(object.id)
+            onRequestTextEditing?(object)
+            return
+        }
+
+        // 双击选区 = 完成截图（复制并关闭）。任何工具下都生效，但仍优先让文字对象进入编辑。
+        if clickCount >= 2, selection.contains(point) {
+            performCopy()
+            return
+        }
+
+        // 文本工具：先抓已有文字的柄、再拖框，点空白才新建（用户 2026-12-04）
+        if currentTool == .text {
+            // 双击左右边中 = 恢复自动宽度（否则手动定宽后没法回到包里）
+            if clickCount >= 2,
+               let selected = document.selectedObject, selected.tool == .text,
+               let anchor = objectAnchor(at: canvas, in: selected),
+               anchor == .left || anchor == .right {
+                var updated = selected
+                document.beginMutation()
+                updated.layoutMode = .autoWidth
+                updated.rect.size = TextLayoutEngine.measure(text: updated.text ?? "",
+                                                             style: updated.style,
+                                                             mode: .autoWidth)
+                document.update(updated)
+                document.select(updated.id)
+                refresh()
+                return
+            }
+            if let selected = document.selectedObject, selected.tool == .text,
+               let anchor = objectAnchor(at: canvas, in: selected) {
+                document.beginMutation()
+                mode = .resizingObject(anchor: anchor, original: selected)
+                isDragging = true
+                hideStylePanel()
+                return
+            }
+            if let object = document.object(at: canvas), object.tool == .text {
+                document.beginMutation()
+                document.select(object.id)
+                mode = .movingObject(origin: canvas, original: object)
+                isDragging = true
+                showStylePanel()
+                return
+            }
+            beginDrawing(at: canvas)
+            return
+        }
+
+        // 绘制工具
+        if currentTool != .select {
+            beginDrawing(at: canvas)
+            return
+        }
+
+        // 选择工具：对象锚点 → 对象 → 选区锚点 → 选区内 → 新建选区
+        if let selected = document.selectedObject,
+           let anchor = objectAnchor(at: canvas, in: selected) {
+            document.beginMutation()
+            mode = .resizingObject(anchor: anchor, original: selected)
+            isDragging = true
+            hideStylePanel()
+            return
+        }
+        if let object = document.object(at: canvas) {
+            document.beginMutation()
+            document.select(object.id)
+            mode = .movingObject(origin: canvas, original: object)
+            isDragging = true
+            if object.tool == .text {
+                showStylePanel()
+            } else {
+                hideStylePanel()
+            }
+            return
+        }
+        document.select(nil)
+
+        if let anchor = SelectionMath.anchor(at: point, in: selection, tolerance: 5) {
+            mode = .resizingSelection(anchor: anchor, original: selection)
+            isDragging = true
+            hideToolbar()
+            hideStylePanel()
+            return
+        }
+        if selection.contains(point) {
+            mode = .movingSelection(origin: point, original: selection)
+            isDragging = true
+            hideToolbar()
+            hideStylePanel()
+            return
+        }
+
+        mode = .creatingSelection(anchor: point)
+        isDragging = false
+        self.selection = nil
+        hoverWindow = nil
+        hideToolbar()
+        hideStylePanel()
+        refresh()
+    }
+
+    func handleMouseDragged(to point: CGPoint) {
+        isDragging = true
+        switch mode {
+        case .creatingSelection(let anchor):
+            selection = SelectionMath.clamped(SelectionMath.normalized(from: anchor, to: point), to: screenBounds)
+
+        case .resizingSelection(let anchor, let original):
+            let resized = SelectionMath.resized(original, anchor: anchor, to: point, bounds: screenBounds)
+            selection = SelectionMath.clamped(resized, to: screenBounds)
+
+        case .movingSelection(let origin, let original):
+            let moved = original.offsetBy(dx: point.x - origin.x, dy: point.y - origin.y)
+            selection = SelectionMath.nudged(moved, dx: 0, dy: 0, bounds: screenBounds)
+
+        case .drawing(let anchor):
+            updateDrawing(from: anchor, to: canvasPoint(fromQuartz: point))
+
+        case .movingObject(let origin, let original):
+            let canvas = canvasPoint(fromQuartz: point)
+            var moved = original
+            let dx = canvas.x - origin.x
+            let dy = canvas.y - origin.y
+            moved.rect = original.rect.offsetBy(dx: dx, dy: dy)
+            moved.points = original.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            document.update(moved)
+
+        case .rotatingObject(let original):
+            let canvas = canvasPoint(fromQuartz: point)
+            var updated = original
+            let center = original.center
+            var angle = atan2(canvas.y - center.y, canvas.x - center.x) + .pi / 2
+            if NSEvent.modifierFlags.contains(.shift) {
+                let step = CGFloat.pi / 12
+                angle = (angle / step).rounded() * step
+            }
+            updated.rotation = angle
+            document.update(updated)
+
+        case .resizingObject(let anchor, let original):
+            let canvas = original.unrotated(canvasPoint(fromQuartz: point))
+            var resized = original
+            let bounds = CGRect(origin: .zero, size: original.tool == .arrow ? canvasSize : canvasSize)
+            switch original.tool {
+            case .rect, .mosaic:
+                resized.rect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+            case .text:
+                let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+                var updated = original
+                if anchor == .left || anchor == .right {
+                    // 左右边中：定宽换行，宽度就是用户拉到的宽度
+                    let width = max(20, newRect.width)
+                    updated.layoutMode = .fixedWidth(width)
+                    let size = TextLayoutEngine.measure(text: original.text ?? "",
+                                                        style: original.style,
+                                                        mode: updated.layoutMode)
+                    updated.rect = CGRect(x: newRect.minX,
+                                          y: original.rect.minY,
+                                          width: width,
+                                          height: max(size.height, TextLayoutEngine.lineHeight(for: original.style)))
                 } else {
-                    try line.write(to: url)
+                    // 四角与上下边中：等比放大字号，定宽模式连宽度一起等比缩放，对角固定
+                    let ratio = original.rect.height > 1 ? newRect.height / original.rect.height : 1
+                    updated.style.fontSize = min(200, max(6, original.style.fontSize * ratio))
+                    if let fixed = original.layoutMode.fixedWidth {
+                        updated.layoutMode = .fixedWidth(max(20, fixed * ratio))
+                    }
+                    let size = TextLayoutEngine.measure(text: original.text ?? "",
+                                                        style: updated.style,
+                                                        mode: updated.layoutMode)
+                    let w = max(size.width, 20)
+                    let h = max(size.height, TextLayoutEngine.lineHeight(for: updated.style))
+                    var origin = CGPoint(x: newRect.minX, y: newRect.minY)
+                    switch anchor {
+                    case .topLeft: origin = CGPoint(x: newRect.maxX - w, y: newRect.maxY - h)
+                    case .topRight: origin = CGPoint(x: newRect.minX, y: newRect.maxY - h)
+                    case .bottomLeft: origin = CGPoint(x: newRect.maxX - w, y: newRect.minY)
+                    case .bottomRight: origin = CGPoint(x: newRect.minX, y: newRect.minY)
+                    case .top: origin = CGPoint(x: newRect.minX, y: newRect.maxY - h)
+                    case .bottom: origin = CGPoint(x: newRect.minX, y: newRect.minY)
+                    default: break
+                    }
+                    updated.rect = CGRect(origin: origin, size: CGSize(width: w, height: h))
                 }
-            } catch {
-                Log.ocr.error("metadata write failed: \(error.localizedDescription, privacy: .public)")
+                resized = updated
+            case .arrow:
+                if original.points.count >= 2 {
+                    var points = original.points
+                    let isStart = hypot(canvas.x - points[0].x, canvas.y - points[0].y)
+                        < hypot(canvas.x - points[1].x, canvas.y - points[1].y)
+                    if isStart { points[0] = canvas } else { points[1] = canvas }
+                    resized.points = points
+                    resized.rect = AnnotationObject.bounds(tool: .arrow, points: points, rect: resized.rect)
+                }
+            case .pen, .select:
+                break
+            }
+            document.update(resized)
+
+        case .idle:
+            break
+        }
+        refresh()
+    }
+
+    func handleMouseUp(at point: CGPoint) {
+        var wasCreatingSelection = false
+        if case .creatingSelection = mode { wasCreatingSelection = true }
+        var wasAdjustingSelection = wasCreatingSelection
+        switch mode {
+        case .resizingSelection, .movingSelection: wasAdjustingSelection = true
+        default: break
+        }
+        var wasDrawing = false
+        if case .drawing = mode { wasDrawing = true }
+
+        if wasCreatingSelection {
+            let dragged = (selection?.width ?? 0) > 2 || (selection?.height ?? 0) > 2
+            if !dragged {
+                selection = nil
+                if settings.capture.autoDetectWindow,
+                   let window = WindowDetector.window(at: point, in: result.windows) {
+                    selection = window.quartzFrame
+                    hoverWindow = nil
+                }
             }
         }
-        return record
+
+        if wasDrawing {
+            finalizeDrawing()
+        }
+
+        mode = .idle
+        isDragging = false
+        hoverWindow = nil
+
+        if let current = selection,
+           let clamped = SelectionMath.clamped(current, to: screenBounds),
+           clamped.width >= 2, clamped.height >= 2 {
+            selection = clamped
+            saveLastSelection(clamped)
+            showToolbar()
+            if currentTool != .select { showStylePanel() }
+        } else {
+            selection = nil
+            hideToolbar()
+            hideStylePanel()
+        }
+        refresh()
+
+        // 框选完成或调过框：悄悄识别一次，用户点 OCR 时零等待
+        if wasAdjustingSelection {
+            scheduleOCRPrefetch()
+        }
     }
-}
-```
 
-## CaptureSession 集成片段
+    func handleMouseMoved(at point: CGPoint) {
+        guard !isDragging, selection == nil else { return }
+        guard settings.capture.autoDetectWindow,
+              let window = WindowDetector.window(at: point, in: result.windows) else {
+            if hoverWindow != nil {
+                hoverWindow = nil
+                refresh()
+            }
+            return
+        }
+        if hoverWindow != window.quartzFrame {
+            hoverWindow = window.quartzFrame
+            refresh()
+        }
+    }
 
-`looklook/Capture/CaptureSession.swift`
+    // MARK: - 绘制对象
 
-### 状态字段
+    private func beginDrawing(at canvas: CGPoint) {
+        let style = self.style(for: currentTool)
+        var object: AnnotationObject
+        switch currentTool {
+        case .text:
+            // 画布 y 向下，点击点就是文字左上角；初始只有一行高，宽度跟着第一个字符长
+            let height = TextLayoutEngine.lineHeight(for: style)
+            object = AnnotationObject(tool: .text,
+                                      rect: clampToCanvas(CGRect(x: canvas.x, y: canvas.y, width: 1, height: height)),
+                                      text: "",
+                                      style: style,
+                                      layoutMode: .autoWidth)
+        case .pen:
+            object = AnnotationObject(tool: .pen,
+                                      rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
+                                      points: [canvas],
+                                      style: style)
+        case .arrow:
+            object = AnnotationObject(tool: .arrow,
+                                      rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
+                                      points: [canvas, canvas],
+                                      style: style)
+        default:
+            object = AnnotationObject(tool: currentTool,
+                                      rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
+                                      style: style)
+        }
 
-```swift
-    private var ocrTask: Task<Void, Never>?
-    private var ocrOverlay: OCROverlayView?
-    private var ocrPanel: OCRTextPanel?
-    private var ocrStatus: OCRStatusHUD?
-    private var ocrResult: OCRResult?
-    private var ocrChip: OCRListChip?
-    var isOCRMode: Bool { ocrOverlay != nil }
-```
+        // add() 自身会压一条撤销快照，这里不再重复压栈
+        mode = .drawing(anchor: canvas)
+        lastPenPoint = canvas
+        isDragging = false
+        document.add(object)
+        drawingObject = document.selectedObject
+        if currentTool == .text {
+            // 文字先落一个空对象，等编辑器提交
+            beginTextEditing(object, isNew: true)
+        }
+        refresh()
+    }
 
-### 工具动作先退出选字
+    private func updateDrawing(from anchor: CGPoint, to canvas: CGPoint) {
+        guard var object = drawingObject else { return }
+        switch object.tool {
+        case .rect, .mosaic:
+            object.rect = clampToCanvas(SelectionMath.normalized(from: anchor, to: canvas))
+        case .arrow:
+            object.points = [anchor, canvas]
+            object.rect = AnnotationObject.bounds(tool: .arrow, points: object.points, rect: object.rect)
+        case .pen:
+            if let last = lastPenPoint, hypot(canvas.x - last.x, canvas.y - last.y) < 1.5 { return }
+            object.points.append(canvas)
+            object.rect = AnnotationObject.bounds(tool: object.tool, points: object.points, rect: object.rect)
+            lastPenPoint = canvas
+        case .text, .select:
+            break
+        }
+        drawingObject = object
+        document.update(object)
+    }
 
-```swift
+    private func finalizeDrawing() {
+        guard let object = drawingObject else { return }
+        drawingObject = nil
+        lastPenPoint = nil
+
+        if object.tool == .text { return } // 由文本编辑器提交
+        if object.isDegenerate {
+            document.discard(object.id)
+            return
+        }
+        document.update(object)
+        // 用户 2026-12-04：画完一笔要留在当前工具、二级条不关、样式保持，方便连续画
+        if stylePanel == nil { showStylePanel() }
+    }
+
+    /// 文字编辑器提交
+    func commitText(objectID: UUID, text: String) {
+        editingTextID = nil
+        guard var object = document.objects.first(where: { $0.id == objectID }) else { return }
+        object.text = text
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            document.discard(objectID)
+            return
+        }
+        object.rect.size = TextLayoutEngine.measure(text: text, style: object.style, mode: object.layoutMode)
+        document.update(object)
+        // 保留选中：这样提交后四角/旋转柄还能继续抓；点空白仍然会新建文字
+        currentTool = .text
+        refreshToolbarState()
+        refresh()
+        showStylePanel()
+    }
+
+    // MARK: - 对象命中
+
+    private func objectAnchor(at canvas: CGPoint, in object: AnnotationObject) -> SelectionMath.Anchor? {
+        guard object.tool == .rect || object.tool == .mosaic || object.tool == .text else { return nil }
+        return SelectionMath.anchor(at: object.unrotated(canvas), in: object.rect, tolerance: 5)
+    }
+
+    /// 旋转柄位置（画布坐标）：对象上边中点沿旋转方向外移 26pt
+    func rotateHandleCanvasPoint(for object: AnnotationObject) -> CGPoint {
+        let center = object.center
+        let local = CGPoint(x: object.rect.midX, y: object.rect.minY - 26)
+        let dx = local.x - center.x
+        let dy = local.y - center.y
+        let cosA = cos(object.rotation)
+        let sinA = sin(object.rotation)
+        return CGPoint(x: center.x + dx * cosA - dy * sinA,
+                       y: center.y + dx * sinA + dy * cosA)
+    }
+
+    /// 编辑中点到手柄：覆盖层据此决定「先提交再把点击交出去」
+    func isPointOnEditingHandle(_ canvasPoint: CGPoint) -> Bool {
+        guard let object = document.selectedObject, object.tool == .text else { return false }
+        if isPointInRotateHandle(canvasPoint) { return true }
+        return objectAnchor(at: canvasPoint, in: object) != nil
+    }
+
+    func isPointInRotateHandle(_ canvasPoint: CGPoint) -> Bool {
+        guard currentTool == .select || currentTool == .text,
+              let object = document.selectedObject else { return false }
+        let handle = rotateHandleCanvasPoint(for: object)
+        return hypot(canvasPoint.x - handle.x, canvasPoint.y - handle.y) <= 11
+    }
+
+    // MARK: - 工具与样式
+
+    func setTool(_ tool: AnnotationTool) {
+        guard currentTool != tool else {
+            // 再次点击同一工具 → 回到选择状态（隐藏选择工具时的兜底入口）
+            if tool != .select {
+                setTool(.select)
+            }
+            return
+        }
+        currentTool = tool
+        if tool == .select {
+            hideStylePanel()
+        } else {
+            document.select(nil)
+            showStylePanel()
+        }
+        refreshToolbarState()
+        refresh()
+    }
+
+    func style(for tool: AnnotationTool) -> AnnotationStyle {
+        styles[tool] ?? .default(for: tool)
+    }
+
+    /// 只改「下一个要画的对象」的默认样式，不动已经画好的对象（用户 2026-12-04 明确要求）。
+    func updateStyle(_ style: AnnotationStyle, for tool: AnnotationTool) {
+        styles[tool] = style
+    }
+
+    /// 文字对象自身的样式编辑（字体/字号/粗细/颜色），必须作用在当前这个对象上。
+    func applyStyle(_ style: AnnotationStyle, toObject id: UUID) {
+        guard var object = document.objects.first(where: { $0.id == id }) else { return }
+        object.style = style
+        if object.tool == .text {
+            object.rect.size = TextLayoutEngine.measure(text: object.text ?? "",
+                                                        style: style,
+                                                        mode: object.layoutMode)
+        }
+        document.beginMutation()
+        document.update(object)
+        if editingTextID == id {
+            for window in overlayWindows {
+                (window.contentView as? SelectionOverlayView)?.applyStyleToEditor(style)
+            }
+        }
+        refresh()
+    }
+
+    // MARK: - 键盘
+
+    func handleKeyDown(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+
+        // OCR 选字模式优先吃这三个键，退出后一切照旧
+        if isOCRMode {
+            switch event.keyCode {
+            case 53:                    // Esc
+                exitOCRMode()
+                return true
+            case 8 where flags.contains(.command):      // ⌘C
+                copyOCRSelection()
+                return true
+            case 0 where flags.contains(.command):      // ⌘A
+                ocrOverlay?.selectAll()
+                return true
+            default:
+                break
+            }
+        }
+
+        switch event.keyCode {
+        case 53: // Esc：分层退出
+            if isStylePanelVisible {
+                hideStylePanel()
+                return true
+            }
+            if case .drawing = mode {
+                cancelCurrentDrawing()
+                return true
+            }
+            if document.selectedID != nil {
+                document.select(nil)
+                return true
+            }
+            finish()
+            return true
+
+        case 6: // Z
+            if flags.contains(.command) {
+                if flags.contains(.shift) { document.redo() } else { document.undo() }
+                return true
+            }
+            return false
+
+        case 51, 117: // Delete / Forward Delete
+            if document.selectedID != nil {
+                document.removeSelected()
+                return true
+            }
+            return true
+
+        case 36, 76: // Return
+            if document.selectedID == nil, selection != nil {
+                performCopy()
+                return true
+            }
+            return false
+
+        case 123, 124, 125, 126: // 方向键：无对象时微调选区
+            if document.selectedID == nil, let selection {
+                let step: CGFloat = flags.contains(.shift) ? 10 : 1
+                let dx: CGFloat = event.keyCode == 123 ? -step : (event.keyCode == 124 ? step : 0)
+                let dy: CGFloat = event.keyCode == 126 ? -step : (event.keyCode == 125 ? step : 0)
+                self.selection = SelectionMath.nudged(selection, dx: dx, dy: dy, bounds: screenBounds)
+                if toolbarVisible { showToolbar() }
+                refresh()
+                scheduleOCRPrefetch()
+                return true
+            }
+            return false
+
+        default:
+            return false
+        }
+    }
+
+    /// 撤销 / 重做（工具条按钮与 ⌘Z / ⇧⌘Z 共用一条路径）
+    func undo() {
+        guard document.undo() else { return }
+        refresh()
+        refreshToolbarState()
+    }
+
+    func redo() {
+        guard document.redo() else { return }
+        refresh()
+        refreshToolbarState()
+    }
+
+    /// 工具条的复制按钮：与双击选区同样的输出路径
+    private func copyImage() {
+        performCopy()
+    }
+
+    private func cancelCurrentDrawing() {
+        if let object = drawingObject, document.selectedObject?.id == object.id {
+            document.removeSelected()
+        }
+        drawingObject = nil
+        lastPenPoint = nil
+        mode = .idle
+        refresh()
+    }
+
+    // MARK: - 工具条
+
+    private func showToolbar() {
+        guard let selection else {
+            hideToolbar()
+            return
+        }
+        let wasVisible = toolbarVisible
+        hideToolbar(keepStylePanel: false)
+
+        var actions: [ToolbarAction] = []
+        if settings.toolbar.showSelectionTool { actions.append(.select) }
+        actions.append(contentsOf: ToolbarAction.defaultActions)
+
+        let panel = CaptureToolbarPanel(actions: actions, iconSize: CGFloat(settings.toolbar.iconSize))
+        panel.onAction = { [weak self] action in self?.handle(action: action) }
+        let size = panel.frame.size
+        let screens = result.displays.map(\.quartzFrame)
+        let quartzFrame = ToolbarLayout.frame(selection: selection, size: size, screens: screens)
+        panel.setFrame(geometry.appKitRect(fromQuartz: quartzFrame), display: true)
+        panel.orderFrontRegardless()
+        toolbar = panel
+        toolbarVisible = true
+
+        if wasVisible, currentTool != .select { showStylePanel() }
+    }
+
+    private func hideToolbar(keepStylePanel: Bool = false) {
+        toolbar?.orderOut(nil)
+        toolbar?.close()
+        toolbar = nil
+        toolbarVisible = false
+        if !keepStylePanel { hideStylePanel() }
+    }
+
+    private func refreshToolbarState() {
+        toolbar?.updateActiveAction(currentTool.toolbarAction)
+    }
+
     private func handle(action: ToolbarAction) {
         // 切工具/复制/保存之前先退出选字模式：像素和标注都不动，只是摘掉选择层
         if action != .ocr, ocrOverlay != nil {
             exitOCRMode()
         }
-```
+        switch action {
+        case .select: setTool(.select)
+        case .rect: setTool(.rect)
+        case .arrow: setTool(.arrow)
+        case .pen: setTool(.pen)
+        case .undo: undo()
+        case .redo: redo()
+        case .close: finish()
+        case .copy: copyImage()
+        case .mosaic: setTool(.mosaic)
+        case .text: setTool(.text)
+        case .pin: pinImage()
+        case .ocr: runOCR()
+        case .save: saveImage()
+        default:
+            Log.capture.debug("unimplemented toolbar action: \(action.rawValue, privacy: .public)")
+        }
+    }
 
-### OCR 主流程（识别 / 选择层 / 复制 / 贴图 / 面板 / 导出）
+    // MARK: - 样式面板
 
-```swift
+    private func showStylePanel() {
+        guard let selection else { return }
+
+        // 选择工具下：只有选中文字对象时才出面板（文字内容要能改字重/字号/字体）；
+        // 其它对象不弹面板，避免「改参数顺手改掉已画对象」。
+        let tool: AnnotationTool
+        let style: AnnotationStyle
+        let targetObjectID: UUID?
+        if let editingID = editingTextID,
+           let editing = document.objects.first(where: { $0.id == editingID }) {
+            tool = .text
+            style = editing.style
+            targetObjectID = editing.id
+        } else if currentTool == .select {
+            guard let object = document.selectedObject, object.tool == .text else {
+                hideStylePanel()
+                return
+            }
+            tool = .text
+            style = object.style
+            targetObjectID = object.id
+        } else {
+            tool = currentTool
+            style = self.style(for: currentTool)
+            targetObjectID = nil
+        }
+
+        let anchorFrame: CGRect
+        if let action = tool.toolbarAction,
+           let buttonFrame = toolbar?.screenFrame(for: action) {
+            anchorFrame = buttonFrame
+        } else {
+            anchorFrame = geometry.appKitRect(fromQuartz: selection)
+        }
+
+        hideStylePanel()
+        let panel = StylePanel(tool: tool, style: style)
+        panel.onChange = { [weak self] newStyle in
+            guard let self else { return }
+            if let id = targetObjectID {
+                self.applyStyle(newStyle, toObject: id)
+            } else {
+                self.updateStyle(newStyle, for: tool)
+            }
+        }
+        let size = panel.frame.size
+        var origin = CGPoint(x: anchorFrame.minX, y: anchorFrame.minY - size.height - 6)
+        let screen = NSScreen.screens.first { $0.frame.intersects(anchorFrame) }?.frame ?? anchorFrame
+        if origin.x + size.width > screen.maxX - 8 { origin.x = screen.maxX - 8 - size.width }
+        if origin.x < screen.minX + 8 { origin.x = screen.minX + 8 }
+        if origin.y < screen.minY + 8 { origin.y = anchorFrame.maxY + 6 }
+        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
+        stylePanel = panel
+    }
+
+    /// 文字输入时按实际文字尺寸改对象矩形（不压撤销栈）
+    func resizeTextObject(id: UUID, to size: CGSize) {
+        guard var object = document.objects.first(where: { $0.id == id }) else { return }
+        object.rect.size = CGSize(width: max(20, size.width), height: max(12, size.height))
+        document.update(object)
+        refresh()
+    }
+
+    /// 编辑文字期间二级条必须一直在
+    func ensureStylePanelVisible() {
+        if stylePanel == nil { showStylePanel() }
+    }
+
+    /// 滚轮改粗细/字号：按档位跳，不需要点面板；选择工具下改当前选中的对象
+    func handleScroll(delta: CGFloat) {
+        guard delta != 0 else { return }
+
+        if currentTool == .select {
+            guard var object = document.selectedObject else { return }
+            let step = Double(delta)
+            switch object.tool {
+            case .rect, .arrow, .pen:
+                object.style.lineWidth = AnnotationStyle.steppedWidth(from: object.style.lineWidth, up: step > 0)
+            case .text:
+                object.style.fontSize = min(160, max(8, object.style.fontSize + step))
+            case .mosaic:
+                object.style.mosaicStrength = min(1, max(0.05, object.style.mosaicStrength + step * 0.05))
+            case .select:
+                return
+            }
+            document.update(object)
+            refresh()
+            return
+        }
+
+        var updated = style(for: currentTool)
+        let step = Double(delta)
+        switch currentTool {
+        case .rect, .arrow, .pen:
+            updated.lineWidth = AnnotationStyle.steppedWidth(from: updated.lineWidth, up: step > 0)
+        case .text:
+            updated.fontSize = min(160, max(8, updated.fontSize + step))
+        case .mosaic:
+            updated.mosaicStrength = min(1, max(0.05, updated.mosaicStrength + step * 0.05))
+        case .select:
+            return
+        }
+        updateStyle(updated, for: currentTool)
+        stylePanel?.update(style: updated)
+        refresh()
+    }
+
+    /// 右键 = 结束当前这次操作（文字录入 → 正在绘制 → 选中态 → 退出截图）
+    func handleRightMouseDown(at point: CGPoint) {
+        if case .drawing = mode {
+            cancelCurrentDrawing()
+            return
+        }
+        if document.selectedID != nil {
+            document.select(nil)
+            hideStylePanel()
+            return
+        }
+        finish()
+    }
+
+    /// 选中对象右上角的删除按钮（画布坐标）
+    func deleteButtonCanvasRect(for object: AnnotationObject) -> CGRect {
+        let side: CGFloat = 18
+        // 贴住旋转后的右上角
+        let corner = CGPoint(x: object.rect.maxX, y: object.rect.minY)
+        let dx = corner.x - object.center.x
+        let dy = corner.y - object.center.y
+        let cosA = cos(object.rotation)
+        let sinA = sin(object.rotation)
+        var origin = CGPoint(x: object.center.x + dx * cosA - dy * sinA + 6,
+                             y: object.center.y + dx * sinA + dy * cosA - side - 6)
+        if origin.y < 0 { origin.y += side + 12 }
+        if origin.x + side > canvasSize.width { origin.x -= side + 12 }
+        return CGRect(x: origin.x, y: origin.y, width: side, height: side)
+    }
+
+    func isPointInDeleteButton(_ canvasPoint: CGPoint) -> Bool {
+        guard currentTool == .select || currentTool == .text,
+              let object = document.selectedObject else { return false }
+        return deleteButtonCanvasRect(for: object).insetBy(dx: -3, dy: -3).contains(canvasPoint)
+    }
+
+    private func hideStylePanel() {
+        stylePanel?.orderOut(nil)
+        stylePanel?.close()
+        stylePanel = nil
+    }
+
+    // MARK: - 结果输出
+
+    private func composeFinalImage() -> CGImage? {
+        guard let selection,
+              let base = CompositeComposer.compose(selection: selection, displays: result.displays) else {
+            return nil
+        }
+        let scale = CGFloat(base.width) / max(1, selection.width)
+        return AnnotationRenderer.render(base: base,
+                                         canvasSize: selection.size,
+                                         objects: document.objects,
+                                         scale: scale)
+    }
+
+    private func performCopy() {
+        guard selection != nil else { return }
+        guard let image = composeFinalImage() else {
+            Log.output.error("compose failed: \(ErrorCode.captureFailed, privacy: .public)")
+            onError?("无法生成截图图像，请重试。")
+            return
+        }
+        do {
+            try ClipboardService.copyImage(image)
+            if settings.capture.playSoundOnCopy { NSSound(named: "Tink")?.play() }
+            Log.output.info("image copied to clipboard: \(image.width)x\(image.height)")
+            finish()
+        } catch {
+            Log.output.error("clipboard write failed: \(ErrorCode.clipboardWriteFailed, privacy: .public)")
+            onError?("复制到剪贴板失败，截图内容已保留，可重试。")
+        }
+    }
+
+    /// 「贴图」按钮：把当前选区（含标注）贴到桌面，然后结束本次截图
+    private func pinImage() {
+        guard let selection else { return }
+        guard let image = composeFinalImage() else {
+            onError?("无法生成贴图图像，请重试。")
+            return
+        }
+        // 贴图窗口落在原选区位置：选区是 quartz 坐标（y 向下），PinWindow 用 appKit 坐标。
+        let center = result.geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
+        PinManager.shared.pin(image: image, pointSize: selection.size, at: center)
+        finish()
+    }
+
     // MARK: - OCR（原截图选字）
 
     /// 「文字识别」：识别当前选区（含标注），识别完**不关截图**，在选区上铺一层可选文字。
@@ -887,6 +1883,16 @@ final class OCRMetadataStore {
             onError?("无法生成识别用图像，请重试。")
             return
         }
+        // 框完就已经悄悄算好了：直接铺层，零等待
+        if let cached = ocrPrefetched,
+           cached.token == ocrPrefetchToken,
+           cached.rect == selection {
+            ocrPrefetched = nil
+            Log.ocr.info("ocr prefetch hit")
+            presentOCR(cached.result)
+            return
+        }
+
         exitOCRMode()
 
         let pointSize = selection.size
@@ -906,8 +1912,7 @@ final class OCRMetadataStore {
                         return
                     }
                     hud.hideNow()
-                    OCRMetadataStore.shared.record(result, image: image, pointSize: pointSize, accurate: true)
-                    self.presentOCR(result, image: image)
+                    self.presentOCR(result)
                 }
             } catch {
                 await MainActor.run {
@@ -921,73 +1926,57 @@ final class OCRMetadataStore {
         }
     }
 
-    private func statusHUD() -> OCRStatusHUD {
-        if let ocrStatus { return ocrStatus }
-        let hud = OCRStatusHUD()
-        ocrStatus = hud
-        return hud
-    }
+    // MARK: - 预识别
 
-    /// 把识别结果铺成选择层；失败或空结果时不会走到这里
-    private func presentOCR(_ result: OCRResult, image: CGImage) {
-        guard let selection else { return }
-        let model = OCRSelectionModel(result: result)
-        ocrResult = result
-
-        guard let target = overlayWindows.first(where: { geometry.quartzRect(fromAppKit: $0.frame).intersects(selection) })
-                ?? overlayWindows.first,
-              let view = target.contentView as? SelectionOverlayView else { return }
-
-        let overlay = OCROverlayView(frame: .zero, model: model)
-        overlay.onCopySelection = { [weak self] in self?.copyOCRSelection() }
-        overlay.onCopyAll = { [weak self] in self?.copyAllOCRText() }
-        overlay.onPinText = { [weak self] in self?.pinOCRText() }
-        overlay.onToggleList = { [weak self] in self?.toggleOCRTextPanel() }
-        overlay.onExit = { [weak self] in self?.exitOCRMode() }
-        view.installOCROverlay(overlay, selection: selection)
-        ocrOverlay = overlay
-        target.makeKey()
-        target.makeFirstResponder(view)
-
-        // 「文字列表」小按钮贴在选区右上角外沿，随时能展开面板
-        let chip = ocrChip ?? makeOCRListChip()
-        ocrChip = chip
-        let appKitSelection = geometry.appKitRect(fromQuartz: selection)
-        chip.setFrameOrigin(CGPoint(x: appKitSelection.minX, y: appKitSelection.maxY + 8))
-        chip.orderFrontRegardless()
-
-        let hud = statusHUD()
-        let hint = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
-        hud.show("拖选文字，⌘C 复制", near: hint, autoHide: 2.2)
-        Log.ocr.info("ocr overlay ready: chars=\(model.chars.count, privacy: .public) lines=\(result.lines.count, privacy: .public)")
-    }
-
-    private func makeOCRListChip() -> OCRListChip {
-        let chip = OCRListChip()
-        chip.onToggle = { [weak self] in self?.toggleOCRTextPanel() }
-        return chip
-    }
-
-    /// Esc / 切工具 / 结束截图时摘掉选择层；原截图与标注原样保留
-    func exitOCRMode() {
-        if let overlay = ocrOverlay {
-            (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+    /// 选区定下来就排一次后台识别；同一时刻只跑一个，新的覆盖旧的，结果只留最新的那次
+    private func scheduleOCRPrefetch() {
+        guard let selection, selection.width >= 2, selection.height >= 2 else {
+            ocrPrefetched = nil
+            return
         }
-        ocrOverlay = nil
-        ocrResult = nil
-        if let panel = ocrPanel {
-            panel.orderOut(nil)
-        }
-        ocrChip?.orderOut(nil)
-        ocrStatus?.hideNow()
-        Log.ocr.info("ocr mode exited")
+        guard let image = composeFinalImage() else { return }
+        ocrPrefetchToken += 1
+        ocrPendingJob = OCRJob(token: ocrPrefetchToken,
+                               image: image,
+                               rect: selection,
+                               pointSize: selection.size)
+        if ocrPrefetched?.token != ocrPrefetchToken { ocrPrefetched = nil }
+        startOCRPrefetchIfIdle()
     }
 
+    private func startOCRPrefetchIfIdle() {
+        guard !ocrPrefetching, let job = ocrPendingJob else { return }
+        ocrPendingJob = nil
+        ocrPrefetching = true
+        // 低优先级：Vision 不能取消，那就让它慢慢跑，别跟画标注抢 CPU
+        let started = Date()
+        Task { [weak self] in
+            guard let self else { return }
+            let result = try? await VisionOCRProvider(qos: .utility).recognize(image: job.image, options: OCROptions())
+            await MainActor.run {
+                let cost = Int(Date().timeIntervalSince(started) * 1000)
+                Log.ocr.info("prefetch done: \(cost, privacy: .public)ms lines=\(result?.lines.count ?? -1, privacy: .public)")
+                if let result, job.token == self.ocrPrefetchToken {
+                    self.ocrPrefetched = OCRPrefetched(token: job.token,
+                                                       rect: job.rect,
+                                                       pointSize: job.pointSize,
+                                                       result: result)
+                }
+                self.ocrPrefetching = false
+                self.startOCRPrefetchIfIdle()
+            }
+        }
+    }
+```
+
+## CaptureSession 复制 / 贴图 / 导出（同上文件）
+
+```swift
     // MARK: - OCR 复制 / 贴图 / 面板
 
     private func copyOCRSelection() {
         guard let overlay = ocrOverlay else { return }
-        let text = overlay.selectedText
+        let text = overlay.selectedTextReflowed
         guard !text.isEmpty else {
             let anchor = selection.map { geometry.appKitPoint(fromQuartz: CGPoint(x: $0.minX, y: $0.maxY)) } ?? .zero
             statusHUD().show("先选中文字再复制", near: anchor, autoHide: 1.4)
@@ -1001,7 +1990,7 @@ final class OCRMetadataStore {
 
     private func copyAllOCRText() {
         guard let overlay = ocrOverlay else { return }
-        let text = overlay.allText
+        let text = overlay.allTextReflowed
         guard !text.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -1023,13 +2012,13 @@ final class OCRMetadataStore {
     private func pinOCRText() {
         let text: String
         if let overlay = ocrOverlay, !overlay.selectedText.isEmpty {
-            text = overlay.selectedText
+            text = overlay.selectedTextReflowed
         } else if let panel = ocrPanel,
                   let selected = panel.textView?.selectedRange(), selected.length > 0,
                   let panelText = panel.textView?.string as NSString? {
             text = panelText.substring(with: selected)
         } else {
-            text = ocrOverlay?.allText ?? ""
+            text = ocrOverlay?.allTextReflowed ?? ""
         }
         guard !text.isEmpty, let selection else { return }
         var style = AnnotationStyle.default(for: .text)
@@ -1048,7 +2037,7 @@ final class OCRMetadataStore {
         }
         let panel = ocrPanel ?? makeOCRTextPanel()
         ocrPanel = panel
-        panel.configure(result: result)
+        panel.configure(result: result, text: ocrOverlay?.allTextReflowed ?? result.text)
         panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
         panel.orderFrontRegardless()
         panel.makeKey()
@@ -1108,51 +2097,3 @@ final class OCRMetadataStore {
         }
     }
 ```
-
-### 键盘优先（⌘C / ⌘A / Esc）
-
-```swift
-        // OCR 选字模式优先吃这三个键，退出后一切照旧
-        if isOCRMode {
-```
-
-### finish() 清理
-
-```swift
-        exitOCRMode()
-        ocrPanel?.orderOut(nil)
-        ocrPanel?.close()
-        ocrPanel = nil
-        ocrChip?.orderOut(nil)
-        ocrChip?.close()
-        ocrChip = nil
-        ocrStatus?.orderOut(nil)
-        ocrStatus = nil
-```
-
-## SelectionOverlayView 挂载方法
-
-`looklook/Capture/SelectionOverlayView.swift`
-
-```swift
-    // MARK: - OCR 文字选择层
-
-    /// 把 OCR 选择层铺在选区上；坐标换算只在这里做一次，选择层自己只认归一化坐标
-    func installOCROverlay(_ overlay: NSView, selection: CGRect) {
-        overlay.frame = localRect(selection)
-        addSubview(overlay)
-        needsDisplay = true
-    }
-
-    func removeOCROverlay(_ overlay: NSView) {
-        overlay.removeFromSuperview()
-        needsDisplay = true
-    }
-```
-
-## 自检与测试入口
-
-- `looklook/App/OCRSelfTest.swift`：`--selftest-ocr`（固定样本识别）、`--selftest-ocr-ui`（选字层渲染到原图）
-- `Tests/OCRTests.swift`：7 项识别测试
-- `Tests/OCRSelectionTests.swift`：10 项选字测试
-- `tools/make-ocr-fixtures.swift`：生成固定样本

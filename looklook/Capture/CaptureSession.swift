@@ -44,6 +44,24 @@ final class CaptureSession {
     private var ocrStatus: OCRStatusHUD?
     private var ocrResult: OCRResult?
     private var ocrChip: OCRListChip?
+
+    // MARK: 后台预识别（框完就悄悄算，点 OCR 直接用）
+    private struct OCRJob {
+        let token: Int
+        let image: CGImage
+        let rect: CGRect
+        let pointSize: CGSize
+    }
+    private struct OCRPrefetched {
+        let token: Int
+        let rect: CGRect
+        let pointSize: CGSize
+        let result: OCRResult
+    }
+    private var ocrPendingJob: OCRJob?
+    private var ocrPrefetching = false
+    private var ocrPrefetchToken = 0
+    private var ocrPrefetched: OCRPrefetched?
     var isOCRMode: Bool { ocrOverlay != nil }
     private var drawingObject: AnnotationObject?
     private var styles: [AnnotationTool: AnnotationStyle] = [:]
@@ -102,6 +120,7 @@ final class CaptureSession {
            let clamped = SelectionMath.clamped(saved, to: screenBounds) {
             selection = clamped
             showToolbar()
+            scheduleOCRPrefetch()
         } else {
             UserDefaults.standard.removeObject(forKey: Self.lastSelectionKey)
         }
@@ -390,6 +409,11 @@ final class CaptureSession {
     func handleMouseUp(at point: CGPoint) {
         var wasCreatingSelection = false
         if case .creatingSelection = mode { wasCreatingSelection = true }
+        var wasAdjustingSelection = wasCreatingSelection
+        switch mode {
+        case .resizingSelection, .movingSelection: wasAdjustingSelection = true
+        default: break
+        }
         var wasDrawing = false
         if case .drawing = mode { wasDrawing = true }
 
@@ -426,6 +450,11 @@ final class CaptureSession {
             hideStylePanel()
         }
         refresh()
+
+        // 框选完成或调过框：悄悄识别一次，用户点 OCR 时零等待
+        if wasAdjustingSelection {
+            scheduleOCRPrefetch()
+        }
     }
 
     func handleMouseMoved(at point: CGPoint) {
@@ -690,6 +719,7 @@ final class CaptureSession {
                 self.selection = SelectionMath.nudged(selection, dx: dx, dy: dy, bounds: screenBounds)
                 if toolbarVisible { showToolbar() }
                 refresh()
+                scheduleOCRPrefetch()
                 return true
             }
             return false
@@ -996,6 +1026,16 @@ final class CaptureSession {
             onError?("无法生成识别用图像，请重试。")
             return
         }
+        // 框完就已经悄悄算好了：直接铺层，零等待
+        if let cached = ocrPrefetched,
+           cached.token == ocrPrefetchToken,
+           cached.rect == selection {
+            ocrPrefetched = nil
+            Log.ocr.info("ocr prefetch hit")
+            presentOCR(cached.result)
+            return
+        }
+
         exitOCRMode()
 
         let pointSize = selection.size
@@ -1015,8 +1055,7 @@ final class CaptureSession {
                         return
                     }
                     hud.hideNow()
-                    OCRMetadataStore.shared.record(result, image: image, pointSize: pointSize, accurate: true)
-                    self.presentOCR(result, image: image)
+                    self.presentOCR(result)
                 }
             } catch {
                 await MainActor.run {
@@ -1030,6 +1069,48 @@ final class CaptureSession {
         }
     }
 
+    // MARK: - 预识别
+
+    /// 选区定下来就排一次后台识别；同一时刻只跑一个，新的覆盖旧的，结果只留最新的那次
+    private func scheduleOCRPrefetch() {
+        guard let selection, selection.width >= 2, selection.height >= 2 else {
+            ocrPrefetched = nil
+            return
+        }
+        guard let image = composeFinalImage() else { return }
+        ocrPrefetchToken += 1
+        ocrPendingJob = OCRJob(token: ocrPrefetchToken,
+                               image: image,
+                               rect: selection,
+                               pointSize: selection.size)
+        if ocrPrefetched?.token != ocrPrefetchToken { ocrPrefetched = nil }
+        startOCRPrefetchIfIdle()
+    }
+
+    private func startOCRPrefetchIfIdle() {
+        guard !ocrPrefetching, let job = ocrPendingJob else { return }
+        ocrPendingJob = nil
+        ocrPrefetching = true
+        // 低优先级：Vision 不能取消，那就让它慢慢跑，别跟画标注抢 CPU
+        let started = Date()
+        Task { [weak self] in
+            guard let self else { return }
+            let result = try? await VisionOCRProvider(qos: .utility).recognize(image: job.image, options: OCROptions())
+            await MainActor.run {
+                let cost = Int(Date().timeIntervalSince(started) * 1000)
+                Log.ocr.info("prefetch done: \(cost, privacy: .public)ms lines=\(result?.lines.count ?? -1, privacy: .public)")
+                if let result, job.token == self.ocrPrefetchToken {
+                    self.ocrPrefetched = OCRPrefetched(token: job.token,
+                                                       rect: job.rect,
+                                                       pointSize: job.pointSize,
+                                                       result: result)
+                }
+                self.ocrPrefetching = false
+                self.startOCRPrefetchIfIdle()
+            }
+        }
+    }
+
     private func statusHUD() -> OCRStatusHUD {
         if let ocrStatus { return ocrStatus }
         let hud = OCRStatusHUD()
@@ -1038,7 +1119,7 @@ final class CaptureSession {
     }
 
     /// 把识别结果铺成选择层；失败或空结果时不会走到这里
-    private func presentOCR(_ result: OCRResult, image: CGImage) {
+    private func presentOCR(_ result: OCRResult) {
         guard let selection else { return }
         let model = OCRSelectionModel(result: result)
         ocrResult = result
@@ -1096,7 +1177,7 @@ final class CaptureSession {
 
     private func copyOCRSelection() {
         guard let overlay = ocrOverlay else { return }
-        let text = overlay.selectedText
+        let text = overlay.selectedTextReflowed
         guard !text.isEmpty else {
             let anchor = selection.map { geometry.appKitPoint(fromQuartz: CGPoint(x: $0.minX, y: $0.maxY)) } ?? .zero
             statusHUD().show("先选中文字再复制", near: anchor, autoHide: 1.4)
@@ -1110,7 +1191,7 @@ final class CaptureSession {
 
     private func copyAllOCRText() {
         guard let overlay = ocrOverlay else { return }
-        let text = overlay.allText
+        let text = overlay.allTextReflowed
         guard !text.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -1132,13 +1213,13 @@ final class CaptureSession {
     private func pinOCRText() {
         let text: String
         if let overlay = ocrOverlay, !overlay.selectedText.isEmpty {
-            text = overlay.selectedText
+            text = overlay.selectedTextReflowed
         } else if let panel = ocrPanel,
                   let selected = panel.textView?.selectedRange(), selected.length > 0,
                   let panelText = panel.textView?.string as NSString? {
             text = panelText.substring(with: selected)
         } else {
-            text = ocrOverlay?.allText ?? ""
+            text = ocrOverlay?.allTextReflowed ?? ""
         }
         guard !text.isEmpty, let selection else { return }
         var style = AnnotationStyle.default(for: .text)
@@ -1157,7 +1238,7 @@ final class CaptureSession {
         }
         let panel = ocrPanel ?? makeOCRTextPanel()
         ocrPanel = panel
-        panel.configure(result: result)
+        panel.configure(result: result, text: ocrOverlay?.allTextReflowed ?? result.text)
         panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
         panel.orderFrontRegardless()
         panel.makeKey()
