@@ -1,0 +1,46 @@
+import CoreGraphics
+import Foundation
+
+/// 一行识别结果。坐标沿用 Vision 的归一化约定：原点左下、y 向上。
+struct OCRLine: Codable, Equatable {
+    let text: String
+    let confidence: Float
+    let boundingBox: CGRect
+}
+
+/// 一次识别的完整结果。`text` 是按阅读顺序拼好的全文，`lines` 保留逐行位置。
+struct OCRResult: Codable, Equatable {
+    let text: String
+    let lines: [OCRLine]
+    let languages: [String]
+    let duration: TimeInterval
+    let imageSize: CGSize
+
+    var isEmpty: Bool { lines.isEmpty }
+}
+
+/// 识别参数。`minimumTextHeight` 是**相对图像高度的比例**（0…1），不是点数——
+/// 基线里记过一次把 8 当点数传进去、结果一行都识别不出来的坑。
+struct OCROptions {
+    var languages: [String] = ["zh-Hans", "zh-Hant", "en-US"]
+    var accurate: Bool = true
+    /// 0 表示不设，交给 Vision 默认策略
+    var minimumTextHeight: CGFloat = 0
+}
+
+enum OCRError: LocalizedError {
+    case noText
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noText: return "这块区域里没有识别到文字。"
+        case let .failed(reason): return "文字识别失败：\(reason)"
+        }
+    }
+}
+
+/// OCR 能力入口。第一版只有 Vision 离线实现；之后要换引擎（或加云端）只换这一层。
+protocol OCRProvider {
+    func recognize(image: CGImage, options: OCROptions) async throws -> OCRResult
+}

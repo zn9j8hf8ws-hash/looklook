@@ -100,3 +100,18 @@
 | `docs/P3_IMPLEMENTATION_REPORT.md` | **DONE** | — |
 
 **P3 = PASS**（2026-12-04）。跨 Space 跟随、全屏应用之上经用户真机验收通过；跨显示器因无外接屏，用户明确本轮不测，记 N/A 并入多屏阶段。`.text`/`.file` 内容视图未做，不属 §6 退出条件。tag `p3-pin-core`、`p3-code-complete`、`p3-done`。
+
+## P4 状态（2026-12-04）
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| OCRProvider + Vision 离线识别 | **DONE** | 3 个固定样本 PASS，`docs/P4_OCR_SAMPLE_RESULTS.md` |
+| 语言 / 精度选项 | **DONE** | 结果窗口下拉切换，重识别 |
+| 结果窗口（编辑/选中/复制/导出 TXT·MD） | **DONE** | 原生 NSTextView；待用户真机验收 |
+| 失败保留原截图 | **CODE COMPLETE** | 覆盖层不关闭；待真机验证 |
+| 文字贴图（双击编辑、滚轮滚动、⌘缩放、⌥透明） | **CODE COMPLETE** | `PinTextView` + 1 项单测；待真机验收 |
+| 结构化元数据（JSONL） | **DONE** | `OCRMetadataStore`，含原图 SHA256 指纹 |
+| 固定样本集 | **DONE** | `Tests/Fixtures/ocr` + `tools/make-ocr-fixtures.swift` |
+| `docs/P4_IMPLEMENTATION_REPORT.md` | **DONE** | — |
+
+全量单测 75 项通过。**P4 = CODE COMPLETE，待真机验收**（结果窗口交互、失败保留、双击分离、文字贴图编辑）。

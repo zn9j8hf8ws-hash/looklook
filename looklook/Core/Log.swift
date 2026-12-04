@@ -10,6 +10,7 @@ enum Log {
     static let settings = Logger(subsystem: subsystem, category: "settings")
     static let hotkey = Logger(subsystem: subsystem, category: "hotkey")
     static let output = Logger(subsystem: subsystem, category: "output")
+    static let ocr = Logger(subsystem: subsystem, category: "ocr")
 }
 
 enum ErrorCode {

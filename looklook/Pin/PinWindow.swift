@@ -14,6 +14,7 @@ final class PinWindow: NSPanel {
     let baseSize: CGSize
 
     private var imageView: PinImageView?
+    private var textView: PinTextView?
 
     init(content: PinContent, baseSize: CGSize, frame: CGRect) {
         self.content = content
@@ -34,11 +35,21 @@ final class PinWindow: NSPanel {
         hidesOnDeactivate = false
         animationBehavior = .none
 
-        let view = PinImageView(frame: CGRect(origin: .zero, size: frame.size), window: self)
-        contentView = view
-        imageView = view
-        applyScale(1)
-        view.needsDisplay = true
+        let bounds = CGRect(origin: .zero, size: frame.size)
+        switch content {
+        case .image:
+            let view = PinImageView(frame: bounds, window: self)
+            contentView = view
+            imageView = view
+        case let .text(text, style):
+            let view = PinTextView(frame: bounds, window: self, text: text, style: style)
+            contentView = view
+            textView = view
+        case let .file(url):
+            let view = PinFileView(frame: bounds, window: self, url: url)
+            contentView = view
+        }
+        contentView?.needsDisplay = true
     }
 
     override var canBecomeKey: Bool { true }
@@ -61,6 +72,12 @@ final class PinWindow: NSPanel {
 
     func applyScale(_ newScale: CGFloat) {
         let clamped = min(PinGeometry.maxScale, max(PinGeometry.minScale, newScale))
+        // 文字贴图改字号重排，不拉伸窗口
+        if let textView {
+            scale = clamped
+            textView.setDisplayScale(clamped)
+            return
+        }
         guard let currentFrame = contentView?.window?.frame else { return }
         let anchorX = currentFrame.minX
         let anchorY = currentFrame.maxY
@@ -146,4 +163,44 @@ final class PinImageView: NSView {
     @objc private func closePin() { PinManager.shared.close(pin) }
     @objc private func copyPin() { PinManager.shared.copyImage(of: pin) }
     @objc private func closeAll() { PinManager.shared.closeAll() }
+}
+
+
+/// 文件贴图（预留）：只显示图标与文件名，不把文件内容画出来。
+final class PinFileView: NSView {
+
+    private unowned let pin: PinWindow
+    private let url: URL
+
+    init(frame: CGRect, window: PinWindow, url: URL) {
+        self.pin = window
+        self.url = url
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.textBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
+        let name = url.lastPathComponent as NSString
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13),
+            .foregroundColor: NSColor.labelColor
+        ]
+        let size = name.size(withAttributes: attrs)
+        name.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2),
+                  withAttributes: attrs)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pin.orderFrontRegardless()
+        pin.makeKey()
+        if event.clickCount == 2 {
+            PinManager.shared.close(pin)
+            return
+        }
+        pin.performDrag(with: event)
+    }
 }

@@ -42,6 +42,33 @@ final class PinManager {
         return window
     }
 
+    /// 贴一段文字（OCR 结果、剪贴板文字）：排版走 TextKit，不烧成位图
+    @discardableResult
+    func pin(text: String, style: AnnotationStyle, at point: CGPoint? = nil) -> PinWindow? {
+        let content = TextLayoutEngine.measure(text: text, style: style, mode: .autoWidth)
+        let width = min(ceil(content.width) + PinTextView.padding * 2, PinTextView.maxWidth + PinTextView.padding * 2)
+        let height = min(ceil(content.height) + PinTextView.padding * 2, PinTextView.maxHeight)
+        guard width > 1, height > 1 else { return nil }
+        if pins.isEmpty { cascadeIndex = 0 }
+
+        let screen = NSScreen.screens.first { $0.frame.contains(point ?? NSEvent.mouseLocation) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = CGSize(width: width, height: height)
+        let base = point ?? NSEvent.mouseLocation
+        let origin = PinGeometry.cascaded(PinGeometry.origin(centeredAt: base, size: size, in: visible),
+                                          index: cascadeIndex, size: size, in: visible)
+        cascadeIndex += 1
+
+        let window = PinWindow(content: .text(text, style),
+                               baseSize: size,
+                               frame: CGRect(origin: origin, size: size))
+        window.ignoresMouseEvents = isClickThrough
+        window.orderFrontRegardless()
+        pins.append(window)
+        Log.capture.info("text pin created: total=\(self.pins.count)")
+        return window
+    }
+
     /// 贴本地图片文件（支持多选）：按像素尺寸换算成点，避免 Retina 下被放大成两倍
     @discardableResult
     func pinImageFiles(_ urls: [URL], at point: CGPoint? = nil) -> Int {

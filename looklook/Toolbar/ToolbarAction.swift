@@ -93,7 +93,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     /// 是否已在本阶段实现。未实现的按钮置灰，不做假动作。
     var isImplementedInCurrentStage: Bool {
         switch self {
-        case .select, .rect, .arrow, .pen, .mosaic, .text,
+        case .select, .rect, .arrow, .pen, .mosaic, .text, .ocr,
              .undo, .redo, .close, .pin, .save, .copy:
             return true
         default: return false

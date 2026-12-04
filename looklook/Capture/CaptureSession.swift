@@ -38,6 +38,7 @@ final class CaptureSession {
     private var toolbar: CaptureToolbarPanel?
     private var stylePanel: StylePanel?
     private var didFinish = false
+    private var ocrTask: Task<Void, Never>?
     private var drawingObject: AnnotationObject?
     private var styles: [AnnotationTool: AnnotationStyle] = [:]
     private var lastPenPoint: CGPoint?
@@ -746,6 +747,7 @@ final class CaptureSession {
         case .mosaic: setTool(.mosaic)
         case .text: setTool(.text)
         case .pin: pinImage()
+        case .ocr: runOCR()
         case .save: saveImage()
         default:
             Log.capture.debug("unimplemented toolbar action: \(action.rawValue, privacy: .public)")
@@ -947,6 +949,41 @@ final class CaptureSession {
         let center = result.geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
         PinManager.shared.pin(image: image, pointSize: selection.size, at: center)
         finish()
+    }
+
+    // MARK: - OCR
+
+    /// 「文字识别」：识别当前选区（含标注），成功后开结果窗口并结束截图；失败保留截图可重试。
+    private func runOCR() {
+        guard ocrTask == nil else { return }
+        guard let selection, let image = composeFinalImage() else {
+            onError?("无法生成识别用图像，请重试。")
+            return
+        }
+        let pointSize = selection.size
+        Log.ocr.info("ocr start: \(Int(pointSize.width))x\(Int(pointSize.height))")
+
+        let controller = OCRResultWindowController.shared
+
+        ocrTask = Task { [weak self] in
+            do {
+                let result = try await VisionOCRProvider().recognize(image: image, options: OCROptions())
+                await MainActor.run {
+                    guard let self else { return }
+                    self.ocrTask = nil
+                    controller.show(result: result, image: image, pointSize: pointSize)
+                    self.finish()
+                }
+            } catch {
+                await MainActor.run {
+                    guard let self else { return }
+                    self.ocrTask = nil
+                    let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    Log.ocr.error("ocr failed: \(message, privacy: .public)")
+                    self.onError?(message)
+                }
+            }
+        }
     }
 
     private func saveImage() {

@@ -168,6 +168,24 @@ final class PinManagerTests: XCTestCase {
         XCTAssertEqual(manager.count, 0)
     }
 
+    func testTextPinUsesTextContentAndZoomsByFont() throws {
+        let manager = PinManager.shared
+        manager.closeAll()
+        var style = AnnotationStyle.default(for: .text)
+        style.fontSize = 14
+        let pin = try XCTUnwrap(manager.pin(text: "文字贴图\n第二行", style: style, at: CGPoint(x: 600, y: 600)))
+        guard case let .text(text, _) = pin.content else {
+            return XCTFail("文字贴图的内容必须是 .text，不能是位图")
+        }
+        XCTAssertEqual(text, "文字贴图\n第二行")
+        let before = pin.frame.width
+        pin.applyScale(2)
+        XCTAssertEqual(pin.scale, 2, accuracy: 0.001)
+        XCTAssertGreaterThan(pin.frame.width, before, "字号放大后窗口要跟着变宽")
+        manager.closeAll()
+        XCTAssertEqual(manager.count, 0)
+    }
+
     func testInvalidSizeIsRejected() throws {
         let image = try XCTUnwrap(makeImage())
         let manager = PinManager.shared
