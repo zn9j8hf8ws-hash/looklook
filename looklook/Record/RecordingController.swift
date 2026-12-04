@@ -240,6 +240,8 @@ final class RecordingController {
     func beginForSelfTest(region: CGRect, seconds: TimeInterval, completion: @escaping (URL?) -> Void) {
         guard !isBusy else { completion(nil); return }
         autoReveal = false
+        audioSetup = RecordingSession.AudioSetup(system: true,
+                                                 microphone: MicrophoneCapture.authorizationStatus == .authorized)
         testCompletion = completion
         prepare(region: region, countdown: 0)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
