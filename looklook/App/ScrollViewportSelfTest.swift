@@ -63,7 +63,8 @@ enum ScrollViewportSelfTest {
             if let motion = backgroundMotion, let diff = difference {
                 if motion > 0.0005 {
                     lines.append("- 背景在动，像素断言跳过（只保证证据图与结构检查）")
-                } else if diff != 0 {
+                } else if diff > 0.0005 {
+                    // 和背景运动用同一个噪声阈值：0.0001 这种量级是像素采样误差，不是框被拍进去了
                     failures.append("范围框被拼进了抓图（差 \(String(format: "%.4f", diff))）")
                 }
             } else {

@@ -153,7 +153,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
         content.orientation = .vertical
         content.alignment = .leading
-        content.spacing = 22
+        content.spacing = 28
         content.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 24, right: 24)
         content.translatesAutoresizingMaskIntoConstraints = false
 
@@ -257,7 +257,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let header = NSStackView(views: [heading(currentPage.title), note(currentPage.subtitle)])
         header.orientation = .vertical
         header.alignment = .leading
-        header.spacing = 4
+        header.spacing = 6
         append(header)
 
         switch currentPage {
@@ -595,12 +595,8 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         return label
     }
 
-    private func note(_ text: String) -> NSTextField {
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: 11)
-        label.textColor = .secondaryLabelColor
-        label.preferredMaxLayoutWidth = 480
-        return label
+    private func note(_ text: String) -> NSView {
+        SettingsInfoLabel(text: text, width: 440)
     }
 
     private func row(_ title: String, _ detail: String?, control: NSView) -> NSView {
@@ -614,7 +610,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let texts = NSStackView(views: [titleLabel])
         texts.orientation = .vertical
         texts.alignment = .leading
-        texts.spacing = 2
+        texts.spacing = 5
         if let detail {
             let label = NSTextField(wrappingLabelWithString: detail)
             label.font = Theme.Typography.caption
@@ -635,13 +631,9 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let texts = NSStackView(views: [titleLabel])
         texts.orientation = .vertical
         texts.alignment = .leading
-        texts.spacing = 2
+        texts.spacing = 5
         if let detail {
-            let label = NSTextField(wrappingLabelWithString: detail)
-            label.font = .systemFont(ofSize: 11)
-            label.textColor = .secondaryLabelColor
-            label.preferredMaxLayoutWidth = 224
-            texts.addArrangedSubview(label)
+            texts.addArrangedSubview(SettingsInfoLabel(text: detail, width: 224))
         }
         texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let spacer = NSView()
@@ -685,6 +677,45 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     }
 }
 
+/// 设置里的说明文字：自绘多行文本。
+///
+/// NSTextField + 段落行距在自动布局里算不准高度，多行会被裁掉一行（P7 实测），
+/// 所以这里自己按 boundingRect 量高度，行距、换行都在自己手里。
+final class SettingsInfoLabel: NSView {
+
+    private let attributed: NSAttributedString
+    private let maxWidth: CGFloat
+
+    init(text: String, width: CGFloat, font: NSFont = Theme.Typography.caption,
+         color: NSColor = Theme.Palette.textSecondary, lineSpacing: CGFloat = 3) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        paragraph.lineBreakMode = .byWordWrapping
+        self.attributed = NSAttributedString(string: text, attributes: [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ])
+        self.maxWidth = width
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override var intrinsicContentSize: NSSize {
+        let bounds = attributed.boundingRect(with: NSSize(width: maxWidth, height: .greatestFiniteMagnitude),
+                                             options: [.usesLineFragmentOrigin])
+        return NSSize(width: maxWidth, height: ceil(bounds.height))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        attributed.draw(with: NSRect(x: 0, y: 0, width: maxWidth, height: bounds.height),
+                        options: [.usesLineFragmentOrigin])
+    }
+}
+
 /// 设置行：单独的类型只为让 `append` 认出「这是设置行，该进卡片」
 final class SettingsRowView: NSStackView {}
 
@@ -703,8 +734,8 @@ final class SettingsCardView: NSView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14)
         ])
@@ -721,7 +752,7 @@ final class SettingsCardView: NSView {
             stack.addArrangedSubview(line)
         }
         row.translatesAutoresizingMaskIntoConstraints = false
-        row.edgeInsets = NSEdgeInsets(top: 11, left: 0, bottom: 11, right: 0)
+        row.edgeInsets = NSEdgeInsets(top: 18, left: 0, bottom: 18, right: 0)
         stack.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         rowCount += 1

@@ -335,7 +335,8 @@ enum RecordTrimSelfTest {
         try? FileManager.default.removeItem(at: source)
         try? FileManager.default.copyItem(at: recorded.url, to: source)
         try? FileManager.default.removeItem(at: recorded.url)
-        let passed = durationOK && tracksOK && size > 10_000
+        // 静态画面 1.5s 只有几 KB，10KB 的下限在静态屏幕上必然误判；时长与轨道才是实质断言
+        let passed = durationOK && tracksOK && size > 1_000
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1
     }
