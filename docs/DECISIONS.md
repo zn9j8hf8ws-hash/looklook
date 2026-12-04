@@ -494,3 +494,21 @@ HUD 是独立置顶面板，`windowNumber` 交给 `SCContentFilter(excludingWind
 代价与教训：`show()` 兼管文案和显隐，让「谁最后调用谁说了算」变成隐式契约，一次性 UI 状态也被写成了副作用。凡是「显示文案」和「显示控件」混在一个方法里，都要怀疑一遍。回归测试 `testHUDShowsAnnotateWhenCaptureStarts` 锁住「改文案不能把按钮藏回去」。
 
 同时补了两条实拍自检，避免再靠离屏渲染自证：`--selftest-annotate-pad`（向浮层喂合成鼠标事件，截浮层窗口数红像素）、`--selftest-record-live-shot`（真起一次录制，1.4s 与 2.6s 各整屏截一张，第二张进标注态画一条箭头），出图 `record-live-screen.png` / `record-live-annotate.png`。
+
+## D-070 标注画在了相反位置：flipped 视图里多翻了一次 y（2026-12-04）
+
+用户反馈「标注里面的操作是相反的」。真因在 `AnnotationPadView.drawMark`：视图 `isFlipped = true`，而注释里按「CGContext 仍是 y 向上」的假设又 `translate/scaleBy(1,-1)` 翻了一次。
+
+实测两条事实（`--selftest-view-coords`）：
+
+- `view.convert(CGPoint(x: 0, y: 40), from: nil)` 在 300 高的 flipped 视图里返回 **y = 260** —— 窗口坐标确实会被翻成视图的 y 向下坐标。
+- flipped 视图 `draw()` 里的 CGContext 已经是 y 向下，**不需要再翻**。
+
+所以鼠标点（正确）被翻成视图坐标后，绘制阶段又翻回去，屏幕上看到的就是上下镜像：鼠标在上、线画在下。成片走的是 `RecordingAnnotationStore.rasterize`（只翻一次），一直是正的——即「预览反、成片正」，两边不一致。
+
+修法：`drawMark` 去掉多余翻转，直接把标注按视图坐标画。代价：这类坐标系问题没有任何编译期保护，只能靠「按窗口坐标喂事件 + 截图量像素」验证，所以补了两道闸：
+
+- `--selftest-annotate-pad` 现在不只数红像素，还会比较画布右上角（鼠标终点）与左下角（起点）的像素密度，要求尖端落在终点：`head=516 tail=315`（1.64 倍）。
+- `RecordingMarkTests.testRasterizeKeepsOrientation`：成片位图里 start→end 对角线上有像素、上下镜像位置必须为 0。
+
+`--selftest-view-coords` 保留为坐标事实的探针，怀疑 AppKit 行为时直接跑它，不要再靠推理。

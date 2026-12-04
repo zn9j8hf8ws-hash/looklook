@@ -123,4 +123,36 @@ final class RecordingMarkTests: XCTestCase {
         hud.hideControls()
         XCTAssertFalse(hud.controlsVisible)
     }
+
+    /// 成片位图的方向：内容必须落在 start→end 这条对角线上，上下镜像后的位置必须是空的
+    func testRasterizeKeepsOrientation() throws {
+        let mark = RecordingMark(kind: .arrow,
+                                 start: CGPoint(x: 20, y: 20), end: CGPoint(x: 180, y: 160),
+                                 color: .systemRed, lineWidth: 4)
+        let size = CGSize(width: 200, height: 200)
+        let image = try XCTUnwrap(RecordingAnnotationStore.rasterize(mark, size: size, scale: 1))
+
+        let width = 200, height = 200
+        var data = [UInt8](repeating: 0, count: width * height * 4)
+        CIContext().render(image, toBitmap: &data, rowBytes: width * 4,
+                           bounds: CGRect(x: 0, y: 0, width: width, height: height),
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+
+        func redCount(cx: Int, cy: Int, radius: Int = 10) -> Int {
+            var count = 0
+            for y in max(0, cy - radius)...min(height - 1, cy + radius) {
+                for x in max(0, cx - radius)...min(width - 1, cx + radius) {
+                    let index = (y * width + x) * 4
+                    if data[index] > 150, data[index + 1] < 110, data[index + 2] < 110 { count += 1 }
+                }
+            }
+            return count
+        }
+
+        XCTAssertGreaterThan(redCount(cx: 180, cy: 160), 0, "终点附近应有标注")
+        XCTAssertGreaterThan(redCount(cx: 20, cy: 20), 0, "起点附近应有标注")
+        // 上下镜像后的两个位置必须是空的：y=160 镜像到 y=40，y=20 镜像到 y=180
+        XCTAssertEqual(redCount(cx: 180, cy: 40), 0, "标注被上下镜像了")
+        XCTAssertEqual(redCount(cx: 20, cy: 180), 0, "标注被上下镜像了")
+    }
 }

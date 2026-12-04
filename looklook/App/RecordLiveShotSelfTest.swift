@@ -39,7 +39,9 @@ enum RecordLiveShotSelfTest {
             RecordingController.shared.toggleAnnotationModeForSelfTest()
             guard let pad = RecordingController.shared.annotationPadForSelfTest,
                   let view = pad.contentView as? AnnotationPadView else { return }
-            func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+            // 传进来的是视图坐标（y 向下），转成窗口坐标（y 向上）再合成事件
+            func send(_ type: NSEvent.EventType, _ viewPoint: CGPoint) {
+                let point = CGPoint(x: viewPoint.x, y: view.bounds.height - viewPoint.y)
                 guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                                                      timestamp: ProcessInfo.processInfo.systemUptime,
                                                      windowNumber: pad.windowNumber, context: nil,

@@ -156,3 +156,11 @@
 - `build/evidence/hud-live-crop.png`、`hud-live-annotate-crop.png`：同上两张的 HUD 局部放大。
 
 回归测试 `RecordingMarkTests` 增至 8 项，其中 `testHUDShowsAnnotateWhenCaptureStarts` 锁「改文案不能把暂停/标注藏回去」，`testHUDHidesControlsDuringCountdown` 锁倒计时只留停止/丢弃。全量 121 项通过。
+
+## 4.7 标注方向修复：预览上下镜像（2026-12-04）
+
+用户反馈「标注里面的操作是相反的」。这是一次坐标系双翻转：flipped 视图里鼠标点已转成 y 向下，绘制时又手动 `scaleBy(x: 1, y: -1)`，屏幕上标注相对鼠标上下镜像。成片合成路径只翻一次，一直是对的，所以现场表现是「录制时看着反、成片却正」。
+
+修复后一致：屏幕上画在哪、成片里就在哪（`--selftest-annotate-pad` 的尖端落在鼠标终点，右上角密度 516 vs 左下角 315；`record-live-annotate.png` 里箭头从注入点起、到注入点止）。
+
+新增 `--selftest-view-coords`：直接量 `convert(point, from: nil)` 与 draw 时 CTM，避免再凭注释里的假设判断坐标系。全量单测 122 项通过（新增 `testRasterizeKeepsOrientation`）。

@@ -56,6 +56,8 @@ enum AnnotatePadSelfTest {
 
         // 再量一下截图里有没有红色像素
         var redPixels = -1
+        var headCount = -1
+        var tailCount = -1
         if let image = NSImage(contentsOf: shot),
            let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
             let width = cg.width, height = cg.height
@@ -65,17 +67,48 @@ enum AnnotatePadSelfTest {
                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                 context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
                 var count = 0
-                for index in stride(from: 0, to: data.count, by: 4) {
-                    let r = Int(data[index]), g = Int(data[index + 1]), b = Int(data[index + 2])
-                    if r > 150, g < 110, b < 110 { count += 1 }
+                var corner = [Int](repeating: 0, count: 4)   // 原始行序：左上/右上/左下/右下
+                var minX = width, maxX = -1, minY = height, maxY = -1
+                for y in 0..<height {
+                    for x in 0..<width {
+                        let index = (y * width + x) * 4
+                        let r = Int(data[index]), g = Int(data[index + 1]), b = Int(data[index + 2])
+                        guard r > 150, g < 110, b < 110 else { continue }
+                        count += 1
+                        minX = min(minX, x); maxX = max(maxX, x)
+                        minY = min(minY, y); maxY = max(maxY, y)
+                    }
                 }
+                print("pad-selftest: raw bbox x \(minX)...\(maxX) y \(minY)...\(maxY)")
+                let radius = CGFloat(min(width, height)) * 0.07
+                func density(_ cx: CGFloat, _ cy: CGFloat) -> Int {
+                    var hit = 0
+                    for y in 0..<height {
+                        for x in 0..<width {
+                            let index = (y * width + x) * 4
+                            let r = Int(data[index]), g = Int(data[index + 1]), b = Int(data[index + 2])
+                            guard r > 150, g < 110, b < 110 else { continue }
+                            if hypot(CGFloat(x) - cx, CGFloat(y) - cy) <= radius { hit += 1 }
+                        }
+                    }
+                    return hit
+                }
+                corner = [density(CGFloat(minX), CGFloat(minY)), density(CGFloat(maxX), CGFloat(minY)),
+                          density(CGFloat(minX), CGFloat(maxY)), density(CGFloat(maxX), CGFloat(maxY))]
+                print("pad-selftest: corners(原始行序 TL/TR/BL/BR)=\(corner)")
+                // 事件终点在视图 (320,80)，即画布右上；尖端必须落在这一个角
+                headCount = corner[1]
+                tailCount = corner[2]
                 redPixels = count
             }
         }
 
         pad.orderOut(nil)
         print("pad-selftest: screenshot=\(shotOK) redPixels=\(redPixels) path=\(shot.path)")
-        let passed = marks == 1 && shotOK && redPixels > 100
+        print("pad-selftest: head=\(headCount) tail=\(tailCount) （箭头尖端必须落在鼠标终点一侧）")
+        print("pad-selftest: 右上角密度=\(headCount) 左下角密度=\(tailCount)（尖端应在右上）")
+        let passed = marks == 1 && shotOK && redPixels > 100 && Double(headCount) > Double(tailCount) * 1.3
+
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1
     }

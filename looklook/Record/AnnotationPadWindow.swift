@@ -45,6 +45,9 @@ final class AnnotationPadWindow: NSWindow {
         contentView = view
     }
 
+    /// 只读的标记数量（转发给画布）
+    var markCount: Int { (contentView as? AnnotationPadView)?.markCount ?? 0 }
+
     /// 清屏并开始新的计时
     func resetMarks() {
         (contentView as? AnnotationPadView)?.marks.removeAll()
@@ -99,12 +102,9 @@ final class AnnotationPadView: NSView {
 
     private func drawMark(_ mark: RecordingMark, scale: CGFloat) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        // 视图是 flipped（y 向下），CGContext 仍是 y 向上：翻一次再画
-        context.saveGState()
-        context.translateBy(x: 0, y: bounds.height)
-        context.scaleBy(x: 1, y: -1)
+        // 不再手动翻 y：flipped 视图里鼠标点转成视图坐标后已经是 y 向下，
+        // 这里再翻一次就等于把标注上下镜像（用户反馈的「操作是相反的」）。
         mark.draw(in: context, scale: scale)
-        context.restoreGState()
     }
 
     private func alpha(for item: Displayed) -> CGFloat {
