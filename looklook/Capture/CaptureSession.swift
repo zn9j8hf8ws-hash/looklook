@@ -39,6 +39,12 @@ final class CaptureSession {
     private var stylePanel: StylePanel?
     private var didFinish = false
     private var ocrTask: Task<Void, Never>?
+    private var ocrOverlay: OCROverlayView?
+    private var ocrPanel: OCRTextPanel?
+    private var ocrStatus: OCRStatusHUD?
+    private var ocrResult: OCRResult?
+    private var ocrChip: OCRListChip?
+    var isOCRMode: Bool { ocrOverlay != nil }
     private var drawingObject: AnnotationObject?
     private var styles: [AnnotationTool: AnnotationStyle] = [:]
     private var lastPenPoint: CGPoint?
@@ -105,6 +111,15 @@ final class CaptureSession {
     func finish() {
         guard !didFinish else { return }
         didFinish = true
+        exitOCRMode()
+        ocrPanel?.orderOut(nil)
+        ocrPanel?.close()
+        ocrPanel = nil
+        ocrChip?.orderOut(nil)
+        ocrChip?.close()
+        ocrChip = nil
+        ocrStatus?.orderOut(nil)
+        ocrStatus = nil
         hideStylePanel()
         hideToolbar()
         for window in overlayWindows {
@@ -612,6 +627,23 @@ final class CaptureSession {
     func handleKeyDown(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
+        // OCR 选字模式优先吃这三个键，退出后一切照旧
+        if isOCRMode {
+            switch event.keyCode {
+            case 53:                    // Esc
+                exitOCRMode()
+                return true
+            case 8 where flags.contains(.command):      // ⌘C
+                copyOCRSelection()
+                return true
+            case 0 where flags.contains(.command):      // ⌘A
+                ocrOverlay?.selectAll()
+                return true
+            default:
+                break
+            }
+        }
+
         switch event.keyCode {
         case 53: // Esc：分层退出
             if isStylePanelVisible {
@@ -735,6 +767,10 @@ final class CaptureSession {
     }
 
     private func handle(action: ToolbarAction) {
+        // 切工具/复制/保存之前先退出选字模式：像素和标注都不动，只是摘掉选择层
+        if action != .ocr, ocrOverlay != nil {
+            exitOCRMode()
+        }
         switch action {
         case .select: setTool(.select)
         case .rect: setTool(.rect)
@@ -951,19 +987,22 @@ final class CaptureSession {
         finish()
     }
 
-    // MARK: - OCR
+    // MARK: - OCR（原截图选字）
 
-    /// 「文字识别」：识别当前选区（含标注），成功后开结果窗口并结束截图；失败保留截图可重试。
+    /// 「文字识别」：识别当前选区（含标注），识别完**不关截图**，在选区上铺一层可选文字。
     private func runOCR() {
         guard ocrTask == nil else { return }
         guard let selection, let image = composeFinalImage() else {
             onError?("无法生成识别用图像，请重试。")
             return
         }
-        let pointSize = selection.size
-        Log.ocr.info("ocr start: \(Int(pointSize.width))x\(Int(pointSize.height))")
+        exitOCRMode()
 
-        let controller = OCRResultWindowController.shared
+        let pointSize = selection.size
+        let hud = statusHUD()
+        let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+        hud.show("正在识别…", near: anchor)
+        Log.ocr.info("ocr start: \(Int(pointSize.width))x\(Int(pointSize.height))")
 
         ocrTask = Task { [weak self] in
             do {
@@ -971,8 +1010,13 @@ final class CaptureSession {
                 await MainActor.run {
                     guard let self else { return }
                     self.ocrTask = nil
-                    controller.show(result: result, image: image, pointSize: pointSize)
-                    self.finish()
+                    guard !result.text.isEmpty else {
+                        hud.show("没有识别到文字，可重试", near: anchor, autoHide: 2.4)
+                        return
+                    }
+                    hud.hideNow()
+                    OCRMetadataStore.shared.record(result, image: image, pointSize: pointSize, accurate: true)
+                    self.presentOCR(result, image: image)
                 }
             } catch {
                 await MainActor.run {
@@ -980,9 +1024,181 @@ final class CaptureSession {
                     self.ocrTask = nil
                     let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                     Log.ocr.error("ocr failed: \(message, privacy: .public)")
-                    self.onError?(message)
+                    hud.show(message, near: anchor, autoHide: 2.6)
                 }
             }
+        }
+    }
+
+    private func statusHUD() -> OCRStatusHUD {
+        if let ocrStatus { return ocrStatus }
+        let hud = OCRStatusHUD()
+        ocrStatus = hud
+        return hud
+    }
+
+    /// 把识别结果铺成选择层；失败或空结果时不会走到这里
+    private func presentOCR(_ result: OCRResult, image: CGImage) {
+        guard let selection else { return }
+        let model = OCRSelectionModel(result: result)
+        ocrResult = result
+
+        guard let target = overlayWindows.first(where: { geometry.quartzRect(fromAppKit: $0.frame).intersects(selection) })
+                ?? overlayWindows.first,
+              let view = target.contentView as? SelectionOverlayView else { return }
+
+        let overlay = OCROverlayView(frame: .zero, model: model)
+        overlay.onCopySelection = { [weak self] in self?.copyOCRSelection() }
+        overlay.onCopyAll = { [weak self] in self?.copyAllOCRText() }
+        overlay.onPinText = { [weak self] in self?.pinOCRText() }
+        overlay.onToggleList = { [weak self] in self?.toggleOCRTextPanel() }
+        overlay.onExit = { [weak self] in self?.exitOCRMode() }
+        view.installOCROverlay(overlay, selection: selection)
+        ocrOverlay = overlay
+        target.makeKey()
+        target.makeFirstResponder(view)
+
+        // 「文字列表」小按钮贴在选区右上角外沿，随时能展开面板
+        let chip = ocrChip ?? makeOCRListChip()
+        ocrChip = chip
+        let appKitSelection = geometry.appKitRect(fromQuartz: selection)
+        chip.setFrameOrigin(CGPoint(x: appKitSelection.minX, y: appKitSelection.maxY + 8))
+        chip.orderFrontRegardless()
+
+        let hud = statusHUD()
+        let hint = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+        hud.show("拖选文字，⌘C 复制", near: hint, autoHide: 2.2)
+        Log.ocr.info("ocr overlay ready: chars=\(model.chars.count, privacy: .public) lines=\(result.lines.count, privacy: .public)")
+    }
+
+    private func makeOCRListChip() -> OCRListChip {
+        let chip = OCRListChip()
+        chip.onToggle = { [weak self] in self?.toggleOCRTextPanel() }
+        return chip
+    }
+
+    /// Esc / 切工具 / 结束截图时摘掉选择层；原截图与标注原样保留
+    func exitOCRMode() {
+        if let overlay = ocrOverlay {
+            (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+        }
+        ocrOverlay = nil
+        ocrResult = nil
+        if let panel = ocrPanel {
+            panel.orderOut(nil)
+        }
+        ocrChip?.orderOut(nil)
+        ocrStatus?.hideNow()
+        Log.ocr.info("ocr mode exited")
+    }
+
+    // MARK: - OCR 复制 / 贴图 / 面板
+
+    private func copyOCRSelection() {
+        guard let overlay = ocrOverlay else { return }
+        let text = overlay.selectedText
+        guard !text.isEmpty else {
+            let anchor = selection.map { geometry.appKitPoint(fromQuartz: CGPoint(x: $0.minX, y: $0.maxY)) } ?? .zero
+            statusHUD().show("先选中文字再复制", near: anchor, autoHide: 1.4)
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        Log.ocr.info("copy selection: chars=\(text.count, privacy: .public)")
+    }
+
+    private func copyAllOCRText() {
+        guard let overlay = ocrOverlay else { return }
+        let text = overlay.allText
+        guard !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        Log.ocr.info("copy all: chars=\(text.count, privacy: .public)")
+    }
+
+    private func pinOCRText() {
+        let text: String
+        if let overlay = ocrOverlay, !overlay.selectedText.isEmpty {
+            text = overlay.selectedText
+        } else if let panel = ocrPanel,
+                  let selected = panel.textView?.selectedRange(), selected.length > 0,
+                  let panelText = panel.textView?.string as NSString? {
+            text = panelText.substring(with: selected)
+        } else {
+            text = ocrOverlay?.allText ?? ""
+        }
+        guard !text.isEmpty, let selection else { return }
+        var style = AnnotationStyle.default(for: .text)
+        style.fontSize = 14
+        let center = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.maxX + 12, y: selection.maxY))
+        PinManager.shared.pin(text: text, style: style, at: center)
+        Log.ocr.info("text pin from capture: chars=\(text.count, privacy: .public)")
+    }
+
+    /// 文字列表面板：默认收起，点「文字列表」或右键菜单才出现
+    private func toggleOCRTextPanel() {
+        guard let result = ocrResult, let selection else { return }
+        if let panel = ocrPanel, panel.isVisible {
+            panel.orderOut(nil)
+            return
+        }
+        let panel = ocrPanel ?? makeOCRTextPanel()
+        ocrPanel = panel
+        panel.configure(result: result)
+        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        panel.orderFrontRegardless()
+        panel.makeKey()
+    }
+
+    private func makeOCRTextPanel() -> OCRTextPanel {
+        let panel = OCRTextPanel()
+        panel.onCopyAll = { [weak self] in
+            guard let text = self?.ocrPanel?.textView?.string, !text.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+        panel.onCopySelection = { [weak self] in
+            guard let view = self?.ocrPanel?.textView else { return }
+            let range = view.selectedRange()
+            guard range.length > 0, let text = (view.string as NSString?)?.substring(with: range) else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+        panel.onSelectAll = { [weak self] in
+            self?.ocrPanel?.textView?.selectAll(nil)
+        }
+        panel.onPinText = { [weak self] in self?.pinOCRText() }
+        panel.onExportTXT = { [weak self] in self?.exportOCRText(asMarkdown: false) }
+        panel.onExportMarkdown = { [weak self] in self?.exportOCRText(asMarkdown: true) }
+        panel.onRetry = { [weak self] in self?.runOCR() }
+        panel.onCollapse = { [weak self] in self?.ocrPanel?.orderOut(nil) }
+        return panel
+    }
+
+    private func panelOrigin(for panel: NSPanel, selection: CGRect) -> CGPoint {
+        let appKit = geometry.appKitRect(fromQuartz: selection)
+        let screen = NSScreen.screens.first { $0.frame.intersects(appKit) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = panel.frame.size
+        var x = appKit.maxX + 12
+        if x + size.width > visible.maxX - 8 { x = appKit.minX - size.width - 12 }
+        if x < visible.minX + 8 { x = min(visible.maxX - size.width - 8, appKit.minX) }
+        var y = appKit.maxY - size.height
+        y = min(max(visible.minY + 8, y), visible.maxY - size.height - 8)
+        return CGPoint(x: x, y: y)
+    }
+
+    private func exportOCRText(asMarkdown: Bool) {
+        guard let text = ocrPanel?.textView?.string, !text.isEmpty else { return }
+        let save = NSSavePanel()
+        save.nameFieldStringValue = asMarkdown ? "识别文本.md" : "识别文本.txt"
+        guard save.runModal() == .OK, let url = save.url else { return }
+        let body = asMarkdown ? "# 识别文本\n\n\(text)\n" : text
+        do {
+            try body.write(to: url, atomically: true, encoding: .utf8)
+            Log.ocr.info("exported: markdown=\(asMarkdown, privacy: .public)")
+        } catch {
+            onError?("导出失败：\(error.localizedDescription)")
         }
     }
 

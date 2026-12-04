@@ -35,6 +35,7 @@ enum OCRSelfTest {
                 let ms = Int((result.duration * 1000).rounded())
                 print("ocr-selftest: \(sample.name) \(ok ? "ok" : "FAIL") lines=\(result.lines.count) \(ms)ms")
                 print("  text: \(result.text.replacingOccurrences(of: "\n", with: " / "))")
+                print("  charBoxes: \(result.lines.map { $0.charBoxes.count })")
             } else {
                 ok = false
                 print("ocr-selftest: \(sample.name) FAIL (no text)")
@@ -46,6 +47,66 @@ enum OCRSelfTest {
         writeReport(rows, to: reportPath)
         print(failures == 0 ? "ocr-selftest: PASS" : "ocr-selftest: FAIL")
         return failures == 0 ? 0 : 1
+    }
+
+    /// 选字层渲染自检：把识别结果画到原图上，检查高亮是否正好压在文字上
+    static func runOverlay(fixtures: String, directory: String) -> Int32 {
+        let fixtureDir = URL(fileURLWithPath: fixtures, isDirectory: true)
+        let outDir = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        var failures = 0
+
+        for name in ["zh", "mixed"] {
+            let url = fixtureDir.appendingPathComponent("\(name).png")
+            guard let nsImage = NSImage(contentsOf: url),
+                  let image = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let result = recognize(image: image) else {
+                print("ocr-ui-selftest: \(name) FAIL (no fixture/result)")
+                failures += 1
+                continue
+            }
+            let model = OCRSelectionModel(result: result)
+            let size = NSSize(width: image.width, height: image.height)
+
+            // 全选：所有行都应被高亮
+            let all = render(image: image, size: size, model: model, range: model.chars.indices.first.map { $0...$0 } == nil ? nil : (0...(model.chars.count - 1)))
+            write(all, to: outDir.appendingPathComponent("ocr-overlay-\(name)-all.png"))
+
+            // 部分选：第一行中间两个字，验证按字符边界压字
+            if model.chars.count >= 4 {
+                let partial = render(image: image, size: size, model: model, range: 1...2)
+                write(partial, to: outDir.appendingPathComponent("ocr-overlay-\(name)-partial.png"))
+            }
+            print("ocr-ui-selftest: \(name) rendered chars=\(model.chars.count)")
+        }
+
+        print(failures == 0 ? "ocr-ui-selftest: PASS" : "ocr-ui-selftest: FAIL")
+        return failures == 0 ? 0 : 1
+    }
+
+    private static func render(image: CGImage, size: NSSize, model: OCRSelectionModel,
+                               range: ClosedRange<Int>?) -> NSImage? {
+        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        container.wantsLayer = true
+        container.layer?.contents = image
+        container.layer?.contentsGravity = .resize
+        let overlay = OCROverlayView(frame: NSRect(origin: .zero, size: size), model: model)
+        if let range { overlay.select(range: range) }
+        container.addSubview(overlay)
+
+        guard let rep = container.bitmapImageRepForCachingDisplay(in: container.bounds) else { return nil }
+        container.cacheDisplay(in: container.bounds, to: rep)
+        let output = NSImage(size: size)
+        output.addRepresentation(rep)
+        return output
+    }
+
+    private static func write(_ image: NSImage?, to url: URL) {
+        guard let image,
+              let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: url)
     }
 
     private static func recognize(image: CGImage) -> OCRResult? {

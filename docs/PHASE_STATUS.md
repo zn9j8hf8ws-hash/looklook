@@ -115,3 +115,16 @@
 | `docs/P4_IMPLEMENTATION_REPORT.md` | **DONE** | — |
 
 全量单测 75 项通过。**P4 = CODE COMPLETE，待真机验收**（结果窗口交互、失败保留、双击分离、文字贴图编辑）。
+
+## P4 交互改版（2026-12-04，原图选字）
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| 取消独立结果窗口 | **DONE** | `OCRResultWindowController` 已删除 |
+| 原图选字层（逐字命中/拖选/高亮/⌘C/⌘A/Esc） | **CODE COMPLETE** | 10 项选字测试 + `--selftest-ocr-ui` 渲染证据 |
+| 截图内文字列表面板 | **CODE COMPLETE** | `OCRTextPanel` + 「文字列表」按钮 |
+| 识别中/失败轻量提示 | **DONE** | `OCRStatusHUD`，截图不关闭 |
+| 退出选字后原图与标注不变 | **CODE COMPLETE** | 选择层为叠加视图，移除即恢复；待真机确认 |
+| 语言/精度切换 | **未接入新交互** | 引擎支持，缺 UI（见报告 §7） |
+
+全量单测 84 项通过。P4 仍待真机验收（清单见 `P4_IMPLEMENTATION_REPORT.md` §8）。

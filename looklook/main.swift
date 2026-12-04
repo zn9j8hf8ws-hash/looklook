@@ -23,6 +23,12 @@ if let index = arguments.firstIndex(of: "--selftest-ocr") {
     exit(OCRSelfTest.run(fixtures: fixtures, reportPath: report))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-ocr-ui") {
+    let fixtures = index + 1 < arguments.count ? arguments[index + 1] : "Tests/Fixtures/ocr"
+    let directory = index + 2 < arguments.count ? arguments[index + 2] : "build/evidence"
+    exit(OCRSelfTest.runOverlay(fixtures: fixtures, directory: directory))
+}
+
 if arguments.contains("--print-shortcut") {
     MainActor.assumeIsolated {
         HotkeyCenter.migrateLegacyShortcutIfNeeded()

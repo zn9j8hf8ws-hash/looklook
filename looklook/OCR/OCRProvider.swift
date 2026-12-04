@@ -5,7 +5,17 @@ import Foundation
 struct OCRLine: Codable, Equatable {
     let text: String
     let confidence: Float
+    /// 整行框（Vision 归一化坐标，原点左下、y 向上）
     let boundingBox: CGRect
+    /// 逐字框，与 `text` 的字符一一对应；引擎拿不到时为空数组（此时只允许按行选择，绝不按比例假造）
+    let charBoxes: [CGRect]
+
+    init(text: String, confidence: Float, boundingBox: CGRect, charBoxes: [CGRect] = []) {
+        self.text = text
+        self.confidence = confidence
+        self.boundingBox = boundingBox
+        self.charBoxes = charBoxes
+    }
 }
 
 /// 一次识别的完整结果。`text` 是按阅读顺序拼好的全文，`lines` 保留逐行位置。

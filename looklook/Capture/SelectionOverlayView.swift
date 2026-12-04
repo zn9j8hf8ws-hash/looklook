@@ -334,6 +334,20 @@ final class SelectionOverlayView: NSView {
                                 withAttributes: attributes)
     }
 
+    // MARK: - OCR 文字选择层
+
+    /// 把 OCR 选择层铺在选区上；坐标换算只在这里做一次，选择层自己只认归一化坐标
+    func installOCROverlay(_ overlay: NSView, selection: CGRect) {
+        overlay.frame = localRect(selection)
+        addSubview(overlay)
+        needsDisplay = true
+    }
+
+    func removeOCROverlay(_ overlay: NSView) {
+        overlay.removeFromSuperview()
+        needsDisplay = true
+    }
+
     // MARK: - 文字编辑
 
     func beginTextEditing(objectID: UUID, canvasRect: CGRect) {

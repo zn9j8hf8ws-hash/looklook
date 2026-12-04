@@ -17,6 +17,22 @@ final class VisionOCRProvider: OCRProvider {
         }
     }
 
+    /// 逐字框：Vision 支持对任意字符区间返回包围盒，这是精确选字的基础。
+    /// 任何一个字拿不到框就整体返回空，调用方退化成按行选择——不用按比例插值假装精确。
+    static func characterBoxes(of candidate: VNRecognizedText) -> [CGRect] {
+        var boxes: [CGRect] = []
+        var index = candidate.string.startIndex
+        while index < candidate.string.endIndex {
+            let next = candidate.string.index(after: index)
+            guard let observation = try? candidate.boundingBox(for: index..<next) else {
+                return []
+            }
+            boxes.append(observation.boundingBox)
+            index = next
+        }
+        return boxes.count == candidate.string.count ? boxes : []
+    }
+
     private static func recognizeSync(image: CGImage, options: OCROptions) throws -> OCRResult {
         let started = Date()
         let request = VNRecognizeTextRequest()
@@ -42,7 +58,8 @@ final class VisionOCRProvider: OCRProvider {
             guard let candidate = observation.topCandidates(1).first else { return nil }
             return OCRLine(text: candidate.string,
                            confidence: candidate.confidence,
-                           boundingBox: observation.boundingBox)
+                           boundingBox: observation.boundingBox,
+                           charBoxes: Self.characterBoxes(of: candidate))
         }
         // Vision 的 y 轴向上：先按上边（maxY）降序，同一行内再按 x 升序
         lines.sort { lhs, rhs in
