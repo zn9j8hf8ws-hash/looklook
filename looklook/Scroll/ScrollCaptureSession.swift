@@ -8,8 +8,8 @@ import CoreGraphics
 @MainActor
 final class ScrollCaptureSession {
 
-    /// 输出高度上限（像素）。再长就停，避免一次性分配超大位图
-    static let maxOutputHeight = 24000
+    /// 输出高度上限（像素）。条带会按内存预算落盘，所以这里只拦「几百屏」这种失控情况
+    static let maxOutputHeight = 200_000
     /// 抓帧间隔（秒）
     static let interval: TimeInterval = 0.07
 
@@ -66,7 +66,7 @@ final class ScrollCaptureSession {
         Log.capture.info("scroll capture stopped: height=\(self.canvas.height, privacy: .public) unmatched=\(self.canvas.hasUnmatchedFrame, privacy: .public)")
     }
 
-    func compose() -> CGImage? { canvas.image }
+
 
     // MARK: - 采集
 

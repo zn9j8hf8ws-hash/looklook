@@ -71,7 +71,9 @@ final class ScrollCaptureController {
         guard let session else { return }
         // 画布要留着：收尾条上的「调接缝」要用它实时重排
         let canvas = session.scrollCanvas
-        let hadScroll = session.outputHeight > 0 && session.hasScrolled
+        let totalHeight = session.outputHeight
+        let hadScroll = totalHeight > 0 && session.hasScrolled
+        let scale = session.scale
         session.stop()
         self.session = nil
         hud?.orderOut(nil)
@@ -81,7 +83,7 @@ final class ScrollCaptureController {
         preview?.orderOut(nil)
         preview = nil
 
-        guard let image = session.compose() else {
+        guard totalHeight > 0 else {
             Self.presentAlert(title: "没有内容", message: "没识别到滚动，长截图没有生成。滚动页面后再试一次。")
             return
         }
@@ -89,12 +91,25 @@ final class ScrollCaptureController {
             Self.presentAlert(title: "只有一屏", message: "还没滚动就结束了。滚动页面后再点「完成」。")
             return
         }
-        guard let urls = Self.save(image: image), let url = urls.first else { return }
-        // 长图的常见用法是直接粘到聊天/文档里，落盘顺手也放一份到剪贴板（分段时给第一段）
-        let pasted = urls.count == 1 ? image : (urls.count > 1 ? Self.firstChunk(of: image) : image)
-        Self.copyToPasteboard(pasted)
-        Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) parts=\(urls.count, privacy: .public) copied=true")
-        showExitPanel(image: image, url: url, parts: urls.count, canvas: canvas, scale: session.scale)
+
+        // 单张够长就先合成一张：可以调接缝、贴图、识别都拿整张
+        if totalHeight <= Self.chunkHeight {
+            guard let image = canvas.render(range: 0..<totalHeight), let url = Self.save(image: image) else {
+                Self.presentAlert(title: "保存失败", message: "长图没能写出来，换个输出目录再试。")
+                return
+            }
+            Self.copyToPasteboard(image)
+            Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) parts=1 copied=true")
+            showExitPanel(image: image, url: url, parts: 1, canvas: canvas, scale: scale)
+            return
+        }
+
+        // 超长：按段从条带直接渲染写盘，全程不合成整图，内存只占一段
+        guard let urls = Self.saveChunks(canvas: canvas, totalHeight: totalHeight), let first = urls.first else { return }
+        guard let head = canvas.render(range: 0..<min(Self.chunkHeight, totalHeight)) else { return }
+        Self.copyToPasteboard(head)
+        Log.capture.info("scroll capture saved: \(first.lastPathComponent, privacy: .public) \(head.width)x\(totalHeight) parts=\(urls.count, privacy: .public) copied=first")
+        showExitPanel(image: head, url: first, parts: urls.count, canvas: canvas, scale: scale)
     }
 
     /// 预览每帧都重画太费：长图缩略按 300ms 节流
@@ -115,7 +130,7 @@ final class ScrollCaptureController {
     private func showExitPanel(image: CGImage, url: URL, parts: Int, canvas: ScrollCanvas, scale: CGFloat) {
         let panel = LongShotExitPanel(imageSize: CGSize(width: image.width, height: image.height))
         panel.show(detail: parts > 1
-                   ? "超长已分 \(parts) 张（每张 ≤\(Self.chunkHeight) px）；剪贴板里是第一张"
+                   ? "超长已分 \(parts) 张（每张 ≤\(Self.chunkHeight) px）；剪贴板、贴图、识别都用第一张"
                    : "接下来：贴图 / 识别文字，或直接粘贴（已在剪贴板）")
         panel.onAdjust = { [weak self, weak panel] in
             self?.editSeams(canvas: canvas, url: url, panel: panel)
@@ -157,6 +172,12 @@ final class ScrollCaptureController {
 
     private func editSeams(canvas: ScrollCanvas, url: URL, panel: LongShotExitPanel?) {
         guard seamEditor == nil else { return }
+        // 超长是分段存的，改一条接缝要把后面每张重写一遍，暂时不给
+        guard canvas.height <= Self.chunkHeight else {
+            Self.presentAlert(title: "这一段不支持调接缝",
+                              message: "长图超过 \(Self.chunkHeight) px 已分 \(Self.chunkRanges(height: canvas.height).count) 张保存，接缝编辑只在单张内可用。")
+            return
+        }
         let editor = LongShotSeamEditor(canvas: canvas) { [weak self, weak panel] image in
             guard let self else { return }
             self.seamEditor = nil
@@ -202,58 +223,83 @@ final class ScrollCaptureController {
     /// 单张最大高度：再长就分段写，避免一张几十兆的 PNG 打不开、发不出去
     static let chunkHeight = 20000
 
-    /// 从上往下切成若干段（每段 ≤ chunkHeight）；只有一段时原样返回
-    static func chunks(of image: CGImage, limit: Int = chunkHeight) -> [CGImage] {
-        guard image.height > limit else { return [image] }
-        var result: [CGImage] = []
+    /// 从上往下切段：只算行区间，不生成图——超长时整图根本不存在
+    static func chunkRanges(height: Int, limit: Int = chunkHeight) -> [Range<Int>] {
+        guard height > 0 else { return [] }
+        var result: [Range<Int>] = []
         var top = 0
-        while top < image.height {
-            let height = min(limit, image.height - top)
-            if let piece = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height)) {
-                result.append(piece)
-            }
-            top += height
+        while top < height {
+            let next = min(top + limit, height)
+            result.append(top..<next)
+            top = next
         }
         return result
     }
 
-    private static func firstChunk(of image: CGImage) -> CGImage {
-        chunks(of: image).first ?? image
+    /// 保存位置和命名沿用截图配置，格式固定 PNG（长图用 JPEG 会出明显色块）
+    private static func outputDirectory() -> URL {
+        let output = SettingsStore.shared.settings.output
+        if let custom = output.quickSaveDirectory, !custom.isEmpty {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
     }
 
-    /// 保存位置和命名沿用截图配置，格式固定 PNG（长图用 JPEG 会出明显色块）
-    private static func save(image: CGImage) -> [URL]? {
+    /// 按模板出一批不重名的文件名；`count > 1` 时带 `-1`、`-2` 后缀
+    private static func destinationURLs(count: Int) -> [URL] {
         let output = SettingsStore.shared.settings.output
-        let directory: URL
-        if let custom = output.quickSaveDirectory, !custom.isEmpty {
-            directory = URL(fileURLWithPath: custom, isDirectory: true)
-        } else {
-            directory = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
-        }
-
-        let pieces = chunks(of: image)
+        let directory = outputDirectory()
+        let base = NamingTemplate.render(template: output.namingTemplate,
+                                         date: Date(), index: 1,
+                                         appName: nil, windowTitle: nil)
+        // 整批一起避让：第 1 张撞名时整批顺延，避免出现 `x-1` 和别的 `x-1-2` 混在一起
+        var attempt = 0
         var urls: [URL] = []
-        for (offset, piece) in pieces.enumerated() {
-            var index = 1
-            var url = directory.appendingPathComponent("tmp")
-            repeat {
-                let base = NamingTemplate.render(template: output.namingTemplate,
-                                                 date: Date(), index: index,
-                                                 appName: nil, windowTitle: nil)
-                let name = pieces.count > 1 ? "\(base)-\(offset + 1)" : base
-                url = directory.appendingPathComponent(name).appendingPathExtension("png")
-                index += 1
-            } while FileManager.default.fileExists(atPath: url.path) && index < 1000
+        while true {
+            attempt += 1
+            let stem = count > 1 ? "\(base)-\(attempt)" : base
+            urls = (0..<count).map { offset in
+                let name = count > 1 ? "\(stem)-\(offset + 1)" : stem
+                return directory.appendingPathComponent(name).appendingPathExtension("png")
+            }
+            if urls.allSatisfy({ !FileManager.default.fileExists(atPath: $0.path) }) || attempt >= 1000 { break }
+        }
+        return urls
+    }
 
+    private static func save(image: CGImage) -> URL? {
+        guard let url = destinationURLs(count: 1).first else { return nil }
+        do {
+            try ImageEncoder.write(image, to: url, format: .png)
+            return url
+        } catch {
+            presentAlert(title: "保存失败", message: error.localizedDescription)
+            return nil
+        }
+    }
+
+    /// 超长：逐段渲染、逐段写盘，写完一段释放一段
+    private static func saveChunks(canvas: ScrollCanvas, totalHeight: Int) -> [URL]? {
+        let ranges = chunkRanges(height: totalHeight)
+        guard !ranges.isEmpty else { return nil }
+        let urls = destinationURLs(count: ranges.count)
+        var written: [URL] = []
+        for (offset, range) in ranges.enumerated() {
+            guard let piece = canvas.render(range: range) else {
+                presentAlert(title: "保存失败", message: "第 \(offset + 1) 段没能渲染出来。")
+                return written.isEmpty ? nil : written
+            }
             do {
-                try ImageEncoder.write(piece, to: url, format: .png)
-                urls.append(url)
+                try ImageEncoder.write(piece, to: urls[offset], format: .png)
+                written.append(urls[offset])
             } catch {
                 presentAlert(title: "保存失败", message: error.localizedDescription)
-                return urls.isEmpty ? nil : urls
+                return written.isEmpty ? nil : written
             }
         }
-        return urls.isEmpty ? nil : urls
+        // 分段完了就不再需要条带（接缝编辑对分段不可用）
+        canvas.discardSpills()
+        return written
     }
 
     /// 调完接缝后覆盖同一张文件，不另生成新图（避免桌面上出现两张几乎一样的长图）

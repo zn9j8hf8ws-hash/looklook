@@ -22,11 +22,12 @@ final class LongShotChunkTests: XCTestCase {
 
     func testSplitsWithoutGapOrOverlap() {
         let image = makeImage(width: 40, height: 45000)
-        let pieces = ScrollCaptureController.chunks(of: image, limit: 20000)
-        XCTAssertEqual(pieces.count, 3)
-        XCTAssertEqual(pieces.map(\.height), [20000, 20000, 5000])
-        XCTAssertEqual(pieces.reduce(0) { $0 + $1.height }, image.height)
+        let ranges = ScrollCaptureController.chunkRanges(height: image.height, limit: 20000)
+        XCTAssertEqual(ranges.count, 3)
+        XCTAssertEqual(ranges.map(\.count), [20000, 20000, 5000])
+        XCTAssertEqual(ranges.reduce(0) { $0 + $1.count }, image.height)
         // 每段的第一行必须接着上一段的最后一行（y 从顶部算）：比像素值，不比 CGImage 对象
+        let pieces = ranges.map { image.cropping(to: CGRect(x: 0, y: $0.lowerBound, width: 40, height: $0.count))! }
         let seam = Self.pixel(pieces[1].cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)))
         let expected = Self.pixel(image.cropping(to: CGRect(x: 0, y: 20000, width: 1, height: 1)))
         XCTAssertEqual(seam, expected)
@@ -47,9 +48,8 @@ final class LongShotChunkTests: XCTestCase {
     }
 
     func testShortImageStaysSinglePiece() {
-        let image = makeImage(width: 40, height: 3000)
-        let pieces = ScrollCaptureController.chunks(of: image, limit: 20000)
-        XCTAssertEqual(pieces.count, 1)
-        XCTAssertEqual(pieces[0].height, 3000)
+        let ranges = ScrollCaptureController.chunkRanges(height: 3000, limit: 20000)
+        XCTAssertEqual(ranges.count, 1)
+        XCTAssertEqual(ranges[0].count, 3000)
     }
 }

@@ -1,30 +1,40 @@
 import AppKit
 import CoreGraphics
+import ImageIO
 
 /// 增量拼接画布：每接一帧只把新露出来的那条画上去，不保留全部帧。
 ///
-/// **借鉴两处开源实现**：
+/// **借鉴三处开源实现**：
 /// - ScrollSnap（https://github.com/brkgng/ScrollSnap，MIT License）的 `StitchingWorker`：
 ///   只追加增长部分、回滚时保留已采集范围、`refresh` 重画上一段尾部、认不出时保留锚点。
 /// - screen-capture-macos（https://github.com/nasadunadu/screen-capture-macos，Apache-2.0）的
 ///   `LongCaptureSession.append` + `ScrollStitcher.render(segments:)`：
 ///   **输出不存成一整张大图，而是存成一串小条带，需要时才拼**。
+/// - 同一项目的 `trimOutputTail`：超出上限时从尾部裁，而不是整张重建。
 ///
 /// 第二点是要害：早先每接一帧都重建整张画布（O(n²)），2200 宽的帧拼到十几屏就会明显卡。
 /// 现在追加是 O(1)（只切一条、拷一条），整图只在收尾或预览缩略时按需渲染。
 ///
-/// 条带上还留了「接缝纠错」的口子：每段记录自己用哪一段像素（`top` + `height`），
+/// 条带上留了「接缝纠错」的口子：每段记录自己用哪一段像素（`top` + `height`），
 /// 在接缝处丢几行只是改两个数，不拷贝像素，所以调接缝可以实时预览。
+///
+/// 再往上是「超长流式」：条带总字节超过预算时，把最早的条带编码成 PNG 落到临时目录、
+/// 释放位图，需要渲染时再按需读回。这样拼到十万像素也不会把内存吃穿，
+/// 收尾时按段直接渲染写盘，全程不产生一张整图。
 @MainActor
 final class ScrollCanvas {
 
-    /// 一段条带：`image` 是抓到的原始切片，`top/height` 指定当前用它的哪一段
+    /// 一段条带：`top/height` 指定当前用它的哪一段；`image` 可能已经被落到磁盘（`file`）
     struct Segment {
-        let image: CGImage
+        var image: CGImage?
+        var preview: CGImage?       // 96 宽的缩略，落盘后预览靠它，避免每次读回原图
+        var file: URL?
+        let width: Int
         var top: Int
         var height: Int
+        var pixelHeight: Int        // 条带原始高度（`image` 释放后仍要知道上限）
 
-        var available: Int { image.height - top }
+        var available: Int { pixelHeight - top }
     }
 
     private var segments: [Segment] = []
@@ -50,7 +60,30 @@ final class ScrollCanvas {
     private var previousContent: CGImage?
     private var scale: CGFloat = 2
 
-    /// 拼好的整图。第一次访问时才真正合成，之后缓存到下一次改动
+    // MARK: - 落盘
+
+    /// 内存里最多留多少条带字节（≈512MB）。超过就把最早的段落盘，只留下最近的几段
+    private let memoryBudget: Int
+    private(set) var memoryBytes = 0
+    private(set) var spilledBytes = 0
+    private var spillDirectory: URL?
+    private var spillCounter = 0
+    /// 按需读回的最近几段（避免一帧里反复读同一段）
+    private var loaded: [Int: CGImage] = [:]
+    private let loadedLimit = 3
+
+    init(memoryBudget: Int = 512 * 1024 * 1024) {
+        self.memoryBudget = max(0, memoryBudget)
+    }
+
+    deinit {
+        if let spillDirectory {
+            try? FileManager.default.removeItem(at: spillDirectory)
+        }
+    }
+
+    /// 拼好的整图。第一次访问时才真正合成，之后缓存到下一次改动。
+    /// 超长（几万像素）时不要用它——用 `render(range:)` 分段取。
     var image: CGImage? {
         if let composedCache { return composedCache }
         let rendered = render(range: 0..<height)
@@ -60,7 +93,7 @@ final class ScrollCanvas {
 
     func start(with frame: CGImage, scale: CGFloat) {
         let first = Self.detached(frame) ?? frame
-        segments = [Segment(image: first, top: 0, height: first.height)]
+        segments = [Self.segment(image: first)]
         composedCache = nil
         previous = frame
         height = first.height
@@ -73,6 +106,9 @@ final class ScrollCanvas {
         previousContent = nil
         hasUnmatchedFrame = false
         self.scale = max(1, scale)
+        memoryBytes = Self.byteCount(first)
+        spilledBytes = 0
+        loaded.removeAll()
     }
 
     /// 接一帧；返回是否真的长高了
@@ -165,7 +201,7 @@ final class ScrollCanvas {
         let lower = segments[index + 1]
         let newTop = lower.top + delta
         let newHeight = lower.height - delta
-        guard newTop >= 0, newHeight > 0, newTop + newHeight <= lower.image.height else { return false }
+        guard newTop >= 0, newHeight > 0, newTop + newHeight <= lower.pixelHeight else { return false }
         segments[index + 1].top = newTop
         segments[index + 1].height = newHeight
         height -= delta
@@ -188,10 +224,10 @@ final class ScrollCanvas {
         return render(range: start..<end, crop: CGRect(x: panX, y: 0, width: width, height: end - start))
     }
 
-    /// 预览缩略：把条带按比例画进一张小图。比「先拼整图再缩」省得多，用于滚动中的实时预览
+    /// 预览缩略：每段都留着一张 96 宽的缩略图，拼小图时不再读原始条带（落盘的段也很快）
     func thumbnail(width targetWidth: Int) -> CGImage? {
-        guard let first = segments.first, first.image.width > 0, height > 0 else { return nil }
-        let scale = Double(targetWidth) / Double(first.image.width)
+        guard let first = segments.first, height > 0, first.width > 0 else { return nil }
+        let scale = Double(targetWidth) / Double(first.width)
         let total = max(1, Int((Double(height) * scale).rounded()))
         guard let context = CGContext(data: nil, width: targetWidth, height: total,
                                       bitsPerComponent: 8, bytesPerRow: 0,
@@ -201,9 +237,16 @@ final class ScrollCanvas {
         for segment in segments {
             let segmentHeight = max(1, Int((Double(segment.height) * scale).rounded()))
             let y = total - drawn - segmentHeight
-            let slice = segment.image.cropping(to: CGRect(x: 0, y: segment.top, width: segment.image.width, height: segment.height))
-            if let slice {
-                context.draw(slice, in: CGRect(x: 0, y: y, width: targetWidth, height: segmentHeight))
+            if let preview = segment.preview ?? segment.image.flatMap(Self.preview(of:)) {
+                // 缩略图里这一段的可见部分（按原始比例换算）
+                let ratio = Double(preview.height) / Double(max(1, segment.pixelHeight))
+                let top = Int((Double(segment.top) * ratio).rounded())
+                let rows = max(1, Int((Double(segment.height) * ratio).rounded()))
+                if let slice = preview.cropping(to: CGRect(x: 0, y: min(top, preview.height - 1),
+                                                           width: preview.width,
+                                                           height: min(rows, preview.height - min(top, preview.height - 1)))) {
+                    context.draw(slice, in: CGRect(x: 0, y: y, width: targetWidth, height: segmentHeight))
+                }
             }
             drawn += segmentHeight
             if drawn >= total { break }
@@ -213,9 +256,27 @@ final class ScrollCanvas {
 
     // MARK: - 条带
 
+    private static func segment(image: CGImage) -> Segment {
+        Segment(image: image, preview: preview(of: image), file: nil, width: image.width, top: 0,
+                height: image.height, pixelHeight: image.height)
+    }
+
+    private static func preview(of image: CGImage) -> CGImage? {
+        let targetWidth = 96
+        guard image.width > targetWidth, image.height > 0 else { return image }
+        let height = max(1, Int((Double(image.height) * Double(targetWidth) / Double(image.width)).rounded()))
+        guard let context = CGContext(data: nil, width: targetWidth, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return image }
+        context.interpolationQuality = .low
+        context.draw(image, in: CGRect(x: 0, y: 0, width: targetWidth, height: height))
+        return context.makeImage() ?? image
+    }
+
     /// 从这一帧切出「新露出来的那条」接上去；`replacing` 是允许重画的上次尾巴
     private func appendSegment(from frame: CGImage, growth: Int, replacing: Int) -> Bool {
-        guard frame.width == segments.first?.image.width else { return false }
+        guard frame.width == (segments.first?.width ?? frame.width) else { return false }
         let stripHeight = growth + replacing
         // 追加的永远是最下面「内容区」的条带：底部固定栏那几行不参与
         let stripBottom = frame.height - footerTrim
@@ -224,9 +285,11 @@ final class ScrollCanvas {
                                                     width: frame.width, height: stripHeight)),
               let copied = Self.detached(strip) else { return false }
         if replacing > 0, !trimTail(rows: replacing) { return false }
-        segments.append(Segment(image: copied, top: 0, height: copied.height))
+        segments.append(Self.segment(image: copied))
+        memoryBytes += Self.byteCount(copied)
         height += growth
         composedCache = nil
+        spillIfNeeded()
         return true
     }
 
@@ -237,9 +300,11 @@ final class ScrollCanvas {
         var remaining = rows
         while remaining > 0, let last = segments.last {
             if remaining >= last.height, segments.count > 1 {
+                if let image = last.image { memoryBytes -= Self.byteCount(image) }
                 segments.removeLast()
                 height -= last.height
                 remaining -= last.height
+                releaseFiles()
                 continue
             }
             let keep = last.height - remaining
@@ -260,14 +325,84 @@ final class ScrollCanvas {
         return image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height)) ?? image
     }
 
+    // MARK: - 落盘 / 读回
+
+    private func spillIfNeeded() {
+        guard memoryBytes > memoryBudget else { return }
+        // 最后两段要留给预览与接缝编辑，别刚拼完就读回
+        for index in segments.indices where index < segments.count - 2 {
+            guard memoryBytes > memoryBudget else { break }
+            guard segments[index].image != nil else { continue }
+            guard let file = spill(index: index) else { break }
+            segments[index].file = file
+            _ = file
+        }
+    }
+
+    private func spill(index: Int) -> URL? {
+        guard let image = segments[index].image else { return nil }
+        guard let data = try? ImageEncoder.encode(image, as: .png) else { return nil }
+        let directory = ensureSpillDirectory()
+        let url = directory.appendingPathComponent(String(format: "seg-%03d.png", spillCounter))
+        spillCounter += 1
+        guard (try? data.write(to: url)) != nil else { return nil }
+        segments[index].image = nil
+        segments[index].file = url
+        if segments[index].preview == nil { segments[index].preview = Self.preview(of: image) }
+        memoryBytes -= Self.byteCount(image)
+        spilledBytes += data.count
+        Log.capture.info("scroll segment spilled: index=\(index, privacy: .public) bytes=\(data.count, privacy: .public) total=\(self.height, privacy: .public)")
+        return url
+    }
+
+    private func ensureSpillDirectory() -> URL {
+        if let spillDirectory { return spillDirectory }
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("looklook-scroll-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        spillDirectory = url
+        return url
+    }
+
+    /// 取某一段的位图：内存里有就用，没有就从临时文件读回（只缓存最近几段）
+    private func image(at index: Int) -> CGImage? {
+        if let image = segments[index].image { return image }
+        if let cached = loaded[index] { return cached }
+        guard let file = segments[index].file,
+              let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        if loaded.count >= loadedLimit { loaded.removeValue(forKey: loaded.keys.min() ?? 0) }
+        loaded[index] = image
+        return image
+    }
+
+    /// 段被裁掉后，顺手删掉已经没用的临时文件
+    private func releaseFiles() {
+        let alive = Set(segments.compactMap { $0.file?.path })
+        guard let directory = spillDirectory else { return }
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names where !alive.contains(directory.appendingPathComponent(name).path) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        }
+    }
+
+    /// 收尾后清掉临时文件（画布对象本身还可能被收尾条/编辑器引用）
+    func discardSpills() {
+        guard let directory = spillDirectory else { return }
+        try? FileManager.default.removeItem(at: directory)
+        spillDirectory = nil
+        loaded.removeAll()
+        for index in segments.indices { segments[index].file = nil }
+    }
+
     // MARK: - 合成
 
-    /// 把 `range` 这一段按条带拼出来（借鉴 screen-capture-macos 的 `ScrollStitcher.render(segments:)`）
-    private func render(range: Range<Int>, crop: CGRect? = nil) -> CGImage? {
-        guard let first = segments.first else { return nil }
-        let width = first.image.width
+    /// 把 `range` 这一段按条带拼出来；只读这一段涉及的条带，落的盘也只会读回这一段
+    func render(range: Range<Int>, crop: CGRect? = nil) -> CGImage? {
+        guard segments.indices.contains(0) else { return nil }
+        let width = segments.first?.width ?? 0
         let outputHeight = range.count
-        guard outputHeight > 0,
+        guard width > 0, outputHeight > 0,
               let context = CGContext(data: nil, width: width, height: outputHeight,
                                       bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
@@ -275,16 +410,16 @@ final class ScrollCanvas {
 
         var cursor = 0                       // 这一段在整图里的顶部位置
         var consumed = 0                     // 已经画进输出的行数
-        for segment in segments {
+        for (index, segment) in segments.enumerated() {
             let segmentStart = cursor
             let segmentEnd = cursor + segment.height
             cursor = segmentEnd
             guard segmentEnd > range.lowerBound, segmentStart < range.upperBound else { continue }
             let from = max(segmentStart, range.lowerBound) - segmentStart
             let to = min(segmentEnd, range.upperBound) - segmentStart
-            guard to > from,
-                  let slice = segment.image.cropping(to: CGRect(x: 0, y: segment.top + from,
-                                                                width: width, height: to - from)) else { continue }
+            guard to > from, let full = image(at: index),
+                  let slice = full.cropping(to: CGRect(x: 0, y: segment.top + from,
+                                                       width: width, height: to - from)) else { continue }
             // CGContext 的 y 向上：第一段在最上面
             let y = outputHeight - consumed - (to - from)
             context.draw(slice, in: CGRect(x: 0, y: y, width: width, height: to - from))
@@ -293,6 +428,10 @@ final class ScrollCanvas {
         guard let rendered = context.makeImage() else { return nil }
         guard let crop else { return rendered }
         return rendered.cropping(to: crop)
+    }
+
+    private static func byteCount(_ image: CGImage) -> Int {
+        image.width * image.height * 4
     }
 
     /// 拷一份独立位图：抓屏得到的 CGImage 底下是复用缓冲，直接留着会在后面被覆盖
