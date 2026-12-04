@@ -9,7 +9,7 @@ enum ThemeSheetSelfTest {
     static func run(directory: String) -> Int32 {
         let dir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let view = ThemeSheetView(frame: CGRect(x: 0, y: 0, width: 900, height: 640))
+        let view = ThemeSheetView(frame: CGRect(x: 0, y: 0, width: 900, height: 780))
         let ok = SelfTestShot.view(view, to: dir.appendingPathComponent("theme-sheet.png"))
         print(ok ? "theme-selftest: PASS" : "theme-selftest: FAIL")
         return ok ? 0 : 1
@@ -142,5 +142,27 @@ private final class ThemeSheetView: NSView {
                  x: stateX, y: cursorY + 42)
             stateX += 112
         }
+        cursorY += 62
+
+        // 组件度量
+        heading("组件度量（工具条 44 / 样式面板 64）", advance: 20)
+        let metrics: [(String, CGFloat)] = [("toolbar 44", Theme.Metrics.toolbarHeight),
+                                            ("stylePanel 64", Theme.Metrics.stylePanelHeight)]
+        var metricX = left
+        for (name, value) in metrics {
+            Theme.Palette.accentSoft.setFill()
+            NSBezierPath(roundedRect: CGRect(x: metricX, y: cursorY, width: value * 1.6, height: 18),
+                         xRadius: 4, yRadius: 4).fill()
+            Theme.Palette.accent.setStroke()
+            let outline = NSBezierPath(roundedRect: CGRect(x: metricX, y: cursorY, width: value * 1.6, height: 18),
+                                       xRadius: 4, yRadius: 4)
+            outline.lineWidth = 1
+            outline.stroke()
+            text(name, Theme.Typography.caption, Theme.Palette.textSecondary,
+                 x: metricX, y: cursorY + 22)
+            metricX += value * 1.6 + 24
+        }
+        cursorY += 44
+
     }
 }

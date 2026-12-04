@@ -64,18 +64,21 @@
 | `State.disabledAlpha` | 0.35 | 禁用（比现在的 0.28 略高，深色下才看得见） |
 | `State.shadowOpacity / Radius / Offset` | 0.18 / 12 / (0, -2) | 浮层统一阴影 |
 
-## 5. 材质与降级方案（P2 用）
+## 5. 材质与降级方案（P2 用，**参数未定，须实测**）
 
-工具条用 `NSVisualEffectView`，参数先定成：
+工具条候选参数：
 
-- `material = .hudWindow`（macOS 上最适合悬浮控件的材质，比 `.popover` 更不透明、比 `.menu` 更轻）
-- `blendingMode = .withinWindow`，`state = .active`
+- `material = .hudWindow`，`blendingMode = .withinWindow`，`state = .active`
 - 叠一层 `Palette.elevated` 8% 罩色，压住背景纹理，保证图标对比度
 - 边框 `Palette.border`，阴影走 `State` 那套
 
-**降级触发条件**（必须实测，不许拍脑袋）：在纯白、纯黑、高饱和彩色三种背景上，图标与背景的对比度低于 3:1 时，把材质换成 `blendingMode = .behindWindow` 或直接退到 `Palette.elevated` 实心底。降级不影响布局。
+**这三个参数只是首选候选，不是结论**（D-089 明确要求实测）。验收办法：
 
-验收方法：把工具条分别放到白底、黑底、彩色照片上各截一张，肉眼 + 采样对比度双重确认。
+1. 造三张背景：纯白、纯黑、高饱和彩色照片。
+2. 工具条分别压在三种背景上各截一张图。
+3. 对图标与文字区域采样，算与背景的对比度；**低于 3:1 即判不合格**。
+4. 不合格先降 `blendingMode = .behindWindow`，再不合格就直接用 `Palette.elevated` 实心底（降级不影响布局与交互）。
+5. 三种背景下的边框、阴影、圆角必须看起来是同一套，不能一个背景一个样。
 
 ## 6. 组件迁移映射（P2 起逐项执行）
 
@@ -89,7 +92,25 @@
 | 设置 | 限宽 680、卡片分组、侧栏图标 | 7 页全量回归 |
 | 贴图 | 统一描边 + 阴影；文字行距 1.15 | 不改缩放/透明度/穿透 |
 
-## 7. 本阶段未做的事
+## 7. 与 D-089 / D-090 / D-091 的一致性核对（2026-12-04 复核）
+
+| 决策 | 令牌里怎么落 | 状态 |
+|---|---|---|
+| D-089 工具条 44pt 上限、图标 15、按钮 32×28、分组间距 8 | 新增 `Metrics.toolbarHeight / toolbarIconSize / toolbarButtonSize / toolbarGroupGap` | 已落 |
+| D-089 四态 | `State.hoverFillAlpha 0.08 / pressedFillAlpha 0.14 / disabledAlpha 0.35`，激活用 `Palette.accent` | 已落（旧代码 0.28 迁移时改） |
+| D-089 材质参数须实测 | 第 5 节已改成「候选 + 三背景 + 3:1 判据 + 两级降级」 | 已落 |
+| D-090 样式面板 64pt、横向 | 新增 `Metrics.stylePanelHeight` | 已落 |
+| D-090 8 + 更多、20 色不变 | 令牌层不涉及具体色值；`StylePanel` 的 20 色沿用原值，P3 只改排布 | 待 P3 |
+| D-090 200×200 小选区验收 | 新增 `Metrics.smallSelectionProbe` | 已落 |
+| D-091 OCR 冻结 / 菜单栏不动 | 本设计系统不给这两处定义任何迁移项 | 符合 |
+| D-091 不引第三方 UI 框架 | 令牌全是 AppKit 原生类型（`NSColor`/`NSFont`/`CGFloat`） | 符合 |
+
+复核发现并修正的两处不一致：
+
+1. 原第 5 节把 `.hudWindow` 写成结论——已改为候选 + 实测判据。
+2. 原令牌只有视觉尺度、没有组件度量，44 / 64 这两个已拍板的数字无处安放——已补 `Metrics`。
+
+## 8. 本阶段未做的事
 
 - 没有改动任何现有控件（`CaptureToolbarPanel`、`StylePanel`、HUD、设置窗口一行代码没动）。
 - 没有作废 D-022 / D-024——那需要你确认后在 `DECISIONS.md` 里写新决策（见 `UI_DECISION_CONFLICTS.md`）。

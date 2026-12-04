@@ -136,6 +136,21 @@ extension Theme {
         static let shadowRadius: CGFloat = 12
         static let shadowOffset = CGSize(width: 0, height: -2)
     }
+
+    /// 组件度量。只放已经拍板、且被验收卡住的数字（D-089 / D-090）。
+    enum Metrics {
+        /// 主工具条高度上限：40 → 44，不再往上加（D-089）
+        static let toolbarHeight: CGFloat = 44
+        /// 工具条图标 15pt、按钮 32×28
+        static let toolbarIconSize: CGFloat = 15
+        static let toolbarButtonSize = CGSize(width: 32, height: 28)
+        /// 分组之间的间距（原来 1pt，四组糊成一片）
+        static let toolbarGroupGap: CGFloat = 8
+        /// 样式面板目标高度：56 → 64（D-090）
+        static let stylePanelHeight: CGFloat = 64
+        /// 小选区验收尺寸：200×200 时工具条与样式面板不许压住选区内容
+        static let smallSelectionProbe = CGSize(width: 200, height: 200)
+    }
 }
 
 private extension NSAppearance {
