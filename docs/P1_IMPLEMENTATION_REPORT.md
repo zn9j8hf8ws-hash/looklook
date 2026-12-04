@@ -123,9 +123,9 @@ looklook/Output/ClipboardService.swift
 |---|---|
 | App 启动、无 Dock 图标、进程稳定 | PASS（有 `pgrep` 证据） |
 | 签名稳定、Bundle ID 固定 | PASS（`codesign -dv` 证据） |
-| 按 ⌥A 拉起覆盖层 | **BLOCKED**：屏幕录制未授权，系统弹窗需人工点击 |
-| 冻结画面像素一致性 | **BLOCKED**（同前） |
-| 双击复制 + 跨应用粘贴 | **BLOCKED**（依赖上一步，且需人工粘贴） |
+| 屏幕采集（命令行自检） | PASS：1 块屏，4112×2658，PNG 2.7MB，回读校验 true |
+| 冻结画面像素一致性 | 部分 PASS：尺寸/缩放正确，目视待人工 |
+| 按 ⌥A 拉起覆盖层、框选、双击复制 | **NOT RUN**：需人工操作（脚本化点击会动用户鼠标，不做） |
 | 全屏 App 上覆盖层可见性 | **NOT RUN** |
 | 多显示器跨屏框选 | **BLOCKED**（本机单屏，需外接） |
 | 窗口吸附高亮 | **NOT RUN** |

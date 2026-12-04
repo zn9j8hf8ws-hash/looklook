@@ -42,11 +42,24 @@ open looklook.app; sleep 3; pgrep -x looklook
 
 意义：签名身份稳定 + Bundle ID 固定，TCC 授权不会因每次重编译而重置。这是后续所有真机验收的前提。
 
-### 2.2 静态屏幕采集 — BLOCKED（代码就位，未获授权）
+### 2.2 静态屏幕采集 — PASS（命令行自检实测）
 
 实现路径：`SCScreenshotManager.captureImage(contentFilter:configuration:)`，macOS 14.0 起可用；对每块显示器单独构造 `SCContentFilter`，`config.width/height` 设为 **显示器像素尺寸**（`display.frame × backingScaleFactor`），以避免已知的截图模糊问题。
 
-未能验证的原因：`CGPreflightScreenCaptureAccess()` 未授权时，`CGRequestScreenCaptureAccess()` 会拉起系统弹窗，必须用户手动点"允许"，Agent 无法代替。因此"截图结果是否逐像素正确"目前是 BLOCKED。
+实测（`looklook --selftest-capture`）：
+
+```
+permission: granted
+displays: 1
+display 1 frame=(0.0, 0.0, 2056.0, 1329.0) pixels=(4112.0, 2658.0)
+wrote: /tmp/looklook-selftest.png verified=true
+```
+
+- 点尺寸 2056×1329、像素 4112×2658，缩放比 2x，与 `frame × backingScaleFactor` 一致 → 没有出现"截图模糊"的典型配置错误。
+- 落盘 PNG 2.7MB，编码后回读校验通过 → 不是全黑/空白图。
+- 按隐私规则未查看图像内容，只核对元信息后删除文件。
+
+仍未验证：覆盖层 UI 交互（需人工拖拽）。
 
 风险与对策：若授权后画面空白或分辨率不对，优先检查 ① 是否按像素尺寸配置 ② 是否被 `scalesToFit` 影响 ③ 是否采到了自己的覆盖层窗口。
 

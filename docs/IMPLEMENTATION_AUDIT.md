@@ -29,7 +29,7 @@
 |---|---|---|---|
 | App 生命周期、菜单栏、无 Dock 图标 | MISSING | DONE | 进程启动存活验证通过；LSUIElement + accessory |
 | 全局快捷键（唯一主入口 ⌥A） | MISSING | PARTIAL | 注册代码就位（KeyboardShortcuts 2.3.0）；"按下生效"需人机验证，BLOCKED |
-| 屏幕采集（冻结画面） | MISSING | BLOCKED | `SCScreenshotManager` 按显示器像素尺寸采集；授权弹窗需用户点击 |
+| 屏幕采集（冻结画面） | MISSING | DONE | `SCScreenshotManager` 按像素尺寸采集，命令行自检通过（4112×2658，回读校验 true） |
 | 选区几何 / 锚点 / 方向键微调 | MISSING | DONE | 纯逻辑，10 项单测通过 |
 | 多显示器坐标与跨屏合成 | MISSING | PARTIAL | 几何与合成计划有单测；真机多屏 NOT RUN（当前单屏） |
 | 窗口吸附（系统窗口信息） | MISSING | PARTIAL | 用 `SCShareableContent.windows`，不依赖 AX；真机 NOT RUN |
@@ -65,8 +65,8 @@
 
 | 编号 | 项目 | 状态 | 解除条件 |
 |---|---|---|---|
-| B1 | 屏幕录制授权弹窗与拒绝路径 | BLOCKED | 用户首次按 ⌥A 时在系统弹窗点允许 |
-| B2 | 冻结画面是否与真实屏幕逐像素一致 | BLOCKED | 同 B1 |
+| B1 | 屏幕录制授权弹窗与拒绝路径 | PASS（已授权） | 自检返回 granted；拒绝路径仍待复测 |
+| B2 | 冻结画面是否与真实屏幕逐像素一致 | 部分 PASS | 尺寸与缩放正确；覆盖层绘制待人工目视 |
 | B3 | 全屏 App 上覆盖层与工具条可见性 | NOT RUN | 需在全屏视频/浏览器中实测 |
 | B4 | 多显示器（不同缩放）跨屏框选 | BLOCKED | 需外接第二块屏 |
 | B5 | 双击复制后跨应用粘贴（Pages/微信/浏览器） | BLOCKED | 需人工粘贴验证 |
