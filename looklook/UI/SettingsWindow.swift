@@ -93,7 +93,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     private var textTargets: [TextFieldTarget] = []
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 680, height: 690),
                    styleMask: [.titled, .closable, .miniaturizable],
                    backing: .buffered, defer: false)
         title = "looklook 设置"
@@ -751,10 +751,19 @@ final class SettingsCardView: NSView {
             line.heightAnchor.constraint(equalToConstant: 1).isActive = true
             stack.addArrangedSubview(line)
         }
+        // NSStackView 的 edgeInsets 不参与固有高度（P3 已踩过），这里用容器显式加行距
         row.translatesAutoresizingMaskIntoConstraints = false
-        row.edgeInsets = NSEdgeInsets(top: 18, left: 0, bottom: 18, right: 0)
-        stack.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        let wrapper = NSView()
+        wrapper.translatesAutoresizingMaskIntoConstraints = false
+        wrapper.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: 16),
+            row.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -16),
+            row.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor)
+        ])
+        stack.addArrangedSubview(wrapper)
+        wrapper.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         rowCount += 1
     }
 
