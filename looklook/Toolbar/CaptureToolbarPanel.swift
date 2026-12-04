@@ -59,11 +59,11 @@ final class CaptureToolbarPanel: NSPanel {
 
     private func buildContent(size: CGSize) {
         let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
-        effect.material = .hudWindow
+        effect.material = .popover
         effect.blendingMode = .behindWindow
         effect.state = .active
         effect.wantsLayer = true
-        effect.layer?.cornerRadius = 8
+        effect.layer?.cornerRadius = Theme.toolbarCornerRadius
         effect.layer?.masksToBounds = true
         effect.autoresizingMask = [.width, .height]
 
@@ -108,6 +108,7 @@ final class CaptureToolbarPanel: NSPanel {
         button.bezelStyle = .regularSquare
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
+        button.contentTintColor = Theme.toolbarIconColor
         button.target = self
         button.action = #selector(buttonTapped(_:))
         button.tag = ToolbarAction.allCases.firstIndex(of: action) ?? 0
@@ -125,7 +126,7 @@ final class CaptureToolbarPanel: NSPanel {
 
         // 本阶段未实现的动作置灰，不做假交互
         button.isEnabled = action.isImplementedInCurrentStage
-        button.alphaValue = action.isImplementedInCurrentStage ? 1.0 : 0.35
+        button.alphaValue = action.isImplementedInCurrentStage ? 1.0 : Theme.toolbarDisabledAlpha
         return button
     }
 

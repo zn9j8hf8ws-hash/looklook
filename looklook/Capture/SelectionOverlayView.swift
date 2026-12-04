@@ -60,9 +60,9 @@ final class SelectionOverlayView: NSView {
 
         if let hover = session.hoverWindow, session.selection == nil || !session.isDragging {
             let local = localRect(hover)
-            NSColor.systemBlue.withAlphaComponent(0.10).setFill()
+            Theme.selectionBlue.withAlphaComponent(0.10).setFill()
             local.fill()
-            NSColor.systemBlue.withAlphaComponent(0.9).setStroke()
+            Theme.selectionBlue.withAlphaComponent(0.9).setStroke()
             let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
             border.lineWidth = 1
             border.stroke()
@@ -72,10 +72,11 @@ final class SelectionOverlayView: NSView {
         let local = localRect(selection)
         guard !local.isEmpty else { return }
 
-        // 选区边框：白线保证在任何底色上都可见
-        NSColor.white.setStroke()
-        let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
-        border.lineWidth = 1
+        // 选区边框：对齐参考图的蓝色描边
+        Theme.selectionBlue.setStroke()
+        let border = NSBezierPath(rect: local.insetBy(dx: Theme.selectionBorderWidth / 2,
+                                                      dy: Theme.selectionBorderWidth / 2))
+        border.lineWidth = Theme.selectionBorderWidth
         border.stroke()
 
         if session.showAnchors {
@@ -88,7 +89,7 @@ final class SelectionOverlayView: NSView {
     }
 
     private func drawAnchors(in rect: CGRect, context: CGContext) {
-        let size: CGFloat = 6
+        let size = Theme.anchorDiameter
         let points: [CGPoint] = [
             CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
             CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY),
@@ -96,20 +97,21 @@ final class SelectionOverlayView: NSView {
         ]
         for point in points {
             let handle = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
-            NSColor.white.setFill()
-            handle.fill()
-            NSColor.black.withAlphaComponent(0.45).setStroke()
-            let path = NSBezierPath(rect: handle)
-            path.lineWidth = 0.5
-            path.stroke()
+            let dot = NSBezierPath(ovalIn: handle.insetBy(dx: Theme.anchorStrokeWidth / 2,
+                                                          dy: Theme.anchorStrokeWidth / 2))
+            Theme.selectionBlue.setFill()
+            dot.fill()
+            NSColor.white.setStroke()
+            dot.lineWidth = Theme.anchorStrokeWidth
+            dot.stroke()
         }
     }
 
     private func drawSizeHint(for selection: CGRect, near local: CGRect) {
-        let text = "\(Int(selection.width.rounded())) × \(Int(selection.height.rounded()))"
+        let text = "\(Int(selection.width.rounded())) × \(Int(selection.height.rounded())) pt"
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white
+            .font: Theme.labelFont,
+            .foregroundColor: Theme.labelText
         ]
         let textSize = (text as NSString).size(withAttributes: attributes)
         var origin = CGPoint(x: local.minX, y: local.maxY + 6)
@@ -119,11 +121,18 @@ final class SelectionOverlayView: NSView {
         if origin.y < bounds.minY {
             origin.y = local.minY + 6
         }
-        let box = CGRect(x: origin.x, y: origin.y, width: textSize.width + 10, height: textSize.height + 4)
-        let bg = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
-        NSColor.black.withAlphaComponent(0.65).setFill()
+        let box = CGRect(x: origin.x,
+                         y: origin.y,
+                         width: textSize.width + Theme.labelPadding.width * 2,
+                         height: textSize.height + Theme.labelPadding.height * 2)
+        let bg = NSBezierPath(roundedRect: box,
+                              xRadius: Theme.labelCornerRadius,
+                              yRadius: Theme.labelCornerRadius)
+        Theme.labelBackground.setFill()
         bg.fill()
-        (text as NSString).draw(at: CGPoint(x: box.minX + 5, y: box.minY + 2), withAttributes: attributes)
+        (text as NSString).draw(at: CGPoint(x: box.minX + Theme.labelPadding.width,
+                                            y: box.minY + Theme.labelPadding.height),
+                                withAttributes: attributes)
     }
 
     /// quartz 全局矩形 → 本视图局部坐标（AppKit，y 向上）
