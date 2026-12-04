@@ -1,0 +1,60 @@
+# DECISIONS · looklook
+
+> 只记录会影响架构或后续阶段、且已经做出选择的决定。每条含证据与影响；未验证的推断一律写明。
+
+---
+
+## D-001 产品命名与标识（2026-12-04）
+
+- **问题**：基线文档通篇为 `SnapStudio`，用户要求软件名为 looklook。
+- **选择**：显示名 `looklook`（全小写）；Bundle ID `com.looklook.app`；Target/Scheme `looklook`；设置与日志目录 `~/Library/Application Support/looklook`、`~/Library/Logs/looklook`；录屏默认目录 `~/Movies/looklook`。
+- **证据**：基线文档中所有产品名出现位置已按此映射；代码中不再出现 SnapStudio。
+- **影响**：Bundle ID 一旦分发不可再改，改动会重置 TCC 授权。若后续需要正式上架标识，必须在上架前定稿。
+
+## D-002 用 xcodegen 管理工程（2026-12-04）
+
+- **问题**：`.xcodeproj` 手工维护容易冲突，AI 改工程文件易产生不可读 diff。
+- **选择**：`project.yml` 为唯一真相源，`xcodegen generate` 生成工程；`.xcodeproj` 一并入库以便直接打开。
+- **影响**：新增文件后必须重新 generate；改 Target 设置要改 yml 而不是 Xcode UI。
+
+## D-003 Swift 语言模式先用 5（2026-12-04）
+
+- **问题**：Xcode 16 默认 Swift 6 严格并发，新项目起步会产生大量隔离噪音，掩盖真实编译错误。
+- **选择**：`SWIFT_VERSION = 5.0`，`SWIFT_STRICT_CONCURRENCY = minimal`；把所有跨线程入口显式标注 `@MainActor`（AppDelegate / CaptureController / CaptureSession / HotkeyCenter）。
+- **影响**：P8 前评估迁移 Swift 6；当前代码已按主线程模型组织，迁移成本可控。
+
+## D-004 静态截图用 SCScreenshotManager，按显示器像素尺寸取图（2026-12-04）
+
+- **问题**：`CGWindowListCreateImage` / `CGDisplayCreateImage` 已被 Apple 标注废弃，macOS 15 起使用旧接口会触发系统提示。
+- **选择**：`SCScreenshotManager.captureImage(contentFilter:configuration:)`（macOS 14.0+），每块显示器独立 `SCContentFilter`，`config.width/height` 取 `frame × backingScaleFactor`。
+- **证据**：Apple 文档 SCScreenshotManager 可用性 macOS 14.0；WWDC23 Session 10136 说明其为静态截图的官方替代。
+- **影响**：跨屏选区必须"分段采集 + 按全局坐标合成"，这一点已固化为 `CompositePlanner` 并有单测。
+
+## D-005 覆盖层用"每显示器一个 NSWindow"，不用单一大窗口（2026-12-04）
+
+- **问题**：跨多屏的单窗口在大尺寸下要维护一张超大位图，且窗口跨屏渲染存在不确定性。
+- **选择**：每块屏一个 `SelectionOverlayWindow`，共享同一份选区模型（quartz 全局坐标），各自绘制交集。
+- **影响**：跨屏拖拽依赖"事件继续投递给按下时的窗口 + 全局鼠标坐标"这一行为；已按 `NSEvent.mouseLocation` 换算，但跨屏拖拽手感需真机验证。
+
+## D-006 全局快捷键用 KeyboardShortcuts 2.3.0（2026-12-04）
+
+- **问题**：自研 Carbon 热键 + 录制 UI 成本高；基线 §13.1 也把该项目列为首选。
+- **选择**：SPM 引入 `sindresorhus/KeyboardShortcuts` 2.3.0，MIT。
+- **影响**：注册冲突无回调，热键被占用时只能表现"按下无响应"；P8 增加自检与设置页提示。许可证见 `THIRD_PARTY_NOTICES.md`。
+
+## D-007 未实现的工具条按钮置灰而非隐藏（2026-12-04）
+
+- **问题**：P1 阶段标注/长图/OCR/录屏/贴图尚未实现，但基线要求工具条顺序固定、动作齐全。
+- **选择**：按钮照常显示、顺序不变，置灰 + 辅助功能标签 + 不响应点击。
+- **影响**：用户看得到"产品全貌"，也不会误以为功能已可用；每个阶段只点亮本阶段实现的动作。
+
+## D-008 暂不开启 App Sandbox（待 P0 矩阵书面化）
+
+- **问题**：沙盒与否影响文件访问、屏幕捕获、贴图跨 Space 行为。
+- **现状**：当前构建未启用 App Sandbox（`ENABLE_HARDENED_RUNTIME=YES`，无 sandbox entitlement）。
+- **待办**：在 P3（贴图 + 任意目录保存）落地前，用真实场景验证沙盒下哪些能力受限，再形成书面结论；不得以"全局快捷键必须关沙盒"作为未经验证的理由。
+
+## D-009 覆盖层窗口层级用 .screenSaver（2026-12-04）
+
+- **选择**：`level = .screenSaver`，`collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]`。
+- **状态**：全屏 App 下的实际可见性 **未验证**；若不成立，下一步尝试提升 `NSWindow.Level` 或改用 `NSPanel` 非激活面板策略。

@@ -1,0 +1,80 @@
+name: looklook
+
+options:
+  bundleIdPrefix: com.looklook
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    DEVELOPMENT_TEAM: U9G2LM27F4
+    ENABLE_HARDENED_RUNTIME: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+    CLANG_ENABLE_OBJC_WEAK: YES
+
+packages:
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    from: "2.2.0"
+
+targets:
+  looklook:
+    type: application
+    platform: macOS
+    sources:
+      - path: looklook
+        excludes:
+          - "Info.plist"
+    dependencies:
+      - package: KeyboardShortcuts
+    info:
+      path: looklook/Info.plist
+      properties:
+        CFBundleName: looklook
+        CFBundleDisplayName: looklook
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSMinimumSystemVersion: "14.0"
+        LSUIElement: true
+        NSSupportsAutomaticTermination: false
+        NSSupportsSuddenTermination: false
+        NSHighResolutionCapable: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.looklook.app
+        PRODUCT_NAME: looklook
+        INFOPLIST_FILE: looklook/Info.plist
+
+  looklookTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: looklook
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.looklook.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  looklook:
+    build:
+      targets:
+        looklook: all
+        looklookTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - looklookTests

@@ -1,0 +1,66 @@
+import CoreGraphics
+
+/// 工具条在屏幕上的落位。纯几何计算，真机不可测，因此全部走单元测试。
+enum ToolbarLayout {
+
+    static let gap: CGFloat = 8
+    static let margin: CGFloat = 8
+
+    /// - Parameters:
+    ///   - selection: 选区（quartz 全局点坐标）
+    ///   - size: 工具条尺寸（点）
+    ///   - screens: 各屏幕的可用区域（quartz 全局点坐标）
+    static func frame(selection: CGRect,
+                      size: CGSize,
+                      screens: [CGRect],
+                      gap: CGFloat = ToolbarLayout.gap) -> CGRect {
+        guard let screen = targetScreen(for: selection, screens: screens) else {
+            return CGRect(x: selection.minX, y: selection.maxY + gap, width: size.width, height: size.height)
+        }
+
+        // 首选：选区下方、左边缘对齐
+        var x = selection.minX
+        var y = selection.maxY + gap
+
+        // 下方放不下 → 翻到上方
+        if y + size.height > screen.maxY - margin {
+            y = selection.minY - gap - size.height
+        }
+        // 上方也放不下 → 贴选区底部内侧
+        if y < screen.minY + margin {
+            y = max(screen.minY + margin, min(selection.maxY - gap - size.height, screen.maxY - margin - size.height))
+        }
+        // 右侧越界 → 右对齐；仍然越界 → 贴左边界
+        if x + size.width > screen.maxX - margin {
+            x = selection.maxX - size.width
+        }
+        if x + size.width > screen.maxX - margin {
+            x = screen.maxX - margin - size.width
+        }
+        if x < screen.minX + margin {
+            x = screen.minX + margin
+        }
+        // 最后统一夹回屏幕
+        x = min(max(x, screen.minX + margin), max(screen.minX + margin, screen.maxX - margin - size.width))
+        y = min(max(y, screen.minY + margin), max(screen.minY + margin, screen.maxY - margin - size.height))
+
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    /// 工具条优先留在选区所在屏幕；跨屏时取交集最大的那块。
+    static func targetScreen(for selection: CGRect, screens: [CGRect]) -> CGRect? {
+        guard !screens.isEmpty else { return nil }
+        let center = CGPoint(x: selection.midX, y: selection.midY)
+        if let containing = screens.first(where: { $0.contains(center) }) {
+            return containing
+        }
+        return screens.max { lhs, rhs in
+            area(lhs.intersection(selection)) < area(rhs.intersection(selection))
+        }
+    }
+
+    private static func area(_ rect: CGRect) -> CGFloat {
+        guard !rect.isNull else { return 0 }
+        return rect.width * rect.height
+    }
+}
