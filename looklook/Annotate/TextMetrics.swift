@@ -32,6 +32,8 @@ enum TextMetrics {
         case .right: paragraph.alignment = .right
         }
         paragraph.lineBreakMode = .byWordWrapping
+        // 多行文字默认太挤：1.15 倍行高，标注和文字贴图共用这一套（D-098）
+        paragraph.lineHeightMultiple = 1.15
         return paragraph
     }
 

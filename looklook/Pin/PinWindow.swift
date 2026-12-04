@@ -54,6 +54,10 @@ final class PinWindow: NSPanel {
             let view = PinFileView(frame: bounds, window: self, url: url)
             contentView = view
         }
+        // 贴图窗口没有系统边框，统一补一圈描边，压在任意底色上都能看出边界
+        if let contentView {
+            contentView.addSubview(PinBorderOverlay(frame: contentView.bounds))
+        }
         contentView?.needsDisplay = true
     }
 

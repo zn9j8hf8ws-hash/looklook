@@ -29,6 +29,19 @@ enum SettingsPage: Int, CaseIterable {
         }
     }
 
+    /// 侧栏用 SF Symbol，比纯文字更容易一眼扫到
+    var icon: String {
+        switch self {
+        case .general: return "gearshape"
+        case .shortcuts: return "keyboard"
+        case .capture: return "viewfinder"
+        case .toolbar: return "rectangle.on.rectangle"
+        case .output: return "square.and.arrow.down"
+        case .recording: return "record.circle"
+        case .diagnostics: return "stethoscope"
+        }
+    }
+
     var subtitle: String {
         switch self {
         case .general: return "开机启动、权限提醒和配置文件位置。"
@@ -80,7 +93,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     private var textTargets: [TextFieldTarget] = []
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 780, height: 560),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
                    styleMask: [.titled, .closable, .miniaturizable],
                    backing: .buffered, defer: false)
         title = "looklook 设置"
@@ -158,7 +171,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             sidebarScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
             sidebarScroll.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
             sidebarScroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
-            sidebarScroll.widthAnchor.constraint(equalToConstant: 172),
+            sidebarScroll.widthAnchor.constraint(equalToConstant: 160),
 
             scrollView.leadingAnchor.constraint(equalTo: sidebarScroll.trailingAnchor, constant: 4),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -188,24 +201,38 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let cell = NSTableCellView()
         let label = NSTextField(labelWithString: "")
+        label.translatesAutoresizingMaskIntoConstraints = false
         switch entries[row] {
         case .section(let name):
             label.stringValue = name
-            label.font = .systemFont(ofSize: 11, weight: .semibold)
+            label.font = Theme.Typography.caption
             label.textColor = .tertiaryLabelColor
+            cell.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
+                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+            ])
         case .page(let page):
             label.stringValue = page.title
-            label.font = .systemFont(ofSize: 13)
+            label.font = Theme.Typography.body
             label.textColor = .labelColor
+            let icon = NSImageView()
+            icon.image = NSImage(systemSymbolName: page.icon, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular))
+            icon.contentTintColor = .secondaryLabelColor
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(icon)
+            cell.addSubview(label)
+            NSLayoutConstraint.activate([
+                icon.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
+                icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                icon.widthAnchor.constraint(equalToConstant: 16),
+                label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+            ])
         }
-        let cell = NSTableCellView()
-        cell.addSubview(label)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
-            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
-        ])
         return cell
     }
 
@@ -244,7 +271,22 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         }
     }
 
+    private var currentCard: SettingsCardView?
+
+    /// 连续的设置行收进同一张卡片，遇到说明文字/独立控件就收尾。
     private func append(_ view: NSView) {
+        if let row = view as? SettingsRowView {
+            let card = currentCard ?? {
+                let card = SettingsCardView()
+                content.addArrangedSubview(card)
+                card.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -48).isActive = true
+                currentCard = card
+                return card
+            }()
+            card.addRow(row)
+            return
+        }
+        currentCard = nil
         content.addArrangedSubview(view)
         view.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -48).isActive = true
     }
@@ -363,17 +405,20 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let field = NSTextField(string: settings.output.namingTemplate)
         field.placeholderString = NamingTemplate.defaultTemplate
         field.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-        field.widthAnchor.constraint(equalToConstant: 260).isActive = true
+        field.isBezeled = true
+        field.bezelStyle = .roundedBezel
+        field.controlSize = .small
+        field.widthAnchor.constraint(equalToConstant: 240).isActive = true
         bind(field) { [weak self] text in
             self?.update { $0.output.namingTemplate = text.isEmpty ? NamingTemplate.defaultTemplate : text }
         }
-        append(row("命名模板", "可用变量见下，改完立刻用新规则。", control: field))
+        append(wideRow("命名模板", "可用变量见下，改完立刻用新规则。", control: field))
         append(note("变量：\(NamingTemplate.availableTokens.joined(separator: "  "))\n示例：\(NamingTemplate.render(template: settings.output.namingTemplate, date: Date(), index: 1, appName: "Safari", windowTitle: "文档"))"))
 
         let path = NSTextField(labelWithString: settings.output.quickSaveDirectory ?? "桌面（默认）")
         path.lineBreakMode = .byTruncatingMiddle
         path.textColor = .secondaryLabelColor
-        path.widthAnchor.constraint(equalToConstant: 240).isActive = true
+        path.widthAnchor.constraint(equalToConstant: 150).isActive = true
         let choose = NSButton(title: "选择…", target: self, action: #selector(chooseDirectory))
         choose.bezelStyle = .rounded
         let reset = NSButton(title: "回默认", target: self, action: #selector(resetDirectory))
@@ -382,7 +427,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         buttons.spacing = 6
         let control = NSStackView(views: [path, buttons])
         control.spacing = 8
-        append(row("快速保存目录", "截图和长图都存这里。", control: control))
+        append(wideRow("快速保存目录", "截图和长图都存这里。", control: control))
     }
 
     private func buildRecording(_ settings: AppSettings) {
@@ -562,7 +607,29 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         Self.makeRow(title: title, detail: detail, control: control)
     }
 
-    private static func makeRow(title: String, detail: String?, control: NSView) -> NSView {
+    /// 控件比较宽（输入框、路径 + 按钮）时，文字独占一行、控件另起一行，避免说明被挤断
+    private func wideRow(_ title: String, _ detail: String?, control: NSView) -> NSView {
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = Theme.Typography.body
+        let texts = NSStackView(views: [titleLabel])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 2
+        if let detail {
+            let label = NSTextField(wrappingLabelWithString: detail)
+            label.font = Theme.Typography.caption
+            label.textColor = Theme.Palette.textSecondary
+            label.preferredMaxLayoutWidth = 400
+            texts.addArrangedSubview(label)
+        }
+        let row = SettingsRowView(views: [texts, control])
+        row.orientation = .vertical
+        row.alignment = .leading
+        row.spacing = 8
+        return row
+    }
+
+    private static func makeRow(title: String, detail: String?, control: NSView) -> SettingsRowView {
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 13)
         let texts = NSStackView(views: [titleLabel])
@@ -573,13 +640,13 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             let label = NSTextField(wrappingLabelWithString: detail)
             label.font = .systemFont(ofSize: 11)
             label.textColor = .secondaryLabelColor
-            label.preferredMaxLayoutWidth = 380
+            label.preferredMaxLayoutWidth = 224
             texts.addArrangedSubview(label)
         }
         texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [texts, spacer, control])
+        let row = SettingsRowView(views: [texts, spacer, control])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 12
@@ -590,11 +657,12 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
                         onChange: @escaping (Double) -> Void) -> NSView {
         let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound,
                               target: nil, action: nil)
-        slider.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        slider.widthAnchor.constraint(equalToConstant: 150).isActive = true
         let label = NSTextField(labelWithString: String(format: format, value))
         label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         label.textColor = .secondaryLabelColor
-        label.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        label.alignment = .right
+        label.widthAnchor.constraint(equalToConstant: 46).isActive = true
         let target = SliderTarget { newValue in
             label.stringValue = String(format: format, newValue)
             onChange(newValue)
@@ -614,6 +682,67 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let target = TextFieldTarget(onChange)
         field.delegate = target
         textTargets.append(target)
+    }
+}
+
+/// 设置行：单独的类型只为让 `append` 认出「这是设置行，该进卡片」
+final class SettingsRowView: NSStackView {}
+
+/// 一组设置的卡片：圆角底 + 发丝边，行与行之间一条分隔线。
+final class SettingsCardView: NSView {
+
+    private let stack = NSStackView()
+    private var rowCount = 0
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    func addRow(_ row: SettingsRowView) {
+        if rowCount > 0 {
+            let line = SeparatorLine()
+            line.translatesAutoresizingMaskIntoConstraints = false
+            line.heightAnchor.constraint(equalToConstant: 1).isActive = true
+            stack.addArrangedSubview(line)
+        }
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.edgeInsets = NSEdgeInsets(top: 11, left: 0, bottom: 11, right: 0)
+        stack.addArrangedSubview(row)
+        row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        rowCount += 1
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                                xRadius: Theme.Radius.panel, yRadius: Theme.Radius.panel)
+        Theme.Palette.elevated.setFill()
+        path.fill()
+        Theme.Palette.border.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+    }
+}
+
+/// 卡片里的分隔线：贴左右边，比系统 separator 更淡
+final class SeparatorLine: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.Palette.separator.setFill()
+        NSRect(x: 0, y: bounds.midY, width: bounds.width, height: 1).fill()
     }
 }
 
