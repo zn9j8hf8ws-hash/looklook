@@ -162,15 +162,23 @@ enum ScrollSelfTest {
         // ---- 4. 真实抓屏 + 静止
         var realCropSize = "n/a"
         var realOffset = -9999
+        var realMotion = 1.0
+        var realRegionStatic = false
         var realTall: CGSize = .zero
         if PermissionManager.hasScreenRecordingPermission {
             if let (first, scale) = await ScrollCaptureSession.capture(region: CGRect(x: 300, y: 300, width: 600, height: 400)) {
                 realCropSize = "\(first.width)x\(first.height) (scale \(Int(scale)))"
                 write(first, to: dir.appendingPathComponent("scroll-real-crop.png"))
-                if let (second, _) = await ScrollCaptureSession.capture(region: CGRect(x: 300, y: 300, width: 600, height: 400)),
-                   let estimate = ScrollOffsetEstimator.estimate(current: second, previous: first) {
-                    realOffset = estimate.offset
+                if let (second, _) = await ScrollCaptureSession.capture(region: CGRect(x: 300, y: 300, width: 600, height: 400)) {
                     realTall = CGSize(width: second.width, height: second.height)
+                    // 这块屏上可能正好有东西在动（终端刷日志、视频、动画），那两帧本来就不一样，
+                    // 「静止偏移必须是 0」不成立。只有画面确实静止时才拿它当断言。
+                    let motion = pixelDifference(first, second) ?? 1
+                    realRegionStatic = motion < 0.0005
+                    if let estimate = ScrollOffsetEstimator.estimate(current: second, previous: first) {
+                        realOffset = estimate.offset
+                    }
+                    realMotion = motion
                 }
             }
         }
@@ -208,7 +216,8 @@ enum ScrollSelfTest {
             "## 真实抓屏",
             "",
             "- 选区 600×400 点 → 像素块：\(realCropSize)",
-            "- 静止两帧偏移：\(realOffset)（应为 0），帧尺寸 \(Int(realTall.width))×\(Int(realTall.height))",
+            "- 两帧差异：\(String(format: "%.4f", realMotion))（\(realRegionStatic ? "画面静止" : "画面在动，静止判定跳过")），帧尺寸 \(Int(realTall.width))×\(Int(realTall.height))",
+            "- 两帧偏移：\(realOffset)（画面静止时应为 0）",
             "- 裁图：`scroll-real-crop.png`"
         ]
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("scroll.md"),
@@ -216,7 +225,7 @@ enum ScrollSelfTest {
         print(lines.joined(separator: "\n"))
 
         let passed = offsets == expected && overall < 0.02 && worstSeam < 0.05
-            && stickyOffset == 420 && realOffset == 0
+            && stickyOffset == 420 && (!realRegionStatic || realOffset == 0)
             && abs(headerTrim - 90) <= 2 && headerHeight == 1500 + frameHeight && headerDiff < 0.02
             && footerTrim == 90 && footerHeight == 660 + frameHeight - 90 && footerDiff < 0.02
         print(passed ? "PASS" : "FAIL")
