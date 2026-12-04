@@ -3,9 +3,9 @@ import AppKit
 /// 截图后的图标工具条：只显示图标，无常驻文字标签，无复制按钮（基线 §2.2 / §3.2）。
 final class CaptureToolbarPanel: NSPanel {
 
-    static let height: CGFloat = 36
-    static let padding: CGFloat = 8
-    static let itemSpacing: CGFloat = 4
+    static let height: CGFloat = 34
+    static let padding: CGFloat = 7
+    static let itemSpacing: CGFloat = 2
 
     private let actions: [ToolbarAction]
     private let iconSize: CGFloat
@@ -47,7 +47,7 @@ final class CaptureToolbarPanel: NSPanel {
     }
 
     private static func buttonWidth(for iconSize: CGFloat) -> CGFloat {
-        iconSize + 8
+        iconSize + 10
     }
 
     /// 分组分隔：标注 | 动作 | 结果
@@ -59,12 +59,12 @@ final class CaptureToolbarPanel: NSPanel {
     }
 
     private func buildContent(size: CGSize) {
-        let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
-        effect.material = .popover
-        effect.blendingMode = .behindWindow
-        effect.state = .active
+        let effect = NSView(frame: CGRect(origin: .zero, size: size))
         effect.wantsLayer = true
+        effect.layer?.backgroundColor = Theme.toolbarBackground.cgColor
         effect.layer?.cornerRadius = Theme.toolbarCornerRadius
+        effect.layer?.borderWidth = 1
+        effect.layer?.borderColor = Theme.toolbarBorder.cgColor
         effect.layer?.masksToBounds = true
         effect.autoresizingMask = [.width, .height]
 
@@ -154,10 +154,8 @@ final class CaptureToolbarPanel: NSPanel {
     func updateActiveAction(_ action: ToolbarAction?) {
         for (item, button) in buttons {
             let active = item == action
-            button.contentTintColor = active ? Theme.selectionBlue : Theme.toolbarIconColor
-            button.layer?.backgroundColor = active
-                ? Theme.selectionBlue.withAlphaComponent(0.14).cgColor
-                : NSColor.clear.cgColor
+            button.contentTintColor = active ? Theme.toolbarActiveIcon : Theme.toolbarIconColor
+            button.layer?.backgroundColor = active ? Theme.selectionBlue.cgColor : NSColor.clear.cgColor
         }
     }
 

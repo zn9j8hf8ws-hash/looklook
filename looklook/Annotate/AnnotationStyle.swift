@@ -22,7 +22,12 @@ enum AnnotationTool: String, Codable, CaseIterable {
 }
 
 enum ArrowHead: String, Codable, CaseIterable {
-    case solid, hollow, thin
+    case solid      // 实心三角
+    case hollow     // 空心三角
+    case thin       // 细线 V
+    case dot        // 圆点端点
+    case bar        // 垂直短横（T 形）
+    case double     // 两端三角
 }
 
 enum MosaicMode: String, Codable, CaseIterable {
@@ -79,6 +84,8 @@ struct AnnotationStyle: Codable, Equatable {
     var mosaicBrushSize: Double = 24
 
     var fontSize: Double = 16
+    /// nil = 系统默认字体
+    var fontName: String?
     var bold: Bool = false
     var italic: Bool = false
     var monospaced: Bool = false

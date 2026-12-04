@@ -120,25 +120,36 @@ enum AnnotationRenderer {
         let a = CGPoint(x: start.x * scale, y: canvasHeight - start.y * scale)
         let b = CGPoint(x: end.x * scale, y: canvasHeight - end.y * scale)
         let angle = atan2(b.y - a.y, b.x - a.x)
-        let headLength = max(10 * scale, lineWidth * 4)
+        let headLength = max(14 * scale, lineWidth * 6)
         let headWidth = headLength * 0.62
 
-        let left = CGPoint(x: b.x - headLength * cos(angle) + headWidth / 2 * sin(angle),
-                           y: b.y - headLength * sin(angle) - headWidth / 2 * cos(angle))
-        let right = CGPoint(x: b.x - headLength * cos(angle) - headWidth / 2 * sin(angle),
-                            y: b.y - headLength * sin(angle) + headWidth / 2 * cos(angle))
+        func point(at distance: CGFloat, from origin: CGPoint, angle: CGFloat) -> CGPoint {
+            CGPoint(x: origin.x + distance * cos(angle), y: origin.y + distance * sin(angle))
+        }
+        func headPoints(tip: CGPoint, direction: CGFloat) -> (CGPoint, CGPoint) {
+            let left = CGPoint(x: tip.x - headLength * cos(direction) + headWidth / 2 * sin(direction),
+                               y: tip.y - headLength * sin(direction) - headWidth / 2 * cos(direction))
+            let right = CGPoint(x: tip.x - headLength * cos(direction) - headWidth / 2 * sin(direction),
+                                y: tip.y - headLength * sin(direction) + headWidth / 2 * cos(direction))
+            return (left, right)
+        }
 
         context.setStrokeColor(cgColor(style.color))
         context.setFillColor(cgColor(style.color))
         context.setLineWidth(lineWidth)
         context.setLineCap(.round)
+        context.setLineJoin(.round)
+
+        let (left, right) = headPoints(tip: b, direction: angle)
 
         switch style.arrowHead {
-        case .solid:
-            // 线段到箭头底部，避免线头露出三角
-            let shaftEnd = CGPoint(x: b.x - headLength * 0.85 * cos(angle),
-                                   y: b.y - headLength * 0.85 * sin(angle))
-            context.move(to: a)
+        case .solid, .double:
+            let shaftEnd = point(at: headLength * 0.85, from: b, angle: angle + .pi)
+            var shaftStart = a
+            if style.arrowHead == .double {
+                shaftStart = point(at: headLength * 0.85, from: a, angle: angle)
+            }
+            context.move(to: shaftStart)
             context.addLine(to: shaftEnd)
             context.strokePath()
 
@@ -148,11 +159,18 @@ enum AnnotationRenderer {
             context.closePath()
             context.fillPath()
 
+            if style.arrowHead == .double {
+                let (startLeft, startRight) = headPoints(tip: a, direction: angle + .pi)
+                context.move(to: a)
+                context.addLine(to: startLeft)
+                context.addLine(to: startRight)
+                context.closePath()
+                context.fillPath()
+            }
+
         case .hollow:
-            let shaftEnd = CGPoint(x: b.x - headLength * cos(angle),
-                                   y: b.y - headLength * sin(angle))
             context.move(to: a)
-            context.addLine(to: shaftEnd)
+            context.addLine(to: point(at: headLength, from: b, angle: angle + .pi))
             context.strokePath()
 
             context.move(to: b)
@@ -169,6 +187,28 @@ enum AnnotationRenderer {
             context.move(to: left)
             context.addLine(to: b)
             context.addLine(to: right)
+            context.strokePath()
+
+        case .dot:
+            context.move(to: a)
+            context.addLine(to: b)
+            context.strokePath()
+
+            let radius = max(3 * scale, lineWidth * 1.9)
+            context.fillEllipse(in: CGRect(x: b.x - radius, y: b.y - radius,
+                                           width: radius * 2, height: radius * 2))
+
+        case .bar:
+            context.move(to: a)
+            context.addLine(to: b)
+            context.strokePath()
+
+            let half = headWidth * 0.5
+            let barLeft = CGPoint(x: b.x + half * sin(angle), y: b.y - half * cos(angle))
+            let barRight = CGPoint(x: b.x - half * sin(angle), y: b.y + half * cos(angle))
+            context.setLineWidth(lineWidth * 1.2)
+            context.move(to: barLeft)
+            context.addLine(to: barRight)
             context.strokePath()
         }
     }

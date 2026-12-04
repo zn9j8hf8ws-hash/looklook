@@ -145,15 +145,40 @@ final class SelectionOverlayView: NSView {
         path.stroke()
 
         guard object.tool == .rect || object.tool == .mosaic || object.tool == .text else { return }
-        drawAnchors(in: rect, diameter: 6)
+        drawAnchors(in: rect, diameter: 6, cornersOnly: object.tool == .text)
     }
 
-    private func drawAnchors(in rect: CGRect, diameter: CGFloat) {
-        let points: [CGPoint] = [
+    private func drawDeleteButton(for object: AnnotationObject) {
+        guard let session else { return }
+        let rect = AnnotationPreviewDrawer.viewRect(session.deleteButtonCanvasRect(for: object),
+                                                    canvasOrigin: canvasOrigin)
+        let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
+        NSColor.white.setFill()
+        circle.fill()
+        Theme.selectionBlue.setStroke()
+        circle.lineWidth = 1.2
+        circle.stroke()
+
+        let inset = rect.insetBy(dx: 5.5, dy: 5.5)
+        let cross = NSBezierPath()
+        cross.lineWidth = 1.4
+        cross.lineCapStyle = .round
+        cross.move(to: CGPoint(x: inset.minX, y: inset.minY))
+        cross.line(to: CGPoint(x: inset.maxX, y: inset.maxY))
+        cross.move(to: CGPoint(x: inset.minX, y: inset.maxY))
+        cross.line(to: CGPoint(x: inset.maxX, y: inset.minY))
+        cross.stroke()
+    }
+
+    private func drawAnchors(in rect: CGRect, diameter: CGFloat, cornersOnly: Bool = false) {
+        var points: [CGPoint] = [
             CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
             CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY),
             CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)
         ]
+        if cornersOnly {
+            points = [points[0], points[2], points[5], points[7]]
+        }
         for point in points {
             let handle = CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2,
                                 width: diameter, height: diameter)
@@ -229,6 +254,27 @@ final class SelectionOverlayView: NSView {
         editingObjectID = objectID
     }
 
+    /// 样式面板改字号/字体/颜色时，编辑框要跟着变
+    func applyStyleToEditor(_ style: AnnotationStyle) {
+        guard let editor = textEditor else { return }
+        let weight: NSFont.Weight = style.bold ? .bold : .regular
+        if style.monospaced {
+            editor.font = NSFont.monospacedSystemFont(ofSize: style.fontSize, weight: weight)
+        } else if let name = style.fontName, let custom = NSFont(name: name, size: style.fontSize) {
+            editor.font = NSFontManager.shared.convert(custom, toHaveTrait: style.bold ? .boldFontMask : [])
+        } else {
+            editor.font = NSFont.systemFont(ofSize: style.fontSize, weight: weight)
+        }
+        editor.textColor = NSColor(srgbRed: CGFloat(style.color.red),
+                                   green: CGFloat(style.color.green),
+                                   blue: CGFloat(style.color.blue),
+                                   alpha: 1)
+        var frame = editor.frame
+        frame.size.height = max(frame.height, style.fontSize * 1.6)
+        editor.frame = frame
+        needsDisplay = true
+    }
+
     func endTextEditing(commit: Bool) {
         guard let editor = textEditor else { return }
         let text = editor.string
@@ -268,6 +314,12 @@ final class SelectionOverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         session?.handleMouseMoved(at: currentQuartzPoint())
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / 10 : event.scrollingDeltaY
+        if abs(delta) < 0.5 { return }
+        session?.handleScroll(delta: delta)
     }
 
     override func keyDown(with event: NSEvent) {

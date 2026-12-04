@@ -18,12 +18,15 @@ enum Theme {
     static let labelCornerRadius: CGFloat = 5
     static let labelPadding = NSSize(width: 6, height: 3)
 
-    /// 工具条
-    static let toolbarCornerRadius: CGFloat = 9
+    /// 工具条（对齐参考图：白色不透明浮层、细边、紧凑图标、激活项蓝底白图标）
+    static let toolbarCornerRadius: CGFloat = 8
     static let toolbarIconColor = NSColor.labelColor
-    /// 参考图的图标是细线风格，用 light 字重贴近
-    static let toolbarSymbolWeight = NSFont.Weight.light
-    static let toolbarSymbolScale: CGFloat = 0.62
-    static let toolbarItemSpacing: CGFloat = 4
-    static let toolbarDisabledAlpha: CGFloat = 0.3
+    static let toolbarSymbolWeight = NSFont.Weight.regular
+    static let toolbarSymbolScale: CGFloat = 0.6
+    static let toolbarItemSpacing: CGFloat = 2
+    static let toolbarDisabledAlpha: CGFloat = 0.28
+    static let toolbarActiveIcon = NSColor.white
+    static var toolbarBackground: NSColor { NSColor.windowBackgroundColor }
+    static var toolbarBorder: NSColor { NSColor.black.withAlphaComponent(0.12) }
+    static var panelBackground: NSColor { NSColor.windowBackgroundColor }
 }

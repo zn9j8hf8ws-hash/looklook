@@ -113,6 +113,39 @@ enum AnnotationSelfTest {
         }
         let mosaicOK = samples > 0 && Double(mosaicDiff) / Double(samples) > 0.6
 
+        // 箭头头部变体：6 种各自都要画得出来
+        var arrowObjects: [AnnotationObject] = []
+        for (index, head) in ArrowHead.allCases.enumerated() {
+            var headStyle = AnnotationStyle.default(for: .arrow)
+            headStyle.arrowHead = head
+            headStyle.lineWidth = 3
+            let x0 = CGFloat(index) * 80 + 12
+            let points = [CGPoint(x: x0, y: 45), CGPoint(x: x0 + 56, y: 45)]
+            arrowObjects.append(AnnotationObject(tool: .arrow,
+                                                 rect: CGRect(x: x0, y: 20, width: 56, height: 50),
+                                                 points: points,
+                                                 style: headStyle))
+        }
+        let headCanvas = CGSize(width: 480, height: 90)
+        let headImage = AnnotationRenderer.render(base: nil, canvasSize: headCanvas,
+                                                  objects: arrowObjects, scale: CGFloat(scale))
+        var headCounts: [Int] = []
+        var headAllOK = headImage != nil
+        if let headImage {
+            for index in 0..<ArrowHead.allCases.count {
+                var hits = 0
+                let startX = index * 80 + 2
+                for x in startX..<(startX + 76) {
+                    for y in 20..<70 {
+                        let c = colorOf(headImage, canvasX: x, canvasY: y, scale: scale)
+                        if c.0 > 150 && c.1 < 130 { hits += 1 }
+                    }
+                }
+                headCounts.append(hits)
+                if hits < 30 { headAllOK = false }
+            }
+        }
+
         let directoryURL = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         let outputURL = directoryURL.appendingPathComponent("annotate-selftest.png")
@@ -131,8 +164,16 @@ enum AnnotationSelfTest {
         print("annotate-selftest: pen pixel=\(penPixel) -> \(penOK ? "ok" : "fail")")
         print("annotate-selftest: text dark pixels=\(textHits) -> \(textOK ? "ok" : "fail")")
         print("annotate-selftest: mosaic changed \(mosaicDiff)/\(samples) -> \(mosaicOK ? "ok" : "fail")")
+        if let headImage,
+           let headDestination = CGImageDestinationCreateWithURL(
+                directoryURL.appendingPathComponent("annotate-arrowheads.png") as CFURL,
+                "public.png" as CFString, 1, nil) {
+            CGImageDestinationAddImage(headDestination, headImage, nil)
+            _ = CGImageDestinationFinalize(headDestination)
+        }
+        print("annotate-selftest: arrowheads \(headCounts) -> \(headAllOK ? "ok" : "fail")")
         print("annotate-selftest: wrote \(outputURL.path) -> \(writeOK ? "ok" : "fail")")
-        let allOK = undoOK && rectOK && arrowOK && penOK && textOK && mosaicOK && writeOK
+        let allOK = undoOK && rectOK && arrowOK && penOK && textOK && mosaicOK && writeOK && headAllOK
         print("annotate-selftest: \(allOK ? "PASS" : "FAIL")")
         return allOK ? 0 : 1
     }
@@ -156,6 +197,12 @@ enum AnnotationSelfTest {
             index += 1
         }
         return context.makeImage()
+    }
+
+    private static func colorOf(_ image: CGImage, canvasX x: Int, canvasY y: Int, scale: CGFloat) -> (Int, Int, Int) {
+        let px = min(image.width - 1, max(0, Int(CGFloat(x) * scale)))
+        let py = min(image.height - 1, max(0, Int(CGFloat(y) * scale)))
+        return sample(image, x: px, y: py)
     }
 
     /// 取「从左上角数第 y 行、第 x 列」的像素：靠 1x1 上下文平移采样，避免整幅倒置出错。

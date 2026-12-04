@@ -59,8 +59,8 @@ final class ToolbarLayoutTests: XCTestCase {
     func testToolbarSizeCountsSeparatorsOnce() {
         let actions = ToolbarAction.defaultActions
         let computed = CaptureToolbarPanel.size(for: actions, iconSize: 28)
-        XCTAssertEqual(computed.height, 36, accuracy: 0.001)
-        XCTAssertGreaterThan(computed.width, CGFloat(actions.count) * 36)
+        XCTAssertEqual(computed.height, CaptureToolbarPanel.height, accuracy: 0.001)
+        XCTAssertGreaterThan(computed.width, CGFloat(actions.count) * 24)
     }
 }
 

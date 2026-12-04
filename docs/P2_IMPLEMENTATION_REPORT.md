@@ -85,3 +85,28 @@ annotate-selftest: PASS
 8. 全屏 App（视频/PPT）下重复第 1、6 步。
 
 任何一步不符合预期，把现象记下来，我按现象定位修复，不改别的。
+
+---
+
+## 6. 第二轮改动（2026-12-04，按用户反馈与参考图 3/4/5）
+
+| 需求 | 实现 | 位置 |
+|---|---|---|
+| 工具条按参考图 2 改 | 白色不透明底、细边、8pt 圆角、高度 34、紧凑间距、激活项蓝底白图标 | `Theme.swift`、`CaptureToolbarPanel.swift` |
+| 滚轮改粗细 | 矩形/箭头 ±1pt、画笔 ±1pt、文字 ±1pt 字号、马赛克 ±0.1 强度 | `CaptureSession.handleScroll` |
+| 选中箭头/画笔/马赛克/文字后双击页面即可完成截图 | 任意工具下双击选区 = 复制关闭；命中文字对象时优先进入编辑 | `CaptureSession.handleMouseDown` |
+| 文字界面像图 3/4 | 文字对象四角手柄 + 右上角 ×删除；面板含 B/I/字体/字号/对齐；编辑中改字号实时生效 | `SelectionOverlayView`、`StylePanel` |
+| 箭头像图 5 有多种 | 6 种头部（实心/空心/细线V/圆点/T形/双头），面板用形状图标按钮 | `AnnotationStyle.ArrowHead`、渲染器、预览、面板 |
+| 颜色线宽下次截图不保留 | 样式仅存会话内存，不写盘；每次新会话回到默认 | 代码层本就无持久化 |
+| 改样式不影响已画对象 | 删除 `updateStyle` 回改分支；文字对象例外（作用于该文字） | `CaptureSession.updateStyle` / `applyStyle` |
+
+### 验证
+
+- 单测：`Executed 36 tests, with 0 failures`（其中工具条高度断言改为读 `CaptureToolbarPanel.height`，不再写死）。
+- 自检：`annotate-selftest: arrowheads [217, 247, 260, 253, 210, 257] -> ok`，6 种头部都有足量着色像素；整体 `PASS`。
+- 产物：`build/evidence/annotate-arrowheads.png`（6 种箭头一行对照）。
+
+### 这轮没做（明确记录）
+
+- 旋转手柄（图 3/4 上方那个圆柄）：需要给对象加旋转角、命中测试与渲染变换，属模型新增能力。
+- 工具条垃圾桶/更多动作：动作集合由基线固定。

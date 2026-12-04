@@ -95,26 +95,44 @@ enum AnnotationPreviewDrawer {
     private static func drawArrow(from a: CGPoint, to b: CGPoint, style: AnnotationStyle, lineWidth: CGFloat) {
         let color = nsColor(style.color)
         let angle = atan2(b.y - a.y, b.x - a.x)
-        let headLength = max(9, lineWidth * 4)
+        let headLength = max(12, lineWidth * 6)
         let headWidth = headLength * 0.62
-        let left = CGPoint(x: b.x - headLength * cos(angle) + headWidth / 2 * sin(angle),
-                           y: b.y - headLength * sin(angle) - headWidth / 2 * cos(angle))
-        let right = CGPoint(x: b.x - headLength * cos(angle) - headWidth / 2 * sin(angle),
-                            y: b.y - headLength * sin(angle) + headWidth / 2 * cos(angle))
+
+        func point(at distance: CGFloat, from origin: CGPoint, angle: CGFloat) -> CGPoint {
+            CGPoint(x: origin.x + distance * cos(angle), y: origin.y + distance * sin(angle))
+        }
+        func headPoints(tip: CGPoint, direction: CGFloat) -> (CGPoint, CGPoint) {
+            let left = CGPoint(x: tip.x - headLength * cos(direction) + headWidth / 2 * sin(direction),
+                               y: tip.y - headLength * sin(direction) - headWidth / 2 * cos(direction))
+            let right = CGPoint(x: tip.x - headLength * cos(direction) - headWidth / 2 * sin(direction),
+                                y: tip.y - headLength * sin(direction) + headWidth / 2 * cos(direction))
+            return (left, right)
+        }
 
         color.setStroke()
         color.setFill()
 
-        let shaft = NSBezierPath()
-        shaft.lineWidth = lineWidth
-        shaft.lineCapStyle = .round
+        let (left, right) = headPoints(tip: b, direction: angle)
+
+        func stroke(_ points: [CGPoint], width: CGFloat = lineWidth, close: Bool = false) {
+            guard let first = points.first else { return }
+            let path = NSBezierPath()
+            path.lineWidth = width
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            path.move(to: first)
+            for point in points.dropFirst() { path.line(to: point) }
+            if close { path.close() }
+            path.stroke()
+        }
+
         switch style.arrowHead {
-        case .solid:
-            let end = CGPoint(x: b.x - headLength * 0.85 * cos(angle),
-                              y: b.y - headLength * 0.85 * sin(angle))
-            shaft.move(to: a)
-            shaft.line(to: end)
-            shaft.stroke()
+        case .solid, .double:
+            let shaftEnd = point(at: headLength * 0.85, from: b, angle: angle + .pi)
+            let shaftStart = style.arrowHead == .double
+                ? point(at: headLength * 0.85, from: a, angle: angle)
+                : a
+            stroke([shaftStart, shaftEnd])
 
             let head = NSBezierPath()
             head.move(to: b)
@@ -122,32 +140,37 @@ enum AnnotationPreviewDrawer {
             head.line(to: right)
             head.close()
             head.fill()
+
+            if style.arrowHead == .double {
+                let (startLeft, startRight) = headPoints(tip: a, direction: angle + .pi)
+                let startHead = NSBezierPath()
+                startHead.move(to: a)
+                startHead.line(to: startLeft)
+                startHead.line(to: startRight)
+                startHead.close()
+                startHead.fill()
+            }
+
         case .hollow:
-            let end = CGPoint(x: b.x - headLength * cos(angle),
-                              y: b.y - headLength * sin(angle))
-            shaft.move(to: a)
-            shaft.line(to: end)
-            shaft.stroke()
+            stroke([a, point(at: headLength, from: b, angle: angle + .pi)])
+            stroke([b, left, right], close: true)
 
-            let head = NSBezierPath()
-            head.lineWidth = max(1, lineWidth * 0.8)
-            head.move(to: b)
-            head.line(to: left)
-            head.line(to: right)
-            head.close()
-            head.stroke()
         case .thin:
-            shaft.move(to: a)
-            shaft.line(to: b)
-            shaft.stroke()
+            stroke([a, b])
+            stroke([left, b, right])
 
-            let head = NSBezierPath()
-            head.lineWidth = max(1, lineWidth * 0.8)
-            head.lineCapStyle = .round
-            head.move(to: left)
-            head.line(to: b)
-            head.line(to: right)
-            head.stroke()
+        case .dot:
+            stroke([a, b])
+            let radius = max(3, lineWidth * 1.9)
+            NSBezierPath(ovalIn: CGRect(x: b.x - radius, y: b.y - radius,
+                                        width: radius * 2, height: radius * 2)).fill()
+
+        case .bar:
+            stroke([a, b])
+            let half = headWidth * 0.5
+            stroke([CGPoint(x: b.x + half * sin(angle), y: b.y - half * cos(angle)),
+                    CGPoint(x: b.x - half * sin(angle), y: b.y + half * cos(angle))],
+                   width: lineWidth * 1.2)
         }
     }
 
@@ -158,9 +181,15 @@ enum AnnotationPreviewDrawer {
             nsColor(background).setFill()
             rect.fill()
         }
-        var font: NSFont = object.style.monospaced
-            ? NSFont.monospacedSystemFont(ofSize: object.style.fontSize, weight: object.style.bold ? .bold : .regular)
-            : NSFont.systemFont(ofSize: object.style.fontSize, weight: object.style.bold ? .bold : .regular)
+        let weight: NSFont.Weight = object.style.bold ? .bold : .regular
+        var font: NSFont
+        if object.style.monospaced {
+            font = NSFont.monospacedSystemFont(ofSize: object.style.fontSize, weight: weight)
+        } else if let name = object.style.fontName, let custom = NSFont(name: name, size: object.style.fontSize) {
+            font = NSFontManager.shared.convert(custom, toHaveTrait: object.style.bold ? .boldFontMask : [])
+        } else {
+            font = NSFont.systemFont(ofSize: object.style.fontSize, weight: weight)
+        }
         if object.style.italic {
             font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
         }

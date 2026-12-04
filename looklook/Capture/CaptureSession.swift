@@ -24,6 +24,8 @@ final class CaptureSession {
     private(set) var isDragging = false
     private(set) var toolbarVisible = false
     private(set) var currentTool: AnnotationTool = .select
+    /// 正在编辑的文字对象；有值时样式面板作用于它，而不是「下次默认样式」
+    private(set) var editingTextID: UUID?
 
     var onFinish: (() -> Void)?
     var onError: ((String) -> Void)?
@@ -141,6 +143,14 @@ final class CaptureSession {
 
         let canvas = canvasPoint(fromQuartz: point)
 
+        // 删除按钮优先命中
+        if isPointInDeleteButton(canvas) {
+            document.removeSelected()
+            hideStylePanel()
+            refresh()
+            return
+        }
+
         // 文字对象双击 → 编辑
         if clickCount >= 2,
            let object = document.object(at: canvas), object.tool == .text {
@@ -149,9 +159,8 @@ final class CaptureSession {
             return
         }
 
-        // 普通截图语义：选择工具下双击空白选区 = 复制并关闭
-        if clickCount >= 2, currentTool == .select, selection.contains(point),
-           document.object(at: canvas) == nil {
+        // 双击选区 = 完成截图（复制并关闭）。任何工具下都生效，但仍优先让文字对象进入编辑。
+        if clickCount >= 2, selection.contains(point) {
             performCopy()
             return
         }
@@ -176,7 +185,11 @@ final class CaptureSession {
             document.select(object.id)
             mode = .movingObject(origin: canvas, original: object)
             isDragging = true
-            hideStylePanel()
+            if object.tool == .text {
+                showStylePanel()
+            } else {
+                hideStylePanel()
+            }
             return
         }
         document.select(nil)
@@ -391,6 +404,7 @@ final class CaptureSession {
 
     /// 文字编辑器提交
     func commitText(objectID: UUID, text: String) {
+        editingTextID = nil
         guard var object = document.objects.first(where: { $0.id == objectID }) else { return }
         object.text = text
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -403,6 +417,7 @@ final class CaptureSession {
         document.update(object)
         document.select(objectID)
         refresh()
+        showStylePanel()
     }
 
     // MARK: - 对象命中
@@ -437,14 +452,23 @@ final class CaptureSession {
         styles[tool] ?? .default(for: tool)
     }
 
+    /// 只改「下一个要画的对象」的默认样式，不动已经画好的对象（用户 2026-12-04 明确要求）。
     func updateStyle(_ style: AnnotationStyle, for tool: AnnotationTool) {
         styles[tool] = style
-        if let selected = document.selectedObject, selected.tool == tool {
-            var updated = selected
-            updated.style = style
-            document.beginMutation()
-            document.update(updated)
+    }
+
+    /// 文字对象自身的样式编辑（字体/字号/粗细/颜色），必须作用在当前这个对象上。
+    func applyStyle(_ style: AnnotationStyle, toObject id: UUID) {
+        guard var object = document.objects.first(where: { $0.id == id }) else { return }
+        object.style = style
+        document.beginMutation()
+        document.update(object)
+        if editingTextID == id {
+            for window in overlayWindows {
+                (window.contentView as? SelectionOverlayView)?.applyStyleToEditor(style)
+            }
         }
+        refresh()
     }
 
     // MARK: - 键盘
@@ -573,9 +597,34 @@ final class CaptureSession {
     // MARK: - 样式面板
 
     private func showStylePanel() {
-        guard let selection, currentTool != .select else { return }
+        guard let selection else { return }
+
+        // 选择工具下：只有选中文字对象时才出面板（文字内容要能改字重/字号/字体）；
+        // 其它对象不弹面板，避免「改参数顺手改掉已画对象」。
+        let tool: AnnotationTool
+        let style: AnnotationStyle
+        let targetObjectID: UUID?
+        if let editingID = editingTextID,
+           let editing = document.objects.first(where: { $0.id == editingID }) {
+            tool = .text
+            style = editing.style
+            targetObjectID = editing.id
+        } else if currentTool == .select {
+            guard let object = document.selectedObject, object.tool == .text else {
+                hideStylePanel()
+                return
+            }
+            tool = .text
+            style = object.style
+            targetObjectID = object.id
+        } else {
+            tool = currentTool
+            style = self.style(for: currentTool)
+            targetObjectID = nil
+        }
+
         let anchorFrame: CGRect
-        if let action = currentTool.toolbarAction,
+        if let action = tool.toolbarAction,
            let buttonFrame = toolbar?.screenFrame(for: action) {
             anchorFrame = buttonFrame
         } else {
@@ -583,10 +632,14 @@ final class CaptureSession {
         }
 
         hideStylePanel()
-        let panel = StylePanel(tool: currentTool, style: style(for: currentTool))
-        panel.onChange = { [weak self] style in
+        let panel = StylePanel(tool: tool, style: style)
+        panel.onChange = { [weak self] newStyle in
             guard let self else { return }
-            self.updateStyle(style, for: self.currentTool)
+            if let id = targetObjectID {
+                self.applyStyle(newStyle, toObject: id)
+            } else {
+                self.updateStyle(newStyle, for: tool)
+            }
         }
         let size = panel.frame.size
         var origin = CGPoint(x: anchorFrame.minX, y: anchorFrame.minY - size.height - 6)
@@ -597,6 +650,42 @@ final class CaptureSession {
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
         panel.orderFrontRegardless()
         stylePanel = panel
+    }
+
+    /// 滚轮改粗细/字号（用户 2026-12-04 要求）
+    func handleScroll(delta: CGFloat) {
+        guard currentTool != .select, delta != 0 else { return }
+        var updated = style(for: currentTool)
+        let step: Double = delta > 0 ? 1 : -1
+        switch currentTool {
+        case .rect, .arrow:
+            updated.lineWidth = min(20, max(1, updated.lineWidth + step))
+        case .pen:
+            updated.lineWidth = min(40, max(2, updated.lineWidth + step))
+        case .text:
+            updated.fontSize = min(96, max(8, updated.fontSize + step))
+        case .mosaic:
+            updated.mosaicStrength = min(1, max(0.1, updated.mosaicStrength + step * 0.1))
+        case .select:
+            return
+        }
+        updateStyle(updated, for: currentTool)
+        stylePanel?.update(style: updated)
+        refresh()
+    }
+
+    /// 选中对象右上角的删除按钮（画布坐标）
+    func deleteButtonCanvasRect(for object: AnnotationObject) -> CGRect {
+        let side: CGFloat = 18
+        var origin = CGPoint(x: object.rect.maxX + 6, y: object.rect.minY - side - 6)
+        if origin.y < 0 { origin.y = object.rect.minY + 6 }
+        if origin.x + side > canvasSize.width { origin.x = object.rect.minX - side - 6 }
+        return CGRect(x: origin.x, y: origin.y, width: side, height: side)
+    }
+
+    func isPointInDeleteButton(_ canvasPoint: CGPoint) -> Bool {
+        guard currentTool == .select, let object = document.selectedObject else { return false }
+        return deleteButtonCanvasRect(for: object).insetBy(dx: -3, dy: -3).contains(canvasPoint)
     }
 
     private func hideStylePanel() {
@@ -678,6 +767,7 @@ final class CaptureSession {
 
     /// 在包含该文字对象的覆盖层上挂载原生输入框
     private func beginTextEditing(_ object: AnnotationObject) {
+        editingTextID = object.id
         let origin = quartzPoint(fromCanvas: object.rect.origin)
         let quartzRect = CGRect(origin: origin, size: object.rect.size)
         let target = overlayWindows.first {
