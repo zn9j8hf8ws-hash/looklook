@@ -8,14 +8,23 @@ final class RecordingHUD: NSPanel {
     var onPauseToggle: (() -> Void)?
     var onStop: (() -> Void)?
     var onDiscard: (() -> Void)?
+    /// 进/出标注态
+    var onAnnotateToggle: (() -> Void)?
+    /// 标注态里选工具
+    var onSelectMarkTool: ((RecordingMark.Kind) -> Void)?
+    /// 清空已画的标注
+    var onClearMarks: (() -> Void)?
 
     private let timeLabel = NSTextField(labelWithString: "00:00")
     private let statusLabel = NSTextField(labelWithString: "录制中")
     private let pauseButton = NSButton(title: "暂停", target: nil, action: nil)
     private let dot = NSView()
+    private let normalStack = NSStackView()
+    private let markStack = NSStackView()
+    private let annotateButton = NSButton(title: "标注", target: nil, action: nil)
 
     init() {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 268, height: 44),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 420, height: 44),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
                    defer: false)
@@ -53,28 +62,48 @@ final class RecordingHUD: NSPanel {
         statusLabel.textColor = NSColor.white.withAlphaComponent(0.65)
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        func smallButton(_ title: String, _ action: Selector) -> NSButton {
+            let button = NSButton(title: title, target: self, action: action)
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            button.translatesAutoresizingMaskIntoConstraints = false
+            return button
+        }
+
         pauseButton.bezelStyle = .rounded
         pauseButton.controlSize = .small
         pauseButton.target = self
         pauseButton.action = #selector(togglePause)
-        pauseButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let stop = NSButton(title: "停止", target: self, action: #selector(stop))
-        stop.bezelStyle = .rounded
-        stop.controlSize = .small
-        stop.translatesAutoresizingMaskIntoConstraints = false
+        annotateButton.bezelStyle = .rounded
+        annotateButton.controlSize = .small
+        annotateButton.target = self
+        annotateButton.action = #selector(toggleAnnotate)
+        annotateButton.toolTip = "在画面上画箭头/方框（会录进视频）"
 
-        let discard = NSButton(title: "丢弃", target: self, action: #selector(discard))
-        discard.bezelStyle = .rounded
-        discard.controlSize = .small
-        discard.translatesAutoresizingMaskIntoConstraints = false
+        normalStack.orientation = .horizontal
+        normalStack.spacing = 6
+        normalStack.translatesAutoresizingMaskIntoConstraints = false
+        for view in [annotateButton, pauseButton,
+                     smallButton("停止", #selector(stop)),
+                     smallButton("丢弃", #selector(discard))] {
+            normalStack.addArrangedSubview(view)
+        }
 
-        root.addSubview(dot)
-        root.addSubview(timeLabel)
-        root.addSubview(statusLabel)
-        root.addSubview(pauseButton)
-        root.addSubview(stop)
-        root.addSubview(discard)
+        markStack.orientation = .horizontal
+        markStack.spacing = 6
+        markStack.translatesAutoresizingMaskIntoConstraints = false
+        markStack.isHidden = true
+        for view in [smallButton("箭头", #selector(useArrow)),
+                     smallButton("方框", #selector(useRect)),
+                     smallButton("清空", #selector(clearMarks)),
+                     smallButton("完成", #selector(toggleAnnotate))] {
+            markStack.addArrangedSubview(view)
+        }
+
+        for view in [dot, timeLabel, statusLabel, normalStack, markStack] {
+            root.addSubview(view)
+        }
         contentView = root
 
         NSLayoutConstraint.activate([
@@ -89,14 +118,20 @@ final class RecordingHUD: NSPanel {
             statusLabel.leadingAnchor.constraint(equalTo: timeLabel.leadingAnchor),
             statusLabel.topAnchor.constraint(equalTo: timeLabel.bottomAnchor, constant: 0),
 
-            pauseButton.leadingAnchor.constraint(greaterThanOrEqualTo: timeLabel.trailingAnchor, constant: 12),
-            pauseButton.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            stop.leadingAnchor.constraint(equalTo: pauseButton.trailingAnchor, constant: 6),
-            stop.centerYAnchor.constraint(equalTo: root.centerYAnchor),
-            discard.leadingAnchor.constraint(equalTo: stop.trailingAnchor, constant: 6),
-            discard.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            discard.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            normalStack.leadingAnchor.constraint(greaterThanOrEqualTo: statusLabel.trailingAnchor, constant: 12),
+            normalStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            normalStack.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+
+            markStack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            markStack.centerYAnchor.constraint(equalTo: root.centerYAnchor)
         ])
+    }
+
+    /// 标注态：把「暂停/停止/丢弃」换成「箭头/方框/清空/完成」
+    func setAnnotationMode(_ active: Bool) {
+        normalStack.isHidden = active
+        markStack.isHidden = !active
+        annotateButton.title = active ? "完成" : "标注"
     }
 
     /// 放到录制区域上方居中；上方放不下就压到区域顶部内侧
@@ -124,12 +159,18 @@ final class RecordingHUD: NSPanel {
         timeLabel.stringValue = text
         statusLabel.stringValue = detail
         pauseButton.isHidden = true
+        annotateButton.isHidden = true
     }
 
     func showControls() {
         pauseButton.isHidden = false
+        annotateButton.isHidden = false
     }
 
+    @objc private func toggleAnnotate() { onAnnotateToggle?() }
+    @objc private func useArrow() { onSelectMarkTool?(.arrow) }
+    @objc private func useRect() { onSelectMarkTool?(.rect) }
+    @objc private func clearMarks() { onClearMarks?() }
     @objc private func togglePause() { onPauseToggle?() }
     @objc private func stop() { onStop?() }
     @objc private func discard() { onDiscard?() }

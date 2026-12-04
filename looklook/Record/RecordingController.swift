@@ -25,10 +25,13 @@ final class RecordingController {
     private var autoReveal = true
     private var audioSetup = RecordingSession.AudioSetup()
     private var regionFrame: RecordingRegionFrame?
+    private var annotationPad: AnnotationPadWindow?
+    private var annotationMode = false
     private var trimWindow: TrimWindow?
     private var tempURL: URL?
     private var exportHUD: ExportHUD?
     private var trimSelfTestHook: ((TrimWindow) -> Void)?
+    private var isSelfTest = false
     private static var didWarnMicrophone = false
 
     private init() {}
@@ -48,6 +51,35 @@ final class RecordingController {
             guard let self else { return }
             self.audioSetup = setup
             self.beginPicking()
+        }
+    }
+
+    /// 已经选好区域时直接录（截图工具条点「录屏」走这条，不必再框一次）
+    func begin(region: CGRect) {
+        guard !isBusy else { return }
+        guard PermissionManager.hasScreenRecordingPermission else {
+            _ = PermissionManager.requestScreenRecordingPermission()
+            PermissionManager.presentScreenRecordingAlert()
+            return
+        }
+        resolveAudio { [weak self] setup in
+            guard let self else { return }
+            self.audioSetup = setup
+            guard region.width >= 8, region.height >= 8,
+                  Self.isRegionOnOneDisplay(region) else {
+                Log.capture.info("given region not usable, fall back to picker")
+                self.beginPicking()
+                return
+            }
+            self.prepare(region: region)
+        }
+    }
+
+    /// 录制只支持单屏内区域；跨屏时退回框选，免得录出半块画面
+    private static func isRegionOnOneDisplay(_ region: CGRect) -> Bool {
+        NSScreen.screens.contains { screen in
+            let geometry = ScreenGeometry(primaryHeight: NSScreen.screens.first?.frame.height ?? screen.frame.height)
+            return geometry.quartzRect(fromAppKit: screen.frame).contains(region)
         }
     }
 
@@ -102,6 +134,12 @@ final class RecordingController {
         hud.onPauseToggle = { [weak self] in self?.togglePause() }
         hud.onStop = { [weak self] in self?.stop() }
         hud.onDiscard = { [weak self] in self?.discard() }
+        hud.onAnnotateToggle = { [weak self] in self?.toggleAnnotationMode() }
+        hud.onSelectMarkTool = { [weak self] kind in self?.annotationPad?.tool = kind }
+        hud.onClearMarks = { [weak self] in
+            self?.session?.annotations.clear()
+            self?.annotationPad?.resetMarks()
+        }
         let geometry = ScreenGeometry(primaryHeight: NSScreen.screens.first?.frame.height ?? region.maxY)
         let appKitRegion = geometry.appKitRect(fromQuartz: region)
         let screen = NSScreen.screens.first { $0.frame.intersects(appKitRegion) } ?? NSScreen.main
@@ -113,6 +151,15 @@ final class RecordingController {
         let frame = RecordingRegionFrame(region: region)
         frame.orderFrontRegardless()
         regionFrame = frame
+
+        // 标注画布：先在屏上（透明、穿透），这样 windowNumber 有效，才能交给录制过滤器排除
+        let pad = AnnotationPadWindow(region: region)
+        pad.onCommit = { [weak self] mark in
+            guard let self, let session = self.session else { return }
+            session.annotations.append(mark, at: session.currentRecordTime)
+        }
+        pad.orderFrontRegardless()
+        annotationPad = pad
 
         isBusy = true
         if countdown <= 0 {
@@ -163,6 +210,7 @@ final class RecordingController {
                 session.scale = screen?.backingScaleFactor ?? 2
                 var excluded: [CGWindowID] = [CGWindowID(hud.windowNumber)]
                 if let frame = self.regionFrame { excluded.append(CGWindowID(frame.windowNumber)) }
+                if let pad = self.annotationPad { excluded.append(CGWindowID(pad.windowNumber)) }
                 try await session.start(excluding: excluded)
                 self.session = session
                 self.startedAt = Date()
@@ -238,6 +286,9 @@ final class RecordingController {
             self.hud = nil
             self.regionFrame?.orderOut(nil)
             self.regionFrame = nil
+            self.annotationPad?.orderOut(nil)
+            self.annotationPad = nil
+            self.annotationMode = false
             self.finishRecording(result)
         }
     }
@@ -283,7 +334,31 @@ final class RecordingController {
             presentError("裁剪区间太短。")
             return
         }
-        let destination = Self.outputURL()
+        let suggested = Self.outputURL()
+        let destination = isSelfTest ? suggested : askDestination(defaultURL: suggested)
+        guard let destination else { return }
+        startExport(source: source, range: range, destination: destination)
+    }
+
+    /// 保存裁剪先问存哪里；默认 ~/Movies，文件名沿用命名模板
+    private func askDestination(defaultURL: URL) -> URL? {
+        let panel = NSSavePanel()
+        panel.title = "保存裁剪后的录制"
+        panel.nameFieldStringValue = defaultURL.lastPathComponent
+        panel.directoryURL = defaultURL.deletingLastPathComponent()
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.isExtensionHidden = false
+        NSApp.activate(ignoringOtherApps: true)
+        let response = panel.runModal()
+        guard response == .OK, var url = panel.url else { return nil }
+        if url.pathExtension.lowercased() != "mp4" {
+            url = url.appendingPathExtension("mp4")
+        }
+        return url
+    }
+
+    private func startExport(source: URL, range: CMTimeRange, destination: URL) {
         exportHUD?.hide()
         let hud = ExportHUD()
         hud.show("正在导出…")
@@ -335,6 +410,9 @@ final class RecordingController {
     private func discard() {
         regionFrame?.orderOut(nil)
         regionFrame = nil
+        annotationPad?.orderOut(nil)
+        annotationPad = nil
+        annotationMode = false
         closeTrimWindow()
         session?.cancel()
         session = nil
@@ -350,6 +428,7 @@ final class RecordingController {
     func beginForSelfTest(region: CGRect, seconds: TimeInterval, completion: @escaping (URL?) -> Void) {
         guard !isBusy else { completion(nil); return }
         autoReveal = false
+        isSelfTest = true
         audioSetup = RecordingSession.AudioSetup(system: true,
                                                  microphone: MicrophoneCapture.authorizationStatus == .authorized)
         testCompletion = completion
@@ -359,11 +438,21 @@ final class RecordingController {
         }
     }
 
+    /// 标注态开关：进去吃鼠标（可以画），出来把鼠标还给被录的应用
+    private func toggleAnnotationMode() {
+        guard session != nil, let pad = annotationPad, let hud else { return }
+        annotationMode.toggle()
+        pad.isDrawing = annotationMode
+        hud.setAnnotationMode(annotationMode)
+        Log.capture.info("annotation mode \(self.annotationMode ? "on" : "off", privacy: .public)")
+    }
+
     /// 自检用：走真实录制→停→裁剪窗口链路（不落 testCompletion，所以会弹窗）
     func beginForTrimSelfTest(region: CGRect, seconds: TimeInterval,
                               onTrimReady: @escaping (TrimWindow) -> Void) {
         guard !isBusy else { return }
         autoReveal = false
+        isSelfTest = true
         trimSelfTestHook = onTrimReady
         audioSetup = RecordingSession.AudioSetup(system: true, microphone: false)
         prepare(region: region, countdown: 0)

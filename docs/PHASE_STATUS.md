@@ -182,9 +182,12 @@
 | 点击高亮（烧进画面） | **DONE** | 7 项单测 + `record-click-frame.png` |
 | 录制中标注合成 | **未做** | 后续增量（已建议放弃，见对话） |
 | 录后裁剪（预览 + 掐头去尾 + 重编码导出） | **DONE** | `--selftest-record-trim` PASS（2.7s → 裁 0.6~2.2 → 1.60s 成片）；`record-trim-flow-window.png`；D-062/063 |
+| 录制期标注（箭头/方框，烧进成片、3s 淡出） | **DONE** | `--selftest-record-annotate` PASS；`hud-annotate.png`；D-067 |
+| 截图选区直接当录制区域 | **DONE** | D-068；跨屏/过小才回退框选 |
+| 保存裁剪可选路径 | **DONE** | NSSavePanel，默认 ~/Movies；D-068 |
 | GIF 导出 | **未做** | 后续增量 |
 | 录制快捷键 | **未做** | 后续增量 |
 
-全量单测 **113 项通过**。
+全量单测 **119 项通过**。
 
 **P6 第一~四切片 = CODE COMPLETE，待真机验收**（清单见 `P6_IMPLEMENTATION_REPORT.md` §6）。tag `p6-slice4`。

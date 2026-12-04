@@ -29,8 +29,8 @@ final class CaptureSession {
     private(set) var editingTextID: UUID?
 
     var onFinish: (() -> Void)?
-    /// 工具条上点「录屏」：先结束截图，再由外层转去录屏选区
-    var onRecordRequest: (() -> Void)?
+    /// 工具条上点「录屏」：把当前选区交给外层直接开录，不再让用户框第二次
+    var onRecordRequest: ((CGRect) -> Void)?
     var onError: ((String) -> Void)?
     /// 请求进入文字编辑（由覆盖层挂载原生文本控件）
     var onRequestTextEditing: ((AnnotationObject) -> Void)?
@@ -838,9 +838,10 @@ final class CaptureSession {
         case .ocr: runOCR()
         case .save: saveImage()
         case .record:
-            // 截图界面里的录屏入口：当前截图不落盘，直接交棒给录屏
+            // 截图界面里的录屏入口：当前截图不落盘，选区直接当录制区域
+            let region = selection
             finish()
-            onRecordRequest?()
+            if let region { onRecordRequest?(region) }
         default:
             Log.capture.debug("unimplemented toolbar action: \(action.rawValue, privacy: .public)")
         }

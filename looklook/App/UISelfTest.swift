@@ -25,6 +25,24 @@ enum UISelfTest {
             failures += 1
         }
 
+        let hud = RecordingHUD()
+        if captureWindow(hud, to: directoryURL.appendingPathComponent("hud-normal.png")) {
+            print("ui-selftest: hud-normal -> ok")
+        } else {
+            print("ui-selftest: hud-normal FAIL")
+            failures += 1
+        }
+        hud.orderOut(nil)
+        let annotateHUD = RecordingHUD()
+        annotateHUD.setAnnotationMode(true)
+        if captureWindow(annotateHUD, to: directoryURL.appendingPathComponent("hud-annotate.png")) {
+            print("ui-selftest: hud-annotate -> ok")
+        } else {
+            print("ui-selftest: hud-annotate FAIL")
+            failures += 1
+        }
+        annotateHUD.orderOut(nil)
+
         for tool in [AnnotationTool.rect, .arrow, .pen, .mosaic, .text] {
             let panel = StylePanel(tool: tool, style: AnnotationStyle.default(for: tool))
             guard let view = panel.contentView else { failures += 1; continue }
@@ -39,6 +57,21 @@ enum UISelfTest {
 
         print(failures == 0 ? "ui-selftest: PASS" : "ui-selftest: FAIL")
         return failures == 0 ? 0 : 1
+    }
+
+    /// 真窗口截图：HUD 自带 layer 与圆角，离屏渲染会翻转/丢背景，直接抓窗口最可靠
+    private static func captureWindow(_ window: NSWindow, to url: URL) -> Bool {
+        window.orderFrontRegardless()
+        window.displayIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        try? FileManager.default.removeItem(at: url)
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        task.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
+        try? task.run()
+        task.waitUntilExit()
+        window.orderOut(nil)
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     private static func write(_ view: NSView, to url: URL) -> Bool {

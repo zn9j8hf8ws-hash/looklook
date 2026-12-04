@@ -42,8 +42,8 @@ final class CaptureController {
                     self?.session = nil
                     self?.isRunning = false
                 }
-                session.onRecordRequest = {
-                    RecordingController.shared.begin()
+                session.onRecordRequest = { region in
+                    RecordingController.shared.begin(region: region)
                 }
                 session.onError = { message in
                     Self.presentAlert(title: "操作未完成", message: message)

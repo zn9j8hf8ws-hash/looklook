@@ -70,6 +70,8 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
     private let ciContext = CIContext(options: [.cacheIntermediates: false])
     private var cropRect: CGRect?
     private var outSize: CGSize = .zero
+    /// 录制期标注：覆盖层往里塞，这里逐帧叠到画面上
+    let annotations = RecordingAnnotationStore()
     private var displayFrame: CGRect = .zero
 
     var scale: CGFloat = 2
@@ -170,6 +172,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         configuration.channelCount = 2
         self.displayFrame = display.frame
         outSize = CGSize(width: width, height: height)
+        annotations.attach(outputSize: outSize, regionSize: region.size)
 
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -316,7 +319,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         let sourceImage = CIImage(cvPixelBuffer: source)
         let cropped = sourceImage.cropped(to: cropRect)
             .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
-        let composed = overlayClicks(on: cropped, at: adjusted)
+        let composed = overlayMarks(on: overlayClicks(on: cropped, at: adjusted), at: adjusted)
         ciContext.render(composed, to: destination,
                          bounds: CGRect(origin: .zero, size: outSize),
                          colorSpace: CGColorSpaceCreateDeviceRGB())
@@ -327,6 +330,30 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         } else {
             Log.capture.error("record append failed: \(String(describing: (self.writer?.error as NSError?)?.userInfo), privacy: .public)")
         }
+    }
+
+    /// 把还在显示期内的标注叠到帧上（停留 3 秒，再 0.5 秒淡出）
+    private func overlayMarks(on image: CIImage, at time: CMTime) -> CIImage {
+        let visible = annotations.visible(at: CMTimeGetSeconds(time))
+        guard !visible.isEmpty else { return image }
+        var result = image
+        for item in visible {
+            let layer = item.alpha >= 0.999 ? item.image : item.image.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: item.alpha, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: item.alpha, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: item.alpha, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: item.alpha)
+            ])
+            result = layer.composited(over: result)
+        }
+        return result
+    }
+
+    /// 当前录制时刻（秒）——标注用它盖时间戳
+    var currentRecordTime: TimeInterval {
+        guard let startPTS else { return 0 }
+        let now = CMClockGetTime(CMClockGetHostTimeClock())
+        return max(0, CMTimeGetSeconds(CMTimeSubtract(CMTimeSubtract(now, startPTS), pausedAccumulated)))
     }
 
     /// 两路音频共用：同样按 startPTS 对齐、暂停期间丢帧
