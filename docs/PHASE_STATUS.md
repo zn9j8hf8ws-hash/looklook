@@ -158,3 +158,26 @@
 全量单测 **97 项通过**。
 
 **P5 第一切片 = 真机验收通过（2026-12-04）**：表格模式入口、预览线、面板改字、TSV、表格贴图均实测无问题。合并单元格/跨行文本/边界拖拽仍属后续增量，P5 尚未整体收口。
+
+**P5 收口（2026-12-04 用户决定）**：用户明确「就这样吧 不改了」，表格不再追加纵向合并与边界拖拽（D-057）。P5 以「第一切片 + 跨列合并表头」为最终范围，tag `p5-slice1` 之后无新功能。
+
+## P6 录屏（第一切片，2026-12-04）
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| 区域选择（压暗 + 拖选 + 回车/Esc） | **CODE COMPLETE** | `RecordRegionPicker`；待真机验收 |
+| SCStream 采集 + H.264 MP4 写盘 | **DONE** | `--selftest-record` PASS（3.49s / 103 帧 / AVAsset 3.52s） |
+| 暂停 / 继续，暂停区间压掉 | **DONE** | 墙钟 4.54s → 采集 3.49s |
+| HUD（计时/暂停/停止/丢弃，可拖动） | **CODE COMPLETE** | `record-hud-frame-notexcluded.png` |
+| HUD 不入镜 | **DONE** | `record-hud-frame.png` 对照图 |
+| 整屏采集 + GPU 裁剪（弃用 sourceRect） | **DONE** | 抽帧落位正确；D-058 |
+| 自动存 `~/Movies` + Finder 选中 | **DONE** | `--selftest-record-flow` PASS |
+| 菜单入口「录制屏幕区域…」 | **CODE COMPLETE** | 待真机验收 |
+| 音频（系统声/麦克风） | **未做** | 后续增量 |
+| 录制中标注合成、鼠标指针 | **未做** | 后续增量 |
+| 录后预览/裁剪、GIF | **未做** | 后续增量 |
+| 录制快捷键 | **未做** | 后续增量 |
+
+全量单测 **97 项通过**。
+
+**P6 第一切片 = CODE COMPLETE，待真机验收**（清单见 `P6_IMPLEMENTATION_REPORT.md` §6）。tag `p6-slice1`。

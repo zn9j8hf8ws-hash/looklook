@@ -387,3 +387,19 @@ Snipaste 的粗细控件是**一个圆点**，直径就是当前线宽，不需�
 若最后一行末尾格子必须向右延伸到表尾才凑够列数，只按合并处理并标「请核对」，不计入对齐行、不抬置信度：这种情况也可能只是少了一格，不能当成确定结构。
 
 纵向合并不推断（两行文字会被拆成两行），留给后续单元格跨度模型。
+
+## D-057 表格到此为止：不做纵向合并与边界拖拽（2026-12-04，用户决定）
+
+用户 2026-12-04 明确「就这样吧 不改了」，表格不再追加功能：纵向合并单元格、跨行文本、手工拖拽行列边界均不做。已交付的横向跨列合并表头保持现状。
+
+## D-058 录屏裁剪不用 sourceRect，改整屏采集 + GPU 裁剪（2026-12-04）
+
+`SCStreamConfiguration.sourceRect` 的点/像素单位在 `SCStream` 与 `SCScreenshotManager` 上表现不一致：按点写会整块偏位，按像素写 `startCapture` 报「参数无效」。因此放弃 `sourceRect`，改为整屏采集后用 `CIImage` 裁到选区，再渲染进 `AVAssetWriterInputPixelBufferAdaptor` 的池化缓冲。
+
+裁剪比例取「首帧像素宽 ÷ 显示器点宽」，不依赖 `backingScaleFactor` 猜值；H.264 边长按偶数取整。
+
+## D-059 录屏 HUD 用窗口排除，成品固定落 ~/Movies（2026-12-04）
+
+HUD 是独立置顶面板，`windowNumber` 交给 `SCContentFilter(excludingWindows:)` 排除，保证控制条不入镜。成品不弹保存面板，直接写 `~/Movies/looklook_yyyyMMdd_HHmmss.mp4` 并在 Finder 中选中；用户点「丢弃」才删文件（录制中文件写在同路径，取消即删）。
+
+理由：录屏是高频短动作，每次弹面板打断节奏；先落盘再让用户决定去留，比先问路径更省事。
