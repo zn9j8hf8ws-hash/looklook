@@ -195,6 +195,16 @@ if let index = arguments.firstIndex(of: "--selftest-ocr-ui") {
     exit(OCRSelfTest.runOverlay(fixtures: fixtures, directory: directory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-toolbar-contrast") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { ToolbarContrastSelfTest.run(directory: directory) })
+}
+
+if let index = arguments.firstIndex(of: "--selftest-toolbar-occlusion") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { ToolbarOcclusionSelfTest.run(directory: directory) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-theme") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     exit(MainActor.assumeIsolated { ThemeSheetSelfTest.run(directory: directory) })

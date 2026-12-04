@@ -22,7 +22,9 @@ enum Theme {
     static let toolbarCornerRadius: CGFloat = 8
     static let toolbarIconColor = NSColor.labelColor
     static let toolbarSymbolWeight = NSFont.Weight.regular
-    static let toolbarSymbolScale: CGFloat = 0.6
+    /// 符号点数 = 用户设置的图标尺寸 × 该比例。0.536 = 15/28：
+    /// 默认 28 时符号正好 15pt（D-089），设置页 22–36 的滑块仍等比例生效（11.8–19.3pt）
+    static let toolbarSymbolScale: CGFloat = 15.0 / 28.0
     static let toolbarItemSpacing: CGFloat = 2
     static let toolbarDisabledAlpha: CGFloat = 0.28
     static let toolbarActiveIcon = NSColor.white
@@ -46,6 +48,13 @@ extension Theme {
             appearance.isDark
                 ? NSColor(srgbRed: 0.243, green: 0.639, blue: 0.984, alpha: 1)
                 : NSColor(srgbRed: 0.184, green: 0.596, blue: 0.965, alpha: 1)
+        }
+
+        /// 激活态实心填充：比 accent 深一档，白图标压上去才能到 4:1 以上
+        static let accentFill = NSColor(name: "accentFill") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 0.145, green: 0.522, blue: 0.878, alpha: 1)
+                : NSColor(srgbRed: 0.118, green: 0.494, blue: 0.859, alpha: 1)
         }
 
         /// 强调色的低透明填充（激活背景、选中行）
@@ -80,6 +89,13 @@ extension Theme {
             appearance.isDark
                 ? NSColor.white.withAlphaComponent(0.14)
                 : NSColor.black.withAlphaComponent(0.12)
+        }
+
+        /// 浮层外边框：需要与背后任意内容拉开 ≥3:1，比 border 更重
+        static let borderStrong = NSColor(name: "borderStrong") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.42)
+                : NSColor.black.withAlphaComponent(0.42)
         }
         /// 更淡的分隔线（卡片内部）
         static let borderSubtle = NSColor(name: "borderSubtle") { appearance in

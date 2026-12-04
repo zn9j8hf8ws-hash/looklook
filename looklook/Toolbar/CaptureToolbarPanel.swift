@@ -1,15 +1,32 @@
 import AppKit
 
 /// 截图后的图标工具条：只显示图标，无常驻文字标签，无复制按钮（基线 §2.2 / §3.2）。
+///
+/// 外观走 D-089：macOS 原生毛玻璃底 + 大图标 + 明显分组 + 四态反馈；
+/// 高度封顶 44pt，不再靠加高换观感。
 final class CaptureToolbarPanel: NSPanel {
 
-    static let height: CGFloat = 40
-    static let padding: CGFloat = 6
-    static let itemSpacing: CGFloat = 1
+    /// 背景材质。默认值由 P2 的三背景实测决定，别凭观感改。
+    enum Backdrop {
+        /// 系统 HUD 材质（偏深，任何背景上都稳）
+        case hud
+        /// popover 材质（跟随浅深色）
+        case popover
+        /// 不用毛玻璃，直接语义色实心底（降级方案）
+        case elevated
+    }
+
+    static var backdrop: Backdrop = .hud
+
+    static let height: CGFloat = Theme.Metrics.toolbarHeight
+    static let padding: CGFloat = 8
+    static let itemSpacing: CGFloat = 2
+    /// 分隔线所占的总宽度（线本身 1pt，两侧留白凑成 8pt 分组间隔）
+    static let separatorWidth: CGFloat = 9
 
     private let actions: [ToolbarAction]
     private let iconSize: CGFloat
-    private var buttons: [ToolbarAction: NSButton] = [:]
+    private var buttons: [ToolbarAction: ToolbarButton] = [:]
     var onAction: ((ToolbarAction) -> Void)?
 
     init(actions: [ToolbarAction], iconSize: CGFloat) {
@@ -35,19 +52,19 @@ final class CaptureToolbarPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    static func size(for actions: [ToolbarAction], iconSize: CGFloat) -> CGSize {
-        let buttonWidth = buttonWidth(for: iconSize)
-        let separators = separatorCount(for: actions)
-        let elements = actions.count + separators
-        let width = padding * 2
-            + CGFloat(actions.count) * buttonWidth
-            + CGFloat(separators) * 11
-            + CGFloat(max(0, elements - 1)) * itemSpacing
-        return CGSize(width: ceil(width), height: height)
+    static func buttonSize(for iconSize: CGFloat) -> CGSize {
+        CGSize(width: max(30, iconSize + 4), height: Theme.Metrics.toolbarButtonSize.height)
     }
 
-    private static func buttonWidth(for iconSize: CGFloat) -> CGFloat {
-        iconSize + 12
+    static func size(for actions: [ToolbarAction], iconSize: CGFloat) -> CGSize {
+        let button = buttonSize(for: iconSize)
+        let separators = CGFloat(separatorCount(for: actions))
+        let slots = CGFloat(actions.count) + separators
+        let width = padding * 2
+            + CGFloat(actions.count) * button.width
+            + separators * separatorWidth
+            + CGFloat(max(0, slots - 1)) * itemSpacing
+        return CGSize(width: ceil(width), height: height)
     }
 
     /// 分组分隔：按分组编号的真实切换计线，避免多算/少算
@@ -63,14 +80,13 @@ final class CaptureToolbarPanel: NSPanel {
     }
 
     private func buildContent(size: CGSize) {
-        let effect = NSView(frame: CGRect(origin: .zero, size: size))
-        effect.wantsLayer = true
-        effect.layer?.backgroundColor = Theme.toolbarBackground.cgColor
-        effect.layer?.cornerRadius = Theme.toolbarCornerRadius
-        effect.layer?.borderWidth = 1
-        effect.layer?.borderColor = Theme.toolbarBorder.cgColor
-        effect.layer?.masksToBounds = true
-        effect.autoresizingMask = [.width, .height]
+        let container = NSView(frame: CGRect(origin: .zero, size: size))
+        container.wantsLayer = true
+        container.layer?.cornerRadius = Theme.Radius.toolbar
+        container.layer?.masksToBounds = true
+        container.autoresizingMask = [.width, .height]
+
+        addBackground(to: container, size: size)
 
         let stack = NSStackView()
         stack.orientation = .horizontal
@@ -91,14 +107,52 @@ final class CaptureToolbarPanel: NSPanel {
             stack.addArrangedSubview(button)
         }
 
-        effect.addSubview(stack)
+        container.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: effect.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: effect.bottomAnchor)
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
-        contentView = effect
+
+        // 边框画在最上层，避免被按钮盖住；不拦截点击
+        let border = BorderOverlay(cornerRadius: Theme.Radius.toolbar)
+        border.translatesAutoresizingMaskIntoConstraints = false
+        border.autoresizingMask = [.width, .height]
+        container.addSubview(border)
+        NSLayoutConstraint.activate([
+            border.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            border.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            border.topAnchor.constraint(equalTo: container.topAnchor),
+            border.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
+
+        contentView = container
+    }
+
+    /// 背景：按 Backdrop 三选一。毛玻璃必须用 behindWindow——工具条窗口自己透明，
+    /// withinWindow 拿不到背后的内容，只会得到一块灰。
+    private func addBackground(to container: NSView, size: CGSize) {
+        switch Self.backdrop {
+        case .hud, .popover:
+            let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
+            effect.material = Self.backdrop == .hud ? .hudWindow : .popover
+            effect.blendingMode = .behindWindow
+            effect.state = .active
+            effect.autoresizingMask = [.width, .height]
+            container.addSubview(effect)
+
+            // 罩一层语义色纱：毛玻璃单独用不够——白底上 .hudWindow 会糊成中灰，
+            // 白图标压上去只有 2.4:1。这层纱让"浅色模式=浅底深图标 / 深色模式=深底白图标"成立
+            let tint = NSView(frame: CGRect(origin: .zero, size: size))
+            tint.wantsLayer = true
+            tint.layer?.backgroundColor = Theme.Palette.background.withAlphaComponent(0.70).cgColor
+            tint.autoresizingMask = [.width, .height]
+            container.addSubview(tint)
+        case .elevated:
+            container.layer?.backgroundColor = Theme.Palette.elevated.cgColor
+            container.layer?.borderWidth = 0
+        }
     }
 
     private static func groupIndex(for action: ToolbarAction) -> Int {
@@ -110,49 +164,57 @@ final class CaptureToolbarPanel: NSPanel {
         }
     }
 
-    private func makeButton(for action: ToolbarAction) -> NSButton {
-        let button = NSButton()
+    private func makeButton(for action: ToolbarAction) -> ToolbarButton {
+        let button = ToolbarButton()
         button.isBordered = false
         button.bezelStyle = .regularSquare
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
-        button.contentTintColor = Theme.toolbarIconColor
         button.wantsLayer = true
-        button.layer?.cornerRadius = 6
         button.target = self
         button.action = #selector(buttonTapped(_:))
         button.tag = ToolbarAction.allCases.firstIndex(of: action) ?? 0
         button.toolTip = action.accessibilityLabel
         button.setAccessibilityLabel(action.accessibilityLabel)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.widthAnchor.constraint(equalToConstant: Self.buttonWidth(for: iconSize)).isActive = true
-        button.heightAnchor.constraint(equalToConstant: iconSize + 8).isActive = true
 
+        let size = Self.buttonSize(for: iconSize)
+        button.widthAnchor.constraint(equalToConstant: size.width).isActive = true
+        button.heightAnchor.constraint(equalToConstant: size.height).isActive = true
+
+        // 设置里的「图标大小」是按钮内容尺寸，符号按同一比例缩放，保持原有含义
         let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
                                                  weight: Theme.toolbarSymbolWeight)
-        if action == .text {
-            button.image = nil
-            button.title = "T"
-            button.font = .systemFont(ofSize: iconSize * 0.62, weight: .regular)
-            button.contentTintColor = Theme.toolbarIconColor
-        } else if let image = NSImage(systemSymbolName: action.symbolName, accessibilityDescription: action.accessibilityLabel)?
+        if let image = NSImage(systemSymbolName: action.symbolName,
+                               accessibilityDescription: action.accessibilityLabel)?
             .withSymbolConfiguration(config) {
             button.image = image
         }
 
         // 本阶段未实现的动作置灰，不做假交互
         button.isEnabled = action.isImplementedInCurrentStage
-        button.alphaValue = action.isImplementedInCurrentStage ? 1.0 : Theme.toolbarDisabledAlpha
+        button.refreshChrome()
         return button
     }
 
+    /// 分隔线：1pt 线 + 两侧留白，凑成 8pt 分组间隔（原来只有 1pt，四组糊成一片）
     private func makeSeparator() -> NSView {
-        let box = NSBox()
-        box.boxType = .separator
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: 11).isActive = true
-        box.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        return box
+        let holder = NSView()
+        holder.translatesAutoresizingMaskIntoConstraints = false
+        holder.widthAnchor.constraint(equalToConstant: Self.separatorWidth).isActive = true
+
+        let line = NSView()
+        line.wantsLayer = true
+        line.layer?.backgroundColor = Theme.Palette.border.cgColor
+        line.translatesAutoresizingMaskIntoConstraints = false
+        holder.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
+            line.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
+            line.widthAnchor.constraint(equalToConstant: 1),
+            line.heightAnchor.constraint(equalToConstant: 20)
+        ])
+        return holder
     }
 
     @objc private func buttonTapped(_ sender: NSButton) {
@@ -160,18 +222,10 @@ final class CaptureToolbarPanel: NSPanel {
         onAction?(ToolbarAction.allCases[sender.tag])
     }
 
-    /// 当前工具高亮（不用文字标签，只换色与底色）
+    /// 当前工具高亮（不用文字标签，只换底色与图标色）
     func updateActiveAction(_ action: ToolbarAction?) {
         for (item, button) in buttons {
-            let active = item == action
-            button.contentTintColor = active ? Theme.toolbarActiveIcon : Theme.toolbarIconColor
-            if item == .text, button.title.isEmpty == false {
-                button.attributedTitle = NSAttributedString(string: "T", attributes: [
-                    .foregroundColor: active ? Theme.toolbarActiveIcon : Theme.toolbarIconColor,
-                    .font: NSFont.systemFont(ofSize: iconSize * 0.62, weight: .regular)
-                ])
-            }
-            button.layer?.backgroundColor = active ? Theme.selectionBlue.cgColor : NSColor.clear.cgColor
+            button.isActiveTool = (item == action)
         }
     }
 
@@ -180,5 +234,38 @@ final class CaptureToolbarPanel: NSPanel {
         guard let button = buttons[action], let window = button.window else { return nil }
         let inWindow = button.convert(button.bounds, to: nil)
         return window.convertToScreen(inWindow)
+    }
+}
+
+/// 1px 边框层，不吃鼠标事件
+private final class BorderOverlay: NSView {
+    private let radius: CGFloat
+
+    init(cornerRadius: CGFloat) {
+        self.radius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.masksToBounds = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// 双色发丝边：外侧压深、内侧提亮。单一颜色的 1px 边在饱和底色上必然有一侧失守
+    /// （黑边压红底只有 2.4:1，白边压白底为 0），双环让任意底色至少有一侧过 3:1
+    override func draw(_ dirtyRect: NSRect) {
+        let outer = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let inner = bounds.insetBy(dx: 1.5, dy: 1.5)
+
+        NSColor.black.withAlphaComponent(0.38).setStroke()
+        let outerPath = NSBezierPath(roundedRect: outer, xRadius: radius - 0.5, yRadius: radius - 0.5)
+        outerPath.lineWidth = 1
+        outerPath.stroke()
+
+        NSColor.white.withAlphaComponent(0.30).setStroke()
+        let innerPath = NSBezierPath(roundedRect: inner, xRadius: radius - 1.5, yRadius: radius - 1.5)
+        innerPath.lineWidth = 1
+        innerPath.stroke()
     }
 }

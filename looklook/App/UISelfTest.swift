@@ -8,7 +8,9 @@ enum UISelfTest {
         try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         var failures = 0
 
-        let toolbar = CaptureToolbarPanel(actions: ToolbarAction.defaultActions, iconSize: 16)
+        // 默认按真实设置的 28 渲染；改前/改后对比时用 LOOKLOOK_TOOLBAR_ICON 对齐同一尺寸
+        let iconSize = CGFloat(ProcessInfo.processInfo.environment["LOOKLOOK_TOOLBAR_ICON"].flatMap(Double.init) ?? 28)
+        let toolbar = CaptureToolbarPanel(actions: ToolbarAction.defaultActions, iconSize: iconSize)
         toolbar.updateActiveAction(.pen)
         if let view = toolbar.contentView, write(view, to: directoryURL.appendingPathComponent("toolbar.png")) {
             print("ui-selftest: toolbar \(Int(view.frame.width))x\(Int(view.frame.height)) -> ok")

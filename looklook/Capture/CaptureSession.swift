@@ -902,11 +902,12 @@ final class CaptureSession {
             }
         }
         let size = panel.frame.size
-        var origin = CGPoint(x: anchorFrame.minX, y: anchorFrame.minY - size.height - 6)
         let screen = NSScreen.screens.first { $0.frame.intersects(anchorFrame) }?.frame ?? anchorFrame
-        if origin.x + size.width > screen.maxX - 8 { origin.x = screen.maxX - 8 - size.width }
-        if origin.x < screen.minX + 8 { origin.x = screen.minX + 8 }
-        if origin.y < screen.minY + 8 { origin.y = anchorFrame.maxY + 6 }
+        let origin = StylePanelLayout.origin(size: size,
+                                             anchor: anchorFrame,
+                                             selection: geometry.appKitRect(fromQuartz: selection),
+                                             toolbar: toolbar.map { $0.frame },
+                                             screen: screen)
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
         panel.orderFrontRegardless()
         stylePanel = panel
