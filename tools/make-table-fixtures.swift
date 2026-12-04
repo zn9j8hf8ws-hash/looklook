@@ -35,6 +35,47 @@ for (rowIndex, row) in body.enumerated() {
 table.unlockFocus()
 try save(table, "rule.png")
 
+// 合并表头：第一行「订单信息」横跨前两列
+let merged = NSImage(size: NSSize(width: 900, height: 360))
+merged.lockFocus()
+NSColor.white.setFill(); NSRect(origin: .zero, size: NSSize(width: 900, height: 360)).fill()
+let mxs: [CGFloat] = [40, 340, 640, 880]
+let mys: [CGFloat] = [330, 250, 180, 110, 40]
+let mgrid = NSBezierPath(); mgrid.lineWidth = 1.5
+NSColor.gray.setStroke()
+for x in mxs { mgrid.move(to: NSPoint(x: x, y: mys.last!)); mgrid.line(to: NSPoint(x: x, y: mys.first!)) }
+for y in mys { mgrid.move(to: NSPoint(x: mxs.first!, y: y)); mgrid.line(to: NSPoint(x: mxs.last!, y: y)) }
+// 合并格中间那一段竖线不画
+NSColor.white.setFill()
+NSRect(x: mxs[1] - 1, y: mys[0], width: 3, height: mys[0] - mys[1]).fill()
+mgrid.stroke()
+NSColor.gray.setStroke()
+let mgrid2 = NSBezierPath(); mgrid2.lineWidth = 1.5
+for x in mxs { mgrid2.move(to: NSPoint(x: x, y: mys.last!)); mgrid2.line(to: NSPoint(x: x, y: mys.first!)) }
+for y in mys { mgrid2.move(to: NSPoint(x: mxs.first!, y: y)); mgrid2.line(to: NSPoint(x: mxs.last!, y: y)) }
+// 重画：先画所有线，再用白色盖掉合并格中间那一段，最后补外框
+mgrid2.stroke()
+NSColor.white.setFill()
+NSRect(x: mxs[1] - 1.5, y: mys[1] + 1.5, width: 3, height: mys[0] - mys[1] - 1.5).fill()
+func mtext(_ text: String, _ x: CGFloat, _ top: CGFloat, bold: Bool = false) {
+    (text as NSString).draw(at: NSPoint(x: x, y: top - 40),
+        withAttributes: [.font: NSFont.systemFont(ofSize: 23, weight: bold ? .semibold : .regular),
+                         .foregroundColor: NSColor.black])
+}
+mtext("订单信息", mxs[0] + 16, mys[0], bold: true)
+mtext("状态", mxs[2] + 16, mys[0], bold: true)
+mtext("订单号", mxs[0] + 16, mys[1], bold: true)
+mtext("金额", mxs[1] + 16, mys[1], bold: true)
+mtext("状态", mxs[2] + 16, mys[1], bold: true)
+mtext("DD26120415", mxs[0] + 16, mys[2])
+mtext("29700.00", mxs[1] + 16, mys[2])
+mtext("待发货", mxs[2] + 16, mys[2])
+mtext("DD26120315", mxs[0] + 16, mys[3])
+mtext("24350.00", mxs[1] + 16, mys[3])
+mtext("已完成", mxs[2] + 16, mys[3])
+merged.unlockFocus()
+try save(merged, "merged.png")
+
 // 普通段落：不应被识别成表格
 let paragraph = NSImage(size: NSSize(width: 900, height: 300))
 paragraph.lockFocus()

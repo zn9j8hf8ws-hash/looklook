@@ -53,6 +53,22 @@ final class TableDetectionTests: XCTestCase {
         XCTAssertEqual(table.rows[0], ["订单号", "DD26120415094520"])
     }
 
+    /// 合并表头：第一行跨前两列，文字只放左上角，且不报警
+    func testMergedHeaderSpanDetected() throws {
+        let lines = [
+            line("订单信息", x: 0.05, y: 0.80, width: 0.18),
+            line("状态", x: 0.70, y: 0.80, width: 0.10),
+            line("订单号", x: 0.05, y: 0.62, width: 0.10), line("金额", x: 0.38, y: 0.62, width: 0.10), line("状态", x: 0.70, y: 0.62, width: 0.10),
+            line("DD26120415", x: 0.05, y: 0.42, width: 0.22), line("29700.00", x: 0.38, y: 0.42, width: 0.18), line("待发货", x: 0.70, y: 0.42, width: 0.10),
+        ]
+        let table = try XCTUnwrap(TableDetector.detect(from: result(lines)))
+        XCTAssertEqual(table.columnCount, 3)
+        XCTAssertEqual(table.rows.first, ["订单信息", "", "状态"])
+        XCTAssertEqual(table.spans, [TableSpan(rows: 0...0, columns: 0...1)])
+        XCTAssertEqual(table.confidence, 1.0, accuracy: 0.001)
+        XCTAssertTrue(table.warnings.isEmpty)
+    }
+
     /// 有行少一格：仍然出表格，但必须给出警告、置信度下降
     func testRaggedRowWarns() throws {
         let lines = [

@@ -60,29 +60,53 @@ final class PinTableView: NSView {
         return [rect.maxY] + grid.rowDividers.map { rect.minY + $0 * rect.height } + [rect.minY]
     }
 
-    private func cellRect(row: Int, column: Int) -> CGRect? {
+    private func cellRect(row: Int, columns range: ClosedRange<Int>) -> CGRect? {
         let columns = columnEdges
         let rows = rowEdges()
         guard rows.indices.contains(row), rows.indices.contains(row + 1),
-              columns.indices.contains(column), columns.indices.contains(column + 1) else { return nil }
+              columns.indices.contains(range.lowerBound), columns.indices.contains(range.upperBound + 1) else { return nil }
         let top = rows[row], bottom = rows[row + 1]
-        return CGRect(x: columns[column], y: bottom,
-                      width: max(0, columns[column + 1] - columns[column]),
-                      height: max(0, top - bottom))
+        let left = columns[range.lowerBound], right = columns[range.upperBound + 1]
+        return CGRect(x: left, y: bottom, width: max(0, right - left), height: max(0, top - bottom))
+    }
+
+    private func cellRect(row: Int, column: Int) -> CGRect? {
+        cellRect(row: row, columns: column...column)
+    }
+
+    /// 一行里实际的格子：跨列格子合成一块，被盖住的列不再单独画
+    private func cellsInRow(_ row: Int) -> [(columns: ClosedRange<Int>, rect: CGRect)] {
+        var result: [(ClosedRange<Int>, CGRect)] = []
+        var column = 0
+        while column < grid.columnCount {
+            if let span = grid.span(coveringRow: row, column: column) {
+                if let rect = cellRect(row: row, columns: span.columns) {
+                    result.append((span.columns, rect))
+                }
+                column = span.columns.upperBound + 1
+            } else {
+                if let rect = cellRect(row: row, column: column) {
+                    result.append((column...column, rect))
+                }
+                column += 1
+            }
+        }
+        return result
     }
 
     private func cell(at point: CGPoint) -> (row: Int, column: Int)? {
-        let columns = columnEdges
-        let rows = rowEdges()
         for row in 0..<grid.rowCount {
-            for column in 0..<grid.columnCount {
-                if let rect = cellRect(row: row, column: column), rect.contains(point) {
-                    _ = columns; _ = rows
-                    return (row, column)
-                }
+            for item in cellsInRow(row) where item.rect.contains(point) {
+                return (row, item.columns.lowerBound)
             }
         }
         return nil
+    }
+
+    /// 选到被合并单元格盖住的格子时，归到左上角那一格
+    private func anchorCell(_ cell: (row: Int, column: Int)) -> (row: Int, column: Int) {
+        guard let span = grid.span(coveringRow: cell.row, column: cell.column) else { return cell }
+        return (span.rows.lowerBound, span.columns.lowerBound)
     }
 
     // MARK: - 绘制
@@ -97,9 +121,18 @@ final class PinTableView: NSView {
         let rows = rowEdges()
         let path = NSBezierPath()
         path.lineWidth = 1
-        for x in columns {
-            path.move(to: CGPoint(x: x, y: contentRect.minY))
-            path.line(to: CGPoint(x: x, y: contentRect.maxY))
+        // 竖线分段画：跨列格子的内部不画线
+        for row in 0..<grid.rowCount {
+            guard rows.indices.contains(row + 1) else { break }
+            let top = rows[row], bottom = rows[row + 1]
+            for divider in grid.columnDividers.indices {
+                let left = divider, right = divider + 1
+                if grid.span(coveringRow: row, column: left) != nil,
+                   grid.span(coveringRow: row, column: right) != nil { continue }
+                let x = columns[divider + 1]
+                path.move(to: CGPoint(x: x, y: bottom))
+                path.line(to: CGPoint(x: x, y: top))
+            }
         }
         for y in rows {
             path.move(to: CGPoint(x: contentRect.minX, y: y))
@@ -121,9 +154,9 @@ final class PinTableView: NSView {
         context?.saveGState()
         context?.clip(to: contentRect)
         for row in 0..<grid.rowCount {
-            for column in 0..<grid.columnCount {
-                guard let rect = cellRect(row: row, column: column) else { continue }
-                let text = grid.rows[row][column]
+            for item in cellsInRow(row) {
+                let rect = item.rect
+                let text = grid.rows[row][item.columns.lowerBound]
                 guard !text.isEmpty else { continue }
                 let inset = rect.insetBy(dx: 5, dy: 2)
                 let offsetY = scrollOffset
@@ -139,10 +172,8 @@ final class PinTableView: NSView {
         guard let selection else { return }
         var union: CGRect = .null
         for row in selection.rows {
-            for column in selection.columns {
-                if let rect = cellRect(row: row, column: column) {
-                    union = union.isNull ? rect : union.union(rect)
-                }
+            for item in cellsInRow(row) where item.columns.overlaps(selection.columns) {
+                union = union.isNull ? item.rect : union.union(item.rect)
             }
         }
         guard !union.isNull else { return }
@@ -167,25 +198,27 @@ final class PinTableView: NSView {
             needsDisplay = true
             return
         }
+        let anchor = anchorCell(hit)
         if event.clickCount == 2 {
-            beginEditing(row: hit.row, column: hit.column)
+            beginEditing(row: anchor.row, column: anchor.column)
             return
         }
-        selection = (hit.row...hit.row, hit.column...hit.column)
-        dragAnchor = event.modifierFlags.contains(.shift) ? dragAnchor : hit
-        if dragAnchor == nil { dragAnchor = hit }
-        if event.modifierFlags.contains(.shift), let anchor = dragAnchor {
-            selection = (min(anchor.row, hit.row)...max(anchor.row, hit.row),
-                         min(anchor.column, hit.column)...max(anchor.column, hit.column))
+        selection = (anchor.row...anchor.row, anchor.column...anchor.column)
+        dragAnchor = event.modifierFlags.contains(.shift) ? dragAnchor : anchor
+        if dragAnchor == nil { dragAnchor = anchor }
+        if event.modifierFlags.contains(.shift), let start = dragAnchor {
+            selection = (min(start.row, anchor.row)...max(start.row, anchor.row),
+                         min(start.column, anchor.column)...max(start.column, anchor.column))
         }
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard editor == nil, let anchor = dragAnchor,
+        guard editor == nil, let start = dragAnchor,
               let hit = cell(at: convert(event.locationInWindow, from: nil)) else { return }
-        selection = (min(anchor.row, hit.row)...max(anchor.row, hit.row),
-                     min(anchor.column, hit.column)...max(anchor.column, hit.column))
+        let anchor = anchorCell(hit)
+        selection = (min(start.row, anchor.row)...max(start.row, anchor.row),
+                     min(start.column, anchor.column)...max(start.column, anchor.column))
         needsDisplay = true
     }
 
@@ -220,7 +253,8 @@ final class PinTableView: NSView {
     // MARK: - 编辑
 
     private func beginEditing(row: Int, column: Int) {
-        guard let rect = cellRect(row: row, column: column) else { return }
+        let columns = grid.span(coveringRow: row, column: column)?.columns ?? (column...column)
+        guard let rect = cellRect(row: row, columns: columns) else { return }
         let field = NSTextField(frame: rect.insetBy(dx: 1, dy: 1))
         field.stringValue = grid.rows[row][column]
         field.font = NSFont.systemFont(ofSize: max(Self.minimumFontSize, 12 * displayScale))

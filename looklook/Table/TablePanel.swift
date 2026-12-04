@@ -25,9 +25,17 @@ final class TableOverlayView: NSView {
         NSColor.systemBlue.withAlphaComponent(0.35).setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1
-        for x in columnEdges {
-            path.move(to: CGPoint(x: x, y: bounds.minY))
-            path.line(to: CGPoint(x: x, y: bounds.maxY))
+        // 每行单独画竖线：跨列格子的内部不画线
+        for row in 0..<grid.rowCount {
+            guard rowEdges.count > row + 1 else { break }
+            let top = rowEdges[row], bottom = rowEdges[row + 1]
+            for index in grid.columnDividers.indices {
+                if grid.span(coveringRow: row, column: index) != nil,
+                   grid.span(coveringRow: row, column: index + 1) != nil { continue }
+                let x = columnEdges[index]
+                path.move(to: CGPoint(x: x, y: bottom))
+                path.line(to: CGPoint(x: x, y: top))
+            }
         }
         for y in rowEdges {
             path.move(to: CGPoint(x: bounds.minX, y: y))
@@ -90,7 +98,15 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         headerLabel?.stringValue = "表格 · \(grid.rowCount) 行 × \(grid.columnCount) 列"
             + (low ? " · 结构不确定，请核对" : "")
         headerLabel?.textColor = low ? .systemOrange : .secondaryLabelColor
-        warningLabel?.stringValue = grid.warnings.first ?? ""
+        if let warning = grid.warnings.first {
+            warningLabel?.stringValue = warning
+            warningLabel?.textColor = .systemOrange
+        } else if !grid.spans.isEmpty {
+            warningLabel?.stringValue = "含 \(grid.spans.count) 处跨列合并"
+            warningLabel?.textColor = .secondaryLabelColor
+        } else {
+            warningLabel?.stringValue = ""
+        }
         tableView?.reloadData()
     }
 

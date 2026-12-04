@@ -1,6 +1,12 @@
 import CoreGraphics
 import Foundation
 
+/// 一个跨列单元格（合并表头等）。目前只支持横向合并：纵向合并会把两行文字挤进一行，暂不推断。
+struct TableSpan: Equatable {
+    let rows: ClosedRange<Int>
+    let columns: ClosedRange<Int>
+}
+
 /// 识别出来的表格：二维文本 + 置信度 + 警告。
 ///
 /// 只承载「规则表格」的候选结构；合并单元格、跨行文本等不规则结构不硬猜，
@@ -16,6 +22,8 @@ struct TableGrid: Equatable {
     var columnDividers: [CGFloat]
     /// 行分隔线（归一化 y 向上，只存内部 rowCount-1 条，从上到下）
     var rowDividers: [CGFloat]
+    /// 跨列单元格：文字保存在左上角，其余被覆盖的格子留空
+    var spans: [TableSpan] = []
 
     var columnCount: Int { rows.first?.count ?? 0 }
     var rowCount: Int { rows.count }
@@ -24,6 +32,11 @@ struct TableGrid: Equatable {
 
     /// 低置信：界面必须明说「请核对」，不能当作准确结果
     var isLowConfidence: Bool { confidence < 0.75 }
+
+    /// 这个单元格是不是被某个跨列格子盖住了
+    func span(coveringRow row: Int, column: Int) -> TableSpan? {
+        spans.first { $0.rows.contains(row) && $0.columns.contains(column) }
+    }
 
     func tsv() -> String {
         rows.map { row in row.map(Self.escape).joined(separator: "\t") }
@@ -83,19 +96,52 @@ enum TableDetector {
         var warnings: [String] = []
         var alignedRows = 0
         var grid: [[String]] = []
+        var spans: [TableSpan] = []
 
         for (index, cells) in rowGroups.enumerated() {
             var row = [String](repeating: "", count: columnCount)
-            for cell in cells {
-                let column = nearestColumn(for: cell.boundingBox, starts: columnStarts, ends: columnEnds)
-                row[column] = row[column].isEmpty ? cell.text : row[column] + " " + cell.text
-            }
-            if cells.count == columnCount, rowIsAligned(cells, starts: columnStarts) {
-                alignedRows += 1
-            } else if cells.count != columnCount {
-                warnings.append("第 \(index + 1) 行有 \(cells.count) 格，表头是 \(columnCount) 列")
+
+            if cells.count == columnCount {
+                // 规则行：一格一列
+                for cell in cells {
+                    let column = nearestColumn(for: cell.boundingBox, starts: columnStarts, ends: columnEnds)
+                    row[column] = row[column].isEmpty ? cell.text : row[column] + " " + cell.text
+                }
+                if rowIsAligned(cells, starts: columnStarts) {
+                    alignedRows += 1
+                } else {
+                    warnings.append("第 \(index + 1) 行与列边界对不齐")
+                }
+            } else if cells.count < columnCount,
+                      let ranges = spanRanges(for: cells, starts: columnStarts, ends: columnEnds, columnCount: columnCount) {
+                // 跨列表头这类行：每个格子按横向覆盖范围占若干列
+                var occupied: [Int: String] = [:]
+                var tiled = true
+                for (cell, range) in zip(cells, ranges) {
+                    if occupied[range.lowerBound] != nil { tiled = false }
+                    occupied[range.lowerBound] = cell.text
+                    if range.count > 1 {
+                        spans.append(TableSpan(rows: index...index, columns: range))
+                    }
+                }
+                for (column, text) in occupied { row[column] = text }
+                let covered = ranges.reduce(0) { $0 + $1.count }
+                // 末尾格子靠“向右延伸”补齐列数：可能是真合并，也可能只是少了一格，标出来让人核对
+                let trailingStretch = ranges.last.map { $0.upperBound > $0.lowerBound } ?? false
+                if tiled, covered == columnCount, !trailingStretch {
+                    alignedRows += 1
+                } else if trailingStretch {
+                    warnings.append("第 \(index + 1) 行末尾按跨列合并处理，请核对")
+                } else {
+                    warnings.append("第 \(index + 1) 行跨列结构不连续，请核对")
+                }
             } else {
-                warnings.append("第 \(index + 1) 行与列边界对不齐")
+                // 既不是整行对齐，也给不出连续跨度：按最近列塞进去并报警
+                for cell in cells {
+                    let column = nearestColumn(for: cell.boundingBox, starts: columnStarts, ends: columnEnds)
+                    row[column] = row[column].isEmpty ? cell.text : row[column] + " " + cell.text
+                }
+                warnings.append("第 \(index + 1) 行有 \(cells.count) 格，表头是 \(columnCount) 列")
             }
             grid.append(row)
         }
@@ -107,7 +153,8 @@ enum TableDetector {
                               confidence: confidence,
                               warnings: warnings,
                               columnDividers: dividers(lefts: columnStarts, rights: columnEnds),
-                              rowDividers: rowDividers(rowGroups))
+                              rowDividers: rowDividers(rowGroups),
+                              spans: spans)
         guard !table.isEmpty else { return nil }
         return table
     }
@@ -159,6 +206,41 @@ enum TableDetector {
             if abs(cell.boundingBox.minX - starts[index]) > height * 1.2 { return false }
         }
         return true
+    }
+
+    // MARK: - 跨列
+
+    /// 一行格子数少于列数时，用「左沿落在哪一列」判断每个格子占了几列：
+    /// 跨列表头常常左对齐，按宽度判断会漏，按左沿 + 下一格左沿才能稳定切出来。
+    private static func spanRanges(for cells: [OCRLine], starts: [CGFloat], ends: [CGFloat],
+                                   columnCount: Int) -> [ClosedRange<Int>]? {
+        let sorted = cells.sorted { $0.boundingBox.minX < $1.boundingBox.minX }
+        var ranges: [ClosedRange<Int>] = []
+        for (index, cell) in sorted.enumerated() {
+            let tolerance = max(cell.boundingBox.height * 0.5, 0.004)
+            guard let start = columnIndex(forX: cell.boundingBox.minX + tolerance, starts: starts) else { return nil }
+            let end: Int
+            if index + 1 < sorted.count {
+                let nextX = sorted[index + 1].boundingBox.minX + tolerance
+                guard let next = columnIndex(forX: nextX, starts: starts), next > start else { return nil }
+                end = next - 1
+            } else {
+                end = columnCount - 1
+            }
+            guard end >= start else { return nil }
+            ranges.append(start...end)
+        }
+        guard ranges.first?.lowerBound == 0, ranges.last?.upperBound == columnCount - 1 else { return nil }
+        return ranges
+    }
+
+    /// 点落在哪一列：返回最后一个「左沿不超过该点」的列
+    private static func columnIndex(forX x: CGFloat, starts: [CGFloat]) -> Int? {
+        var result: Int?
+        for (index, start) in starts.enumerated() where start <= x {
+            result = index
+        }
+        return result
     }
 
     // MARK: - 分隔线

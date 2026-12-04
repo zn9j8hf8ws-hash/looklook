@@ -43,7 +43,32 @@ enum TableSelfTest {
             failures += 1
         }
 
-        // 2. 普通段落：必须拒绝，不能硬造表格
+        // 2. 合并表头：第一行「订单信息」跨两列，必须落成跨列格
+        if let image = NSImage(contentsOf: fixtureDir.appendingPathComponent("merged.png"))?
+            .cgImage(forProposedRect: nil, context: nil, hints: nil),
+           let result = recognize(image: image) {
+            if let grid = TableDetector.detect(from: result) {
+                print("  merged grid: \(grid.rowCount)x\(grid.columnCount) spans=\(grid.spans.count) confidence=\(String(format: "%.2f", grid.confidence))")
+                for row in grid.rows { print("  | " + row.joined(separator: " | ")) }
+                let headerOK = grid.rows.first?.first == "订单信息" && grid.rows.first?[1] == ""
+                if grid.spans.count == 1 && headerOK {
+                    print("  table-selftest: merged PASS")
+                } else {
+                    print("  table-selftest: merged FAIL (span mismatch)")
+                    failures += 1
+                }
+                renderOverlay(image: image, grid: grid, to: outDir.appendingPathComponent("table-overlay-merged.png"))
+                renderPin(grid: grid, to: outDir.appendingPathComponent("table-pin-merged.png"))
+            } else {
+                print("  table-selftest: merged FAIL (no table detected)")
+                failures += 1
+            }
+        } else {
+            print("table-selftest: merged FAIL (missing fixture or no text)")
+            failures += 1
+        }
+
+        // 3. 普通段落：必须拒绝，不能硬造表格
         if let image = NSImage(contentsOf: fixtureDir.appendingPathComponent("paragraph.png"))?
             .cgImage(forProposedRect: nil, context: nil, hints: nil),
            let result = recognize(image: image) {
