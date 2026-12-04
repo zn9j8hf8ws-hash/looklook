@@ -42,6 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureItem.target = self
         menu.addItem(captureItem)
 
+        let recordItem = NSMenuItem(title: "录制屏幕区域…", action: #selector(recordRegion), keyEquivalent: "")
+        recordItem.target = self
+        menu.addItem(recordItem)
+
         menu.addItem(.separator())
 
         let pinRoot = NSMenuItem(title: "贴图", action: nil, keyEquivalent: "")
@@ -118,6 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePinClickThrough() {
         PinManager.shared.toggleClickThrough()
         clickThroughItem?.state = PinManager.shared.isClickThrough ? .on : .off
+    }
+
+    @objc private func recordRegion() {
+        RecordingController.shared.begin()
     }
 
     @objc private func capture() {

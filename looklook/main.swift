@@ -12,6 +12,20 @@ if let index = arguments.firstIndex(of: "--selftest-annotate") {
     exit(AnnotationSelfTest.run(directory: outputDirectory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-record") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(RecordSelfTest.run(directory: directory))
+}
+
+if let index = arguments.firstIndex(of: "--selftest-record-hud") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(RecordHUDExclusionSelfTest.run(directory: directory))
+}
+
+if arguments.contains("--selftest-record-flow") {
+    exit(RecordFlowSelfTest.run())
+}
+
 if let index = arguments.firstIndex(of: "--selftest-ui") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-ui"
     exit(MainActor.assumeIsolated { UISelfTest.run(directory: directory) })
