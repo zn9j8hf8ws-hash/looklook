@@ -24,6 +24,18 @@ enum ClipboardService {
         return ok
     }
 
+    /// 读剪贴板里的图片（贴图入口用）
+    static func readImage() -> NSImage? {
+        let pasteboard = NSPasteboard.general
+        if let data = pasteboard.data(forType: .png), let image = NSImage(data: data) {
+            return image
+        }
+        if let image = pasteboard.readObjects(forClasses: [NSImage.self], options: nil)?.first as? NSImage {
+            return image
+        }
+        return nil
+    }
+
     @discardableResult
     static func copyText(_ text: String) -> Bool {
         let pasteboard = NSPasteboard.general

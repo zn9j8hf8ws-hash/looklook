@@ -1,0 +1,77 @@
+import AppKit
+
+/// 贴图管理：持有全部贴图窗口，提供统一入口（贴新图、隐藏/显示、关闭、穿透、复制）。
+///
+/// 穿透一旦开启，只能从菜单栏恢复——这是手册 §6 的硬要求，所以这里必须有
+/// 不依赖点击贴图的恢复入口。
+@MainActor
+final class PinManager {
+
+    static let shared = PinManager()
+
+    private(set) var pins: [PinWindow] = []
+    private(set) var isClickThrough = false
+    private var cascadeIndex = 0
+
+    var count: Int { pins.count }
+
+    // MARK: - 创建
+
+    @discardableResult
+    func pin(image: CGImage, pointSize: CGSize, at point: CGPoint? = nil) -> PinWindow? {
+        guard pointSize.width > 1, pointSize.height > 1 else { return nil }
+        if pins.isEmpty { cascadeIndex = 0 }   // 全部关掉后重新从零错开
+        let screen = NSScreen.screens.first { $0.frame.contains(point ?? NSEvent.mouseLocation) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let base = CGPoint(x: (point ?? NSEvent.mouseLocation).x, y: (point ?? NSEvent.mouseLocation).y)
+        let frame = CGRect(origin: .zero, size: pointSize)
+        let origin = PinGeometry.cascaded(PinGeometry.origin(centeredAt: base, size: pointSize, in: visible),
+                                          index: cascadeIndex,
+                                          size: pointSize,
+                                          in: visible)
+        cascadeIndex += 1
+
+        let window = PinWindow(content: .image(image),
+                               baseSize: pointSize,
+                               frame: CGRect(origin: origin, size: frame.size))
+        window.ignoresMouseEvents = isClickThrough
+        window.orderFrontRegardless()
+        pins.append(window)
+        Log.capture.info("pin created: \(Int(pointSize.width))x\(Int(pointSize.height)) total=\(self.pins.count)")
+        return window
+    }
+
+    func pinClipboardImage() -> Bool {
+        guard let image = ClipboardService.readImage(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            return false
+        }
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let pointSize = CGSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.height) / scale)
+        pin(image: cg, pointSize: pointSize)
+        return true
+    }
+
+    // MARK: - 关闭 / 隐藏
+
+    func close(_ window: PinWindow) {
+        window.orderOut(nil)
+        pins.removeAll { $0 === window }
+    }
+
+    func closeAll() {
+        for window in pins { window.orderOut(nil) }
+        pins.removeAll()
+    }
+
+    // MARK: - 穿透
+
+    func toggleClickThrough() {
+        isClickThrough.toggle()
+        for window in pins { window.ignoresMouseEvents = isClickThrough }
+    }
+
+    func copyImage(of window: PinWindow) {
+        guard case let .image(image) = window.content else { return }
+        try? ClipboardService.copyImage(image)
+    }
+}

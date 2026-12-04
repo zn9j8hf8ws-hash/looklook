@@ -745,6 +745,7 @@ final class CaptureSession {
         case .copy: copyImage()
         case .mosaic: setTool(.mosaic)
         case .text: setTool(.text)
+        case .pin: pinImage()
         case .save: saveImage()
         default:
             Log.capture.debug("unimplemented toolbar action: \(action.rawValue, privacy: .public)")
@@ -933,6 +934,19 @@ final class CaptureSession {
             Log.output.error("clipboard write failed: \(ErrorCode.clipboardWriteFailed, privacy: .public)")
             onError?("复制到剪贴板失败，截图内容已保留，可重试。")
         }
+    }
+
+    /// 「贴图」按钮：把当前选区（含标注）贴到桌面，然后结束本次截图
+    private func pinImage() {
+        guard let selection else { return }
+        guard let image = composeFinalImage() else {
+            onError?("无法生成贴图图像，请重试。")
+            return
+        }
+        // 贴图窗口落在原选区位置：选区是 quartz 坐标（y 向下），PinWindow 用 appKit 坐标。
+        let center = result.geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
+        PinManager.shared.pin(image: image, pointSize: selection.size, at: center)
+        finish()
     }
 
     private func saveImage() {
