@@ -37,6 +37,7 @@
 		4033798A37CB294FC4D3957F /* ScrollCaptureHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF186BCEC2D03B46E2B904E1 /* ScrollCaptureHUD.swift */; };
 		40B5BF564F988C50EA14535E /* LongShotPinFit.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A2DD6A8CEA7010E9C5F9B1 /* LongShotPinFit.swift */; };
 		455A01D0DBA8FCD2D69EB799 /* TableModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3A26A3DF31BF70E8C73A1B /* TableModel.swift */; };
+		4592B61F451E58C65B2EC61E /* ThemeSheetSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B7A49B9BBC51B18B76CFCE3 /* ThemeSheetSelfTest.swift */; };
 		45F804750EA29786CAB429F8 /* zh.png in Resources */ = {isa = PBXBuildFile; fileRef = 72245152D50A35919D28908F /* zh.png */; };
 		49EE98B24995A91529FE2079 /* ToolbarAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3AD3FE0E5B44E8113C0C932 /* ToolbarAction.swift */; };
 		4A108E0D906BD5B71E264306 /* RecordSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D56D5DA8E66B692EE52EC9C /* RecordSelfTest.swift */; };
@@ -187,6 +188,7 @@
 		527A2618A10A127A7B504449 /* en.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = en.png; sourceTree = "<group>"; };
 		54BAB2A9A448FF5E0A44C26F /* OCROverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCROverlayView.swift; sourceTree = "<group>"; };
 		5B46589F5100770E6A7D51F9 /* LongShotChunkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotChunkTests.swift; sourceTree = "<group>"; };
+		5B7A49B9BBC51B18B76CFCE3 /* ThemeSheetSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeSheetSelfTest.swift; sourceTree = "<group>"; };
 		5D71DFA88CB2D9BF5BBB0B8F /* LongShotOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotOCR.swift; sourceTree = "<group>"; };
 		5F377172318E1E2BF3D80F95 /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
 		5F81731A02F3E2461E2B7430 /* SelectionOverlayWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionOverlayWindow.swift; sourceTree = "<group>"; };
@@ -315,6 +317,7 @@
 				E34D7C2613385960751CE37F /* SettingsSelfTest.swift */,
 				D1F573297FA6CD13EBFDD93C /* SoakSelfTest.swift */,
 				605D5146CC93332323786903 /* TableSelfTest.swift */,
+				5B7A49B9BBC51B18B76CFCE3 /* ThemeSheetSelfTest.swift */,
 				9FC2FA2808E6AC9EC4CF6F22 /* UISelfTest.swift */,
 				88A50CAFCB91AD2F56A3E5A3 /* ViewCoordsSelfTest.swift */,
 			);
@@ -782,6 +785,7 @@
 				B8B94D7D0AADAF9723582617 /* TextLayout.swift in Sources */,
 				A079FCA0D4F657D76F12D50F /* TextMetrics.swift in Sources */,
 				0EA7F7E9D5A350C2AEF68D74 /* Theme.swift in Sources */,
+				4592B61F451E58C65B2EC61E /* ThemeSheetSelfTest.swift in Sources */,
 				49EE98B24995A91529FE2079 /* ToolbarAction.swift in Sources */,
 				6D680BD134369AFE688A76F6 /* ToolbarLayout.swift in Sources */,
 				A5E99AB7EB63D2E60F8D05C9 /* TrimWindow.swift in Sources */,

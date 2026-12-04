@@ -30,3 +30,116 @@ enum Theme {
     static var toolbarBorder: NSColor { NSColor.black.withAlphaComponent(0.12) }
     static var panelBackground: NSColor { NSColor.windowBackgroundColor }
 }
+
+// MARK: - 设计令牌（P1）
+
+/// 统一的标尺。上面的旧常量先原样保留，等各面板逐个迁移过来，避免一次性改所有界面。
+///
+/// 规则：新代码只引用这里的令牌，不再写字面量；旧代码在对应阶段迁移。
+/// 颜色一律走动态色（浅/深各自取值），不写死白或黑。
+extension Theme {
+
+    enum Palette {
+
+        /// 主强调色：选区、激活项、主按钮
+        static let accent = NSColor(name: "accent") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 0.243, green: 0.639, blue: 0.984, alpha: 1)
+                : NSColor(srgbRed: 0.184, green: 0.596, blue: 0.965, alpha: 1)
+        }
+
+        /// 强调色的低透明填充（激活背景、选中行）
+        static let accentSoft = NSColor(name: "accentSoft") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 0.243, green: 0.639, blue: 0.984, alpha: 0.22)
+                : NSColor(srgbRed: 0.184, green: 0.596, blue: 0.965, alpha: 0.14)
+        }
+
+        /// 窗口底色
+        static let background = NSColor.windowBackgroundColor
+        /// 内容面（卡片、面板内部）
+        static let surface = NSColor.controlBackgroundColor
+        /// 抬升面（浮层、HUD、工具条降级方案）
+        static let elevated = NSColor(name: "elevated") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 0.16, green: 0.16, blue: 0.17, alpha: 0.96)
+                : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.99, alpha: 0.96)
+        }
+
+        static let textPrimary = NSColor.labelColor
+        static let textSecondary = NSColor.secondaryLabelColor
+        static let textTertiary = NSColor.tertiaryLabelColor
+        /// 深色/彩色底上的文字（HUD、激活按钮）
+        static let textOnDark = NSColor.white
+        /// 深色/彩色底上的次级文字
+        static let textOnDarkSecondary = NSColor.white.withAlphaComponent(0.68)
+
+        static let separator = NSColor.separatorColor
+        /// 浮层边框：浅色用黑 12%，深色用白 14%，深色下才不会"没有边"
+        static let border = NSColor(name: "border") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.14)
+                : NSColor.black.withAlphaComponent(0.12)
+        }
+        /// 更淡的分隔线（卡片内部）
+        static let borderSubtle = NSColor(name: "borderSubtle") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.08)
+                : NSColor.black.withAlphaComponent(0.06)
+        }
+
+        static let success = NSColor.systemGreen
+        static let warning = NSColor.systemOrange
+        static let error = NSColor.systemRed
+        static let disabledText = NSColor.tertiaryLabelColor
+    }
+
+    enum Typography {
+        /// 设置页标题
+        static let title = NSFont.systemFont(ofSize: 15, weight: .semibold)
+        /// 分组标题 / 面板标题
+        static let section = NSFont.systemFont(ofSize: 13, weight: .semibold)
+        /// 正文、设置行
+        static let body = NSFont.systemFont(ofSize: 13, weight: .regular)
+        /// 说明文字、辅助信息
+        static let caption = NSFont.systemFont(ofSize: 11, weight: .regular)
+        /// 录屏计时：等宽数字，避免跳秒时宽度抖动
+        static let timer = NSFont.monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
+        /// 状态胶囊
+        static let badge = NSFont.systemFont(ofSize: 11, weight: .medium)
+    }
+
+    enum Spacing {
+        static let xs: CGFloat = 4
+        static let s: CGFloat = 8
+        static let m: CGFloat = 12
+        static let l: CGFloat = 16
+        static let xl: CGFloat = 20
+        static let xxl: CGFloat = 24
+    }
+
+    enum Radius {
+        /// 小控件（按钮、色块、输入框）
+        static let control: CGFloat = 6
+        /// 浮动工具条
+        static let toolbar: CGFloat = 10
+        /// 面板、卡片、HUD
+        static let panel: CGFloat = 10
+    }
+
+    enum State {
+        static let hoverFillAlpha: CGFloat = 0.08
+        static let pressedFillAlpha: CGFloat = 0.14
+        static let disabledAlpha: CGFloat = 0.35
+        /// 浮层阴影：统一一套，不各写各的
+        static let shadowOpacity: Float = 0.18
+        static let shadowRadius: CGFloat = 12
+        static let shadowOffset = CGSize(width: 0, height: -2)
+    }
+}
+
+private extension NSAppearance {
+    var isDark: Bool {
+        bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+}
