@@ -153,7 +153,10 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
         table.rowHeight = 24
         table.intercellSpacing = NSSize(width: 0, height: 0)
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        table.usesAlternatingRowBackgroundColors = true
+        // 系统交替行色比抬升面暗一大截，在新面板上会变成"黑井"；改由 TableRowBackground 自己铺
+        table.usesAlternatingRowBackgroundColors = false
+        table.backgroundColor = .clear
+        table.headerView = TableHeaderView()
         table.allowsMultipleSelection = false
         table.dataSource = self
         table.delegate = self
@@ -276,6 +279,12 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
 
     func numberOfRows(in tableView: NSTableView) -> Int { grid.rowCount }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let view = TableRowBackground()
+        view.stripe = row % 2 == 1
+        return view
+    }
+
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         guard let identifier = tableColumn?.identifier.rawValue,
               let column = Int(identifier.dropFirst()) else { return nil }
@@ -318,6 +327,45 @@ final class TablePanel: NSPanel, NSTableViewDataSource, NSTableViewDelegate {
 ///
 /// 用约束钉住，而不是 frame + autoresizing：后者在 NSTableView 复用单元格时
 /// 拿不到最终高度，文字会贴在格子顶上（用户 2026-12-04 指出的就是这个问题）。
+/// 表头：NSTableHeaderView 默认铺系统深灰，在新面板上是一条黑带；
+/// 改成铺同一个抬升面 + 发丝线，文字走 caption 令牌。
+private final class TableHeaderView: NSTableHeaderView {
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.Palette.elevated.setFill()
+        bounds.fill()
+        Theme.Palette.borderSubtle.setFill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: 1).fill()
+
+        guard let table = tableView else { return }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: Theme.Typography.caption,
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        for (index, column) in table.tableColumns.enumerated() {
+            let rect = headerRect(ofColumn: index)
+            guard rect.width > 4 else { continue }
+            let title = column.headerCell.stringValue as NSString
+            let size = title.size(withAttributes: attributes)
+            title.draw(at: NSPoint(x: rect.minX + Theme.Spacing.s,
+                                   y: rect.midY - size.height / 2),
+                       withAttributes: attributes)
+        }
+    }
+}
+
+/// 行底：铺面板的抬升面，奇数行只叠 3% 白，隔行仍可辨认
+private final class TableRowBackground: NSTableRowView {
+    var stripe = false
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        Theme.Palette.elevated.setFill()
+        dirtyRect.fill()
+        guard stripe else { return }
+        NSColor.white.withAlphaComponent(0.03).setFill()
+        dirtyRect.fill()
+    }
+}
+
 final class TableCellView: NSView {
 
     let field: NSTextField

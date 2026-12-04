@@ -59,6 +59,8 @@ enum PinSelfTest {
             print("pin-selftest: table FAIL"); failures += 1
         }
 
+        if !Self.borderMatrix(dir) { failures += 1 }
+
         for window in windows {
             window.orderOut(nil)
             window.close()
@@ -66,5 +68,50 @@ enum PinSelfTest {
 
         print(failures == 0 ? "pin-selftest: PASS" : "pin-selftest: FAIL")
         return failures == 0 ? 0 : 1
+    }
+
+    /// 描边参数冻结前的背景矩阵：白 / 黑 / 高饱和红，三种底上都要能看出边，又不能抢眼。
+    /// 只出图，不做数值断言——"清不清晰、抢不抢眼"是视觉判断，交给证据图。
+    private static func borderMatrix(_ dir: URL) -> Bool {
+        guard let sample = SelfTestShot.sampleImage(width: 560, height: 320) else {
+            print("pin-selftest: 背景矩阵样张失败")
+            return false
+        }
+        let canvas = NSSize(width: 360, height: 240)
+        let content = NSRect(x: 40, y: 40, width: 280, height: 160)
+        let backdrops: [(String, NSColor)] = [
+            ("white", .white),
+            ("black", .black),
+            ("red", NSColor(srgbRed: 0.96, green: 0.21, blue: 0.18, alpha: 1)),
+        ]
+        var ok = true
+        for (name, color) in backdrops {
+            let root = BackdropView(frame: NSRect(origin: .zero, size: canvas))
+            root.fillColor = color
+            let image = NSImageView(frame: content)
+            image.image = NSImage(cgImage: sample, size: content.size)
+            image.imageScaling = .scaleAxesIndependently
+            let overlay = PinBorderOverlay(frame: content)
+            root.addSubview(image)
+            root.addSubview(overlay)
+            let url = dir.appendingPathComponent("pin-bg-\(name).png")
+            if SelfTestShot.view(root, to: url) {
+                print("pin-selftest: 背景 \(name) -> ok")
+            } else {
+                print("pin-selftest: 背景 \(name) FAIL")
+                ok = false
+            }
+        }
+        return ok
+    }
+}
+
+/// 纯色底：不用 layer，走 cacheDisplay 才能把子视图（图片 + 描边）一起画进图里
+private final class BackdropView: NSView {
+    var fillColor: NSColor = .white
+
+    override func draw(_ dirtyRect: NSRect) {
+        fillColor.setFill()
+        bounds.fill()
     }
 }

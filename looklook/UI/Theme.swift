@@ -67,11 +67,23 @@ extension Theme {
         /// 窗口底色
         static let background = NSColor.windowBackgroundColor
         /// 内容面（卡片、面板内部）
-        static let surface = NSColor.controlBackgroundColor
+        ///
+        /// 深色下不能直接用 `controlBackgroundColor`：系统值（#1E1E1E，亮度 0.118）
+        /// 比深色窗口底还暗，卡片反而"凹"下去。
+        /// 实测设置窗深色底（含 vibrancy 合成）约 #3B3837，这里定 #3F3F41（≈+4），
+        /// 只比底高一点点，用于"面"级；浮层另见 `elevated`。
+        static let surface = NSColor(name: "surface") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 0.247, green: 0.247, blue: 0.255, alpha: 1)
+                : NSColor.controlBackgroundColor
+        }
         /// 抬升面（浮层、HUD、工具条降级方案）
+        ///
+        /// 深色下比 `surface` 再高一阶（实测合成后 ≈ #474749，比底高约 12 阶），
+        /// 台阶看得见但不做成色块；浅色下仍是近白，与 P2 定案一致，本次不动。
         static let elevated = NSColor(name: "elevated") { appearance in
             appearance.isDark
-                ? NSColor(srgbRed: 0.16, green: 0.16, blue: 0.17, alpha: 0.96)
+                ? NSColor(srgbRed: 0.278, green: 0.278, blue: 0.290, alpha: 0.96)
                 : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.99, alpha: 0.96)
         }
 

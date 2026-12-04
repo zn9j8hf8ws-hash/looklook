@@ -17,8 +17,8 @@
 | `Palette.accent` | 选区边框、激活项、主按钮 | #2F98F6 | #3EA3FB（略提亮，避免深底发闷） |
 | `Palette.accentSoft` | 激活背景、选中行 | 蓝 14% | 蓝 22% |
 | `Palette.background` | 窗口底 | `windowBackgroundColor` | 同左 |
-| `Palette.surface` | 卡片、面板内部 | `controlBackgroundColor` | 同左 |
-| `Palette.elevated` | 浮层/HUD/工具条降级底 | 近白 96% | #29292B 96% |
+| `Palette.surface` | 卡片、面板内部 | `controlBackgroundColor`（#FFF） | #3F3F41（D-099：深色下**不再**用系统值，见下注） |
+| `Palette.elevated` | 浮层/HUD/工具条降级底 | 近白 96% | #474749 96%（D-099） |
 | `Palette.textPrimary` | 主文字 | `labelColor` | 同左 |
 | `Palette.textSecondary` | 说明文字 | `secondaryLabelColor` | 同左 |
 | `Palette.textTertiary` | 占位、时间戳 | `tertiaryLabelColor` | 同左 |
@@ -29,6 +29,10 @@
 | `Palette.borderSubtle` | 卡片内部分隔 | 黑 6% | 白 8% |
 | `Palette.success / warning / error` | 状态 | systemGreen / Orange / Red | 同左 |
 | `Palette.disabledText` | 禁用文字 | `tertiaryLabelColor` | 同左 |
+
+深色三层（D-099，2026-12-04 实测）：窗口底 #3B3837（含 vibrancy 合成）→ `surface` #3F3F41 → `elevated` #474749。
+`controlBackgroundColor` 在深色下是 #1E1E1E，比窗口底还暗（卡片会"凹"），因此深色下不再用它；
+浅色仍用系统值，未做改动。
 
 硬规则：
 

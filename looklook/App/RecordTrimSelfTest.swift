@@ -297,22 +297,17 @@ enum RecordTrimSelfTest {
             return 1
         }
 
-        let asset = AVURLAsset(url: exported)
-        var duration: Double = 0
-        var videoTracks = 0
-        var audioTracks = 0
-        let sem = DispatchSemaphore(value: 0)
-        Task.detached {
-            duration = (try? await asset.load(.duration).seconds) ?? 0
-            videoTracks = ((try? await asset.loadTracks(withMediaType: .video)) ?? []).count
-            audioTracks = ((try? await asset.loadTracks(withMediaType: .audio)) ?? []).count
-            sem.signal()
-        }
-        sem.wait()
-
+        let probe = Self.probe(exported)
         let size = (try? FileManager.default.attributesOfItem(atPath: exported.path)[.size] as? Int) ?? 0
-        let durationOK = abs(duration - 1.5) < 0.35
-        let tracksOK = videoTracks == 1 && audioTracks == sourceAudio
+        let durationOK = abs(probe.duration - 1.5) < 0.35
+        let tracksOK = probe.videoTracks == 1 && probe.audioTracks == sourceAudio
+        let sizeOK = size > 1_000
+        // 帧数：按帧率折算到 ±25%（另加 3 帧余量），比"文件大于 10KB"结实得多
+        let fps = probe.nominalFrameRate > 1 ? probe.nominalFrameRate : 30
+        let expectedFrames = probe.duration * fps
+        let framesOK = probe.decodedFrames > 0
+            && abs(Double(probe.decodedFrames) - expectedFrames) <= expectedFrames * 0.25 + 3
+        let geometryOK = probe.naturalSize.width > 1 && probe.naturalSize.height > 1
 
         let lines = [
             "# 录后裁剪自检",
@@ -320,11 +315,15 @@ enum RecordTrimSelfTest {
             "- 原片：\(String(format: "%.2f", recorded.duration)) s，音频轨 \(sourceAudio) 条",
             "- 裁剪区间：0.50 – 2.00 s",
             "- 成片：`\(exported.path)`",
-            "- 成片时长：\(String(format: "%.2f", duration)) s",
-            "- 轨道：video \(videoTracks)，audio \(audioTracks)",
-            "- 文件大小：\(size / 1024) KB",
+            "- 可解码：\(probe.decodable)（实际读出 \(probe.decodedFrames) 帧）",
+            "- 成片时长：\(String(format: "%.2f", probe.duration)) s（期望 ≈1.50）",
+            "- 轨道：video \(probe.videoTracks)，audio \(probe.audioTracks)",
+            "- 画面：\(Int(probe.naturalSize.width))×\(Int(probe.naturalSize.height))，\(String(format: "%.1f", probe.nominalFrameRate)) fps",
+            "- 帧数：\(probe.decodedFrames)（按帧率折算期望 ≈\(Int(expectedFrames))，容差 ±25%+3）",
+            "- 首帧纯色：\(probe.firstFrameIsBlank)（仅记录，不判定——录制区域本身就是纯色时属正常）",
+            "- 文件大小：\(size / 1024) KB（仅作兜底，不再是唯一判据）",
             "",
-            "判定：时长应接近 1.50 s（±0.35），视频轨 1 条，音频轨与原片一致。",
+            "判定：可解码、视频轨 1 条、时长 1.50 s ±0.35、帧数与帧率相符、画面尺寸非零。",
         ]
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("record-trim.md"),
                                                  atomically: true, encoding: .utf8)
@@ -335,9 +334,75 @@ enum RecordTrimSelfTest {
         try? FileManager.default.removeItem(at: source)
         try? FileManager.default.copyItem(at: recorded.url, to: source)
         try? FileManager.default.removeItem(at: recorded.url)
-        // 静态画面 1.5s 只有几 KB，10KB 的下限在静态屏幕上必然误判；时长与轨道才是实质断言
-        let passed = durationOK && tracksOK && size > 1_000
+        let passed = durationOK && tracksOK && probe.decodable && framesOK && geometryOK && sizeOK
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1
+    }
+
+    /// 成片体检：文件大小会骗人（静态画面 1.5 s 只有几 KB），能不能解码、有几帧、多长才是实质
+    struct VideoProbe {
+        var decodable = false
+        var duration: Double = 0
+        var videoTracks = 0
+        var audioTracks = 0
+        var naturalSize = CGSize.zero
+        var nominalFrameRate = 0.0
+        var decodedFrames = 0
+        var firstFrameIsBlank = true
+    }
+
+    static func probe(_ url: URL) -> VideoProbe {
+        var result = VideoProbe()
+        let asset = AVURLAsset(url: url)
+        result.duration = CMTimeGetSeconds(asset.duration)
+        let videos = (try? asset.tracks(withMediaType: .video)) ?? []
+        result.videoTracks = videos.count
+        result.audioTracks = ((try? asset.tracks(withMediaType: .audio)) ?? []).count
+        guard let track = videos.first else { return result }
+        result.naturalSize = track.naturalSize
+        result.nominalFrameRate = Double(track.nominalFrameRate)
+        guard let reader = try? AVAssetReader(asset: asset) else { return result }
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return result }
+        reader.add(output)
+        reader.startReading()
+        var seenFirst = false
+        while let sample = output.copyNextSampleBuffer() {
+            result.decodedFrames += 1
+            if !seenFirst, let buffer = CMSampleBufferGetImageBuffer(sample) {
+                seenFirst = true
+                result.firstFrameIsBlank = Self.isBlank(buffer)
+            }
+        }
+        result.decodable = reader.status == .completed && result.decodedFrames > 0
+        return result
+    }
+
+    /// 抽样算灰度方差，小于 4 灰度级视为纯色
+    private static func isBlank(_ buffer: CVPixelBuffer) -> Bool {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return true }
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        let rowBytes = CVPixelBufferGetBytesPerRow(buffer)
+        let pixels = base.assumingMemoryBound(to: UInt8.self)
+        var sum = 0.0, sumSquares = 0.0, count = 0.0
+        var y = 0
+        while y < height {
+            var x = 0
+            while x < width {
+                let value = Double(pixels[y * rowBytes + x * 4])
+                sum += value; sumSquares += value * value; count += 1
+                x += 16
+            }
+            y += 16
+        }
+        guard count > 0 else { return true }
+        let mean = sum / count
+        return sumSquares / count - mean * mean < 16
     }
 }
