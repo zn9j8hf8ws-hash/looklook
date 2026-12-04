@@ -64,12 +64,15 @@ enum ImageEncoder {
         return url
     }
 
+    /// 回读校验：文件存在、非空、可解析出图像。
+    /// 解码用 `kCGImageSourceShouldCache: false`——只要证明文件能被解析，不必把整帧像素解到内存里
+    /// （校验本身会在每次保存时跑一遍，全解码等于白烧一次 CPU）。
     static func verify(_ url: URL) -> Bool {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = attributes[.size] as? NSNumber, size.intValue > 0 else { return false }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               CGImageSourceGetCount(source) > 0,
-              CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { return false }
+              CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) != nil else { return false }
         return true
     }
 }

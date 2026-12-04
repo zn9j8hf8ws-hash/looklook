@@ -1473,15 +1473,24 @@ final class CaptureSession {
             index += 1
         } while FileManager.default.fileExists(atPath: url.path) && index < 1000
 
-        do {
-            try ImageEncoder.write(image, to: url, format: format, quality: output.jpegQuality)
-            Log.output.info("image saved: \(url.lastPathComponent, privacy: .public)")
-            finish()
-        } catch {
-            Log.output.error("save failed: \(ErrorCode.saveFailed, privacy: .public)")
-            onError?("保存失败：\(error.localizedDescription)\n内容已保留，可重试或换目录。")
+        // 编码与写盘整段放后台：全屏 PNG 编码实测 200ms+，放主线程就是「点保存卡一下」
+        let errorHandler = onError
+        Self.outputQueue.async { [self] in
+            do {
+                try ImageEncoder.write(image, to: url, format: format, quality: output.jpegQuality)
+                Log.output.info("image saved: \(url.lastPathComponent, privacy: .public)")
+                Task { @MainActor in self.finish() }
+            } catch {
+                Log.output.error("save failed: \(ErrorCode.saveFailed, privacy: .public)")
+                Task { @MainActor in
+                    errorHandler?("保存失败：\(error.localizedDescription)\n内容已保留，可重试或换目录。")
+                }
+            }
         }
     }
+
+    /// 输出串行队列：同一时刻只写一个文件，顺序与用户操作顺序一致
+    private static let outputQueue = DispatchQueue(label: "com.looklook.output", qos: .userInitiated)
 
     // MARK: - 辅助
 

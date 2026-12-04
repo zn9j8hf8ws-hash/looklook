@@ -53,6 +53,18 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.looklook.app
         PRODUCT_NAME: looklook
         INFOPLIST_FILE: looklook/Info.plist
+      configs:
+        # 只出 arm64：x86_64 切片在本机永远用不到，却占了一半体积（实测 5.9MB → 2.9MB）
+        Release:
+          ARCHS: arm64
+          ONLY_ACTIVE_ARCH: NO
+          DEPLOYMENT_POSTPROCESSING: YES
+          # strip -x：只留全局符号，调试符号在 dSYM 里（实测再省 1.2MB）
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: non-global
+          COPY_PHASE_STRIP: YES
+          DEAD_CODE_STRIPPING: YES
+          SWIFT_COMPILATION_MODE: wholemodule
 
   looklookTests:
     type: bundle.unit-test

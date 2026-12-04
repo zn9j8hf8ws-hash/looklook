@@ -201,6 +201,13 @@ if let index = arguments.firstIndex(of: "--selftest-table") {
     exit(TableSelfTest.run(fixtures: fixtures, directory: directory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-soak") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence/p9/soak"
+    let minutes = index + 2 < arguments.count ? (Double(arguments[index + 2]) ?? 30) : 30
+    let stages = index + 3 < arguments.count ? Set(arguments[index + 3].split(separator: ",").map(String.init)) : ["all"]
+    exit(SoakSelfTest.run(directory: directory, minutes: minutes, stages: stages))
+}
+
 if arguments.contains("--print-shortcut") {
     MainActor.assumeIsolated {
         HotkeyCenter.migrateLegacyShortcutIfNeeded()
