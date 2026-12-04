@@ -235,6 +235,39 @@ final class AnnotationRendererTests: XCTestCase {
         XCTAssertGreaterThan(horizontal.g, 200)
     }
 
+    /// 粗细档位：1/5/10/15/20/30/40/50，滚轮逐档跳，越界夹住
+    func testLineWidthSteps() {
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 1, up: true), 5)
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 5, up: true), 10)
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 50, up: true), 50)
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 1, up: false), 1)
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 20, up: false), 15)
+        // 不在档位上的旧值先吸附
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 3, up: true), 5)
+        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 3, up: false), 1)
+        XCTAssertEqual(AnnotationStyle.lineWidthSteps.count, 8)
+    }
+
+    /// 圆形：四角不该有颜色，中心必须有
+    func testEllipseSkipsCorners() throws {
+        var style = AnnotationStyle.default(for: .rect)
+        style.color = RGBAColor(red: 1, green: 0, blue: 0, alpha: 1)
+        style.filled = true
+        style.shape = .ellipse
+        let object = AnnotationObject(tool: .rect,
+                                      rect: CGRect(x: 10, y: 10, width: 80, height: 80),
+                                      style: style)
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: nil,
+                                                              canvasSize: CGSize(width: 100, height: 100),
+                                                              objects: [object],
+                                                              scale: 1))
+        let corner = pixel(rendered, x: 13, y: 13)
+        XCTAssertGreaterThan(corner.g, 200, "圆形四角应保持透明")
+        let center = pixel(rendered, x: 50, y: 50)
+        XCTAssertGreaterThan(center.r, 200)
+        XCTAssertLessThan(center.g, 60)
+    }
+
     /// 旋转后命中测试要按反旋转判断
     func testHitTestFollowsRotation() throws {
         var style = AnnotationStyle.default(for: .rect)

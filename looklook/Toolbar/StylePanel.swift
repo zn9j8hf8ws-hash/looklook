@@ -137,11 +137,10 @@ final class StylePanel: NSPanel {
 
         switch tool {
         case .rect:
-            row.addArrangedSubview(fillButton())
-            row.addArrangedSubview(cornerDots())
+            row.addArrangedSubview(makeShapes())
 
         case .arrow:
-            row.addArrangedSubview(makeArrowShapes())
+            row.addArrangedSubview(makeArrowControls())
 
         case .pen:
             break
@@ -231,6 +230,14 @@ final class StylePanel: NSPanel {
     }
 
     /// 实机二级条最左：一块蓝底圆角方块，白色圆点直径=当前粗细，右上角小圆点=当前颜色
+    /// 是否用线宽档位（矩形/箭头/画笔）；马赛克强度与字号仍按比例
+    private var usesWidthSteps: Bool {
+        switch tool {
+        case .rect, .arrow, .pen: return true
+        default: return false
+        }
+    }
+
     private func thicknessValue() -> Double {
         switch tool {
         case .mosaic: return style.mosaicStrength * AnnotationStyle.maxLineWidth
@@ -250,8 +257,7 @@ final class StylePanel: NSPanel {
         block.layer?.cornerRadius = 6
         block.toolTip = "滚动滚轮调整粗细"
 
-        let ratio = max(0, min(1, value / limit))
-        let diameter = 5 + 17 * CGFloat(ratio)
+        let diameter: CGFloat = usesWidthSteps ? AnnotationStyle.dotDiameter(for: value) : 5 + 17 * CGFloat(max(0, min(1, value / limit)))
         let dot = NSView(frame: CGRect(x: (side - diameter) / 2, y: (side - diameter) / 2,
                                        width: diameter, height: diameter))
         dot.wantsLayer = true
@@ -297,6 +303,24 @@ final class StylePanel: NSPanel {
         return button
     }
 
+    /// 形状：矩形 / 圆形两个（用户 2026-12-04：不要那么多档）
+    private func makeShapes() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 1
+        for kind in ShapeKind.allCases {
+            let button = ShapeButton(kind: kind)
+            button.isChosen = style.shape == kind
+            button.onTap = { [weak self] in
+                guard let self else { return }
+                self.style.shape = kind
+                self.applyChange()
+            }
+            stack.addArrangedSubview(button)
+        }
+        return stack
+    }
+
     /// 圆角：三个圆角矩形图标（0 / 4 / 8）
     private func cornerDots() -> NSView {
         let stack = NSStackView()
@@ -315,22 +339,57 @@ final class StylePanel: NSPanel {
         return stack
     }
 
-    private func makeArrowShapes() -> NSView {
+    /// 箭头：一个紧凑分段控件＝单向 / 双向 / 样式循环（对齐实机照片，不占横向空间）
+    private func makeArrowControls() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.wantsLayer = true
+        container.layer?.backgroundColor = NSColor.white.cgColor
+        container.layer?.cornerRadius = 5
+        container.layer?.borderWidth = 1
+        container.layer?.borderColor = NSColor.black.withAlphaComponent(0.18).cgColor
+
         let row = NSStackView()
         row.orientation = .horizontal
-        row.spacing = 1
-        for head in ArrowHead.allCases {
-            let button = ArrowShapeButton(head: head)
-            // 用户 2026-12-04 最新要求：点了就要有反馈（此前的"无反馈"作废）
-            button.isChosen = head == style.arrowHead
-            button.onTap = { [weak self] in
-                guard let self else { return }
-                self.style.arrowHead = head
-                self.applyChange()
-            }
-            row.addArrangedSubview(button)
+        row.spacing = 0
+        row.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 1),
+            row.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -1),
+            row.topAnchor.constraint(equalTo: container.topAnchor, constant: 1),
+            row.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -1)
+        ])
+
+        let single = SegmentButton(symbol: "arrow.right")
+        single.isChosen = style.arrowHead != .double
+        single.onTap = { [weak self] in
+            guard let self else { return }
+            if self.style.arrowHead == .double { self.style.arrowHead = .solid }
+            self.applyChange()
         }
-        return row
+        row.addArrangedSubview(single)
+
+        let double = SegmentButton(symbol: "arrow.up.and.down")
+        double.isChosen = style.arrowHead == .double
+        double.onTap = { [weak self] in
+            guard let self else { return }
+            self.style.arrowHead = .double
+            self.applyChange()
+        }
+        row.addArrangedSubview(double)
+
+        let heads: [ArrowHead] = [.solid, .hollow, .thin, .dot, .bar]
+        let currentIndex = heads.firstIndex(of: style.arrowHead) ?? 0
+        let cycle = SegmentButton(head: heads[currentIndex])
+        cycle.onTap = { [weak self] in
+            guard let self else { return }
+            let next = heads[((heads.firstIndex(of: self.style.arrowHead) ?? 0) + 1) % heads.count]
+            self.style.arrowHead = next
+            self.applyChange()
+        }
+        row.addArrangedSubview(cycle)
+        return container
     }
 
     private func makeMosaicModes() -> NSView {
@@ -561,7 +620,7 @@ private final class ArrowShapeButton: NSButton {
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = 4
-        image = makeIcon()
+        image = Self.makeIcon(head: head)
         imagePosition = .imageOnly
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: 21).isActive = true
@@ -574,10 +633,9 @@ private final class ArrowShapeButton: NSButton {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private func makeIcon() -> NSImage {
+    static func makeIcon(head: ArrowHead, color: NSColor = .labelColor) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         return NSImage(size: size, flipped: false) { rect in
-            let color = NSColor.labelColor
             color.setStroke()
             color.setFill()
             let y = rect.midY
@@ -596,7 +654,7 @@ private final class ArrowShapeButton: NSButton {
                 path.stroke()
             }
 
-            switch self.head {
+            switch head {
             case .solid, .double:
                 line([start, CGPoint(x: tip.x - headLength * 0.8, y: y)])
                 let path = NSBezierPath()
@@ -605,7 +663,7 @@ private final class ArrowShapeButton: NSButton {
                 path.line(to: CGPoint(x: tip.x - headLength, y: y - headWidth / 2))
                 path.close()
                 path.fill()
-                if self.head == .double {
+                if head == .double {
                     let back = NSBezierPath()
                     back.move(to: start)
                     back.line(to: CGPoint(x: start.x + headLength, y: y + headWidth / 2))
@@ -727,4 +785,100 @@ private final class PickerTriangleView: NSView {
         inner.close()
         inner.fill()
     }
+}
+
+
+/// 箭头分段控件的一段：符号图标或箭头头部图标，选中＝蓝底白图标
+private final class SegmentButton: NSButton {
+
+    var onTap: (() -> Void)?
+    var isChosen = false { didSet { refresh() } }
+
+    private let symbol: String?
+    private let head: ArrowHead?
+
+    init(symbol: String) {
+        self.symbol = symbol
+        self.head = nil
+        super.init(frame: .zero)
+        configure()
+    }
+
+    init(head: ArrowHead) {
+        self.symbol = nil
+        self.head = head
+        super.init(frame: .zero)
+        configure()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private func configure() {
+        title = ""
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        imagePosition = .imageOnly
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 28).isActive = true
+        heightAnchor.constraint(equalToConstant: 22).isActive = true
+        target = self
+        action = #selector(tapped)
+        refresh()
+    }
+
+    private func refresh() {
+        let tint: NSColor = isChosen ? .white : .labelColor
+        layer?.backgroundColor = isChosen ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
+        if let symbol {
+            let config = NSImage.SymbolConfiguration(pointSize: 12, weight: .regular)
+            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(config)
+            contentTintColor = tint
+        } else if let head {
+            image = ArrowShapeButton.makeIcon(head: head, color: tint)
+        }
+    }
+
+    @objc private func tapped() { onTap?() }
+}
+
+/// 矩形工具的形状：矩形 / 圆形
+private final class ShapeButton: NSButton {
+
+    var onTap: (() -> Void)?
+    var isChosen = false { didSet { needsDisplay = true } }
+
+    private let kind: ShapeKind
+
+    init(kind: ShapeKind) {
+        self.kind = kind
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 22).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        target = self
+        action = #selector(tapped)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = CGRect(x: 4, y: 6, width: 14, height: 12)
+        let path: NSBezierPath
+        switch kind {
+        case .rect: path = NSBezierPath(rect: r)
+        case .ellipse: path = NSBezierPath(ovalIn: r)
+        }
+        path.lineWidth = 1.4
+        (isChosen ? NSColor.controlAccentColor : NSColor.labelColor).setStroke()
+        path.stroke()
+    }
+
+    @objc private func tapped() { onTap?() }
 }

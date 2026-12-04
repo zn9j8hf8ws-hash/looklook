@@ -72,10 +72,13 @@ enum AnnotationRenderer {
 
         switch object.tool {
         case .rect:
-            let path = CGPath(roundedRect: flipped(rect, scale: scale, canvasHeight: canvasHeight),
-                              cornerWidth: object.style.cornerRadius * scale,
-                              cornerHeight: object.style.cornerRadius * scale,
-                              transform: nil)
+            let frame = flipped(rect, scale: scale, canvasHeight: canvasHeight)
+            let path = object.style.shape == .ellipse
+                ? CGPath(ellipseIn: frame, transform: nil)
+                : CGPath(roundedRect: frame,
+                         cornerWidth: object.style.cornerRadius * scale,
+                         cornerHeight: object.style.cornerRadius * scale,
+                         transform: nil)
             if object.style.filled {
                 context.setFillColor(cgColor(color))
                 context.addPath(path)

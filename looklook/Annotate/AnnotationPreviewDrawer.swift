@@ -24,9 +24,11 @@ enum AnnotationPreviewDrawer {
 
         switch object.tool {
         case .rect:
-            let path = NSBezierPath(roundedRect: rect,
-                                    xRadius: object.style.cornerRadius,
-                                    yRadius: object.style.cornerRadius)
+            let path = object.style.shape == .ellipse
+                ? NSBezierPath(ovalIn: rect)
+                : NSBezierPath(roundedRect: rect,
+                               xRadius: object.style.cornerRadius,
+                               yRadius: object.style.cornerRadius)
             if object.style.filled {
                 color.setFill()
                 path.fill()

@@ -734,7 +734,7 @@ final class CaptureSession {
             let step = Double(delta)
             switch object.tool {
             case .rect, .arrow, .pen:
-                object.style.lineWidth = min(AnnotationStyle.maxLineWidth, max(AnnotationStyle.minLineWidth, object.style.lineWidth + step))
+                object.style.lineWidth = AnnotationStyle.steppedWidth(from: object.style.lineWidth, up: step > 0)
             case .text:
                 object.style.fontSize = min(160, max(8, object.style.fontSize + step))
             case .mosaic:
@@ -751,7 +751,7 @@ final class CaptureSession {
         let step = Double(delta)
         switch currentTool {
         case .rect, .arrow, .pen:
-            updated.lineWidth = min(AnnotationStyle.maxLineWidth, max(AnnotationStyle.minLineWidth, updated.lineWidth + step))
+            updated.lineWidth = AnnotationStyle.steppedWidth(from: updated.lineWidth, up: step > 0)
         case .text:
             updated.fontSize = min(160, max(8, updated.fontSize + step))
         case .mosaic:

@@ -68,16 +68,43 @@ struct RGBAColor: Codable, Equatable {
     }
 }
 
+enum ShapeKind: String, Codable, CaseIterable {
+    case rect
+    case ellipse
+}
+
 struct AnnotationStyle: Codable, Equatable {
     /// 粗细范围：1pt 到 50pt，连续无级（用户 2026-12-04：最细像发丝，最粗像粗笔刷）
     static let maxLineWidth: Double = 50
     static let minLineWidth: Double = 1
+
+    /// 粗细档位（用户 2026-12-04 指定）：1 / 5 / 10 / 15 / 20 / 30 / 40 / 50
+    static let lineWidthSteps: [Double] = [1, 5, 10, 15, 20, 30, 40, 50]
+
+    /// 滚轮在档位间前后跳；当前值不在档位上时，先吸附到相邻档
+    static func steppedWidth(from width: Double, up: Bool) -> Double {
+        let steps = lineWidthSteps
+        if up {
+            return steps.first(where: { $0 > width + 0.01 }) ?? steps[steps.count - 1]
+        }
+        return steps.last(where: { $0 < width - 0.01 }) ?? steps[0]
+    }
+
+    /// 圆点直径按档位序号线性映射，50 最粗＝最大圆点
+    static func dotDiameter(for width: Double, min: CGFloat = 5, max: CGFloat = 22) -> CGFloat {
+        let steps = lineWidthSteps
+        let index = steps.firstIndex(where: { $0 >= width - 0.01 }) ?? steps.count - 1
+        let ratio = CGFloat(index) / CGFloat(steps.count - 1)
+        return min + (max - min) * ratio
+    }
 
     var color: RGBAColor = .red
     var lineWidth: Double = 3
 
     var filled: Bool = false
     var cornerRadius: Double = 0
+    /// 矩形工具的两种形状：矩形 / 圆形（椭圆）
+    var shape: ShapeKind = .rect
 
     var arrowHead: ArrowHead = .solid
 
@@ -103,12 +130,12 @@ struct AnnotationStyle: Codable, Equatable {
         case .select:
             break
         case .rect:
-            style.lineWidth = 3
+            style.lineWidth = 5
         case .arrow:
-            style.lineWidth = 3
+            style.lineWidth = 5
             style.arrowHead = .solid
         case .pen:
-            style.lineWidth = 4
+            style.lineWidth = 5
         case .mosaic:
             style.lineWidth = 1
             style.mosaicMode = .pixelate
