@@ -17,7 +17,7 @@ final class TrimWindow: NSWindow {
     var player_forTest: AVPlayer { player }
     private let duration: TimeInterval
     private let playerView = AVPlayerView()
-    private let slider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: nil, action: nil)
+    private let slider = TrimTimeline()
     private let timeLabel = NSTextField(labelWithString: "00:00.0 / 00:00.0")
     private let startLabel = NSTextField(labelWithString: "起点 00:00.0")
     private let endLabel = NSTextField(labelWithString: "终点 00:00.0")
@@ -51,21 +51,28 @@ final class TrimWindow: NSWindow {
         playerView.videoGravity = .resizeAspect
         playerView.translatesAutoresizingMaskIntoConstraints = false
 
-        slider.target = self
-        slider.action = #selector(seek)
-        slider.isContinuous = true
         slider.translatesAutoresizingMaskIntoConstraints = false
+        slider.onSeek = { [weak self] fraction in self?.seek(to: fraction) }
+        slider.onChange = { [weak self] start, end in self?.rangeChanged(start: start, end: end) }
 
-        timeLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        timeLabel.textColor = .secondaryLabelColor
+        // 三个时间文案同一字号、同一等宽字面，保证这一行文字在同一基线上
+        let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        timeLabel.font = timeFont
+        timeLabel.textColor = Theme.Palette.textSecondary
+        timeLabel.alignment = .center
         timeLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        startLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        endLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        startLabel.font = timeFont
+        startLabel.textColor = Theme.Palette.textPrimary
+        endLabel.font = timeFont
+        endLabel.textColor = Theme.Palette.textPrimary
+        endLabel.alignment = .right
 
         playButton.target = self
         playButton.action = #selector(togglePlay)
         playButton.bezelStyle = .rounded
+        playButton.controlSize = .regular
+        playButton.font = Theme.Typography.body
 
         let setStart = NSButton(title: "设为起点", target: self, action: #selector(markStart))
         setStart.bezelStyle = .rounded
@@ -96,7 +103,11 @@ final class TrimWindow: NSWindow {
         actions.spacing = 8
         actions.translatesAutoresizingMaskIntoConstraints = false
 
-        for view in [playerView, slider, startLabel, endLabel, timeLabel, marks, actions] {
+        let divider = NSBox()
+        divider.boxType = .separator
+        divider.translatesAutoresizingMaskIntoConstraints = false
+
+        for view in [playerView, slider, startLabel, endLabel, timeLabel, divider, marks, actions] {
             root.addSubview(view)
         }
 
@@ -106,7 +117,8 @@ final class TrimWindow: NSWindow {
             playerView.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
             playerView.heightAnchor.constraint(equalToConstant: 270),
 
-            slider.topAnchor.constraint(equalTo: playerView.bottomAnchor, constant: 12),
+            slider.topAnchor.constraint(equalTo: playerView.bottomAnchor, constant: 10),
+            slider.heightAnchor.constraint(equalToConstant: 22),
             slider.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
             slider.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
 
@@ -119,7 +131,12 @@ final class TrimWindow: NSWindow {
             timeLabel.centerYAnchor.constraint(equalTo: startLabel.centerYAnchor),
             timeLabel.centerXAnchor.constraint(equalTo: root.centerXAnchor),
 
-            marks.topAnchor.constraint(equalTo: startLabel.bottomAnchor, constant: 12),
+            divider.topAnchor.constraint(equalTo: startLabel.bottomAnchor, constant: 12),
+            divider.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
+            divider.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -16),
+            divider.heightAnchor.constraint(equalToConstant: 1),
+
+            marks.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 12),
             marks.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
 
             actions.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 16),
@@ -129,6 +146,7 @@ final class TrimWindow: NSWindow {
 
         refreshLabels()
         updateTimeLabel(0)
+        syncTimeline()
         startObserving()
     }
 
@@ -137,9 +155,7 @@ final class TrimWindow: NSWindow {
                                                   queue: .main) { [weak self] time in
             guard let self, duration > 0 else { return }
             let current = time.seconds
-            if !slider.isHighlighted {
-                slider.doubleValue = max(0, min(1, current / duration))
-            }
+            self.slider.setPlayhead(CGFloat(max(0, min(1, current / duration))))
             self.updateTimeLabel(current)
         }
     }
@@ -157,10 +173,18 @@ final class TrimWindow: NSWindow {
         player.currentTime().seconds.isFinite ? max(0, player.currentTime().seconds) : 0
     }
 
-    @objc private func seek() {
-        let target = CMTime(seconds: slider.doubleValue * duration, preferredTimescale: 600)
+    private func seek(to fraction: CGFloat) {
+        let seconds = Double(fraction) * duration
+        let target = CMTime(seconds: seconds, preferredTimescale: 600)
         player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
-        updateTimeLabel(slider.doubleValue * duration)
+        updateTimeLabel(seconds)
+    }
+
+    /// 拖动起止把手：区间跟着变，标签同步
+    private func rangeChanged(start: CGFloat, end: CGFloat) {
+        startTime = Double(start) * duration
+        endTime = Double(end) * duration
+        refreshLabels()
     }
 
     @objc private func togglePlay() {
@@ -180,12 +204,19 @@ final class TrimWindow: NSWindow {
 
     @objc func markStart() {
         startTime = min(currentTime, endTime - 0.3)
+        syncTimeline()
         refreshLabels()
     }
 
     @objc func markEnd() {
         endTime = max(currentTime, startTime + 0.3)
+        syncTimeline()
         refreshLabels()
+    }
+
+    private func syncTimeline() {
+        guard duration > 0 else { return }
+        slider.setRange(start: CGFloat(startTime / duration), end: CGFloat(endTime / duration))
     }
 
     @objc func save() {
