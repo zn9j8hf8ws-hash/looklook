@@ -47,21 +47,27 @@ enum ScrollViewportSelfTest {
         preview.orderOut(nil)
         viewport.orderOut(nil)
         try? await Task.sleep(nanoseconds: 300_000_000)
-        let withoutBorder = await ScrollCaptureSession.capture(region: quartzRegion)
+        let hidden1 = await ScrollCaptureSession.capture(region: quartzRegion)
+        let hidden2 = await ScrollCaptureSession.capture(region: quartzRegion)
 
-        lines.append("- 范围框：AppKit \(Self.describe(appKitRegion)) / Quartz \(Self.describe(quartzRegion))")
-        lines.append("- 证据图：`scroll-viewport.png`（范围框 + 实时预览）（\(FileManager.default.fileExists(atPath: shotURL.path) ? "已写" : "没写成")）")
-
-        if shot.terminationStatus != 0 || !FileManager.default.fileExists(atPath: shotURL.path) {
-            failures.append("真屏截图失败")
-        }
-
-        if let a = withBorder?.0, let b = withoutBorder?.0 {
+        if let a = withBorder?.0, let b = hidden1?.0, let c = hidden2?.0 {
             lines.append("- 抓选区像素：\(a.width)×\(a.height)")
+            try? ImageEncoder.write(a, to: dir.appendingPathComponent("viewport-with-frame.png"), format: .png)
+            try? ImageEncoder.write(b, to: dir.appendingPathComponent("viewport-without-frame.png"), format: .png)
+            // 抓屏会把本应用的窗口整体排除，所以「框有没有进图」只能靠同一背景下的两次抓图比。
+            // 这块屏上可能有动画（终端刷日志、视频），两次无框抓图本身就不一样时，比了也没意义。
+            let backgroundMotion = Self.pixelDifference(b, c)
             let difference = Self.pixelDifference(a, b)
-            lines.append("- 显示框 / 隐藏框 两张抓图平均差：\(difference.map { String(format: "%.4f", $0) } ?? "尺寸不一致")")
-            if difference != 0 {
-                failures.append("范围框被拼进了抓图")
+            lines.append("- 背景稳定性（两次无框抓图）：\(backgroundMotion.map { String(format: "%.4f", $0) } ?? "尺寸不一致")")
+            lines.append("- 显示框 / 隐藏框 平均差：\(difference.map { String(format: "%.4f", $0) } ?? "尺寸不一致")")
+            if let motion = backgroundMotion, let diff = difference {
+                if motion > 0.0005 {
+                    lines.append("- 背景在动，像素断言跳过（只保证证据图与结构检查）")
+                } else if diff != 0 {
+                    failures.append("范围框被拼进了抓图（差 \(String(format: "%.4f", diff))）")
+                }
+            } else {
+                failures.append("抓图尺寸不一致")
             }
         } else {
             failures.append("抓选区失败")

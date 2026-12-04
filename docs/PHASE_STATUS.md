@@ -14,7 +14,7 @@
 | P5 表格识别 | **收口（用户定范围）** | 第一切片 + 跨列合并表头；纵向合并/边界拖拽不做（D-057） |
 | P6 录屏 | **收口（2026-12-04 用户决定）** | 切片 1–8 全部落地；系统声音按应用过滤等列为后续增量 |
 | P7 长截图 | **纵向已可用，横向/自动滚未做** | 手动纵向 + 固定栏 + 范围框 + 实时预览 + 收尾条；横向、自动滚为后续 |
-| P8 设置/兼容/发布 | NOT STARTED | — |
+| P8 设置/兼容/发布 | **切片 1、2 完成；打包待办** | 设置 7 页、登录项、配置迁移、25 项回归全通、153 单测、三份交付文档；签名/公证按用户要求暂缓 |
 
 ## P0 退出条件核对
 
@@ -36,6 +36,16 @@
 | 复制失败不关闭内容 | PASS（代码层） | `performCopy` 失败不入 `finish()` |
 | 无重复截图窗口/僵尸浮窗 | PASS（代码层） | `isRunning` + `didFinish` 双保险；真机待验 |
 
+## P8 进度
+
+| 切片 | 内容 | 状态 | 证据 |
+|---|---|---|---|
+| 1 | 设置窗口 7 页、登录项、schemaVersion 5 + 分组容错、诊断页、菜单（⌘,） | DONE（`9632dc3`，tag `p8-slice1`） | `build/evidence/settings-*.png`、`SettingsMigrationTests` 3 项 |
+| 2 | 全量回归矩阵（25 项）、交付文档三份 | DONE（tag `p8-slice2`） | `build/evidence/regression.md`、`docs/P8_RELEASE_REPORT.md`、`docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md` |
+| 3 | 打包：版本号、Developer ID 签名、公证、DMG | **按用户要求暂停** | — |
+
+回归结果：`python3 scripts/regression.py` → **25 项 0 失败**；单测 **153 项 0 失败**。详细矩阵见 `docs/P8_RELEASE_REPORT.md` §2。
+
 ## 下一步
 
 1. 用户授予屏幕录制权限 → 解除 B1/B2/B5。
@@ -55,6 +65,7 @@
 | B3 | 全屏 App 覆盖层 | 全屏播放视频时按 ⌥A 实测 |
 | B4 | 多显示器 | 外接第二块屏（最好不同缩放比） |
 | B5 | 跨应用粘贴 | 双击复制后在 Pages/浏览器/微信粘贴 |
+| B6 | 打包签名/公证 | 等用户决定分发方式与证书；当前 Release 构建可本机运行，不能外发 |
 
 ---
 
@@ -248,7 +259,10 @@
 | 开机启动 | **DONE（受签名限制）** | `SMAppService.mainApp`；未安装到 /Applications 时如实报错并回弹开关 |
 | 快捷键冲突提示 | **DONE（间接）** | 诊断页 5 秒自检看 `lastCaptureAt`；系统库不回报注册失败，无法在注册时直接判定 |
 | 权限状态与跳转 | **DONE** | 屏幕录制/辅助功能/麦克风真实状态 + 直达系统设置 |
-| 全量回归矩阵 | 未做 | 见 P8_RELEASE_REPORT（待写） |
-| 用户手册 / 已知问题 / 许可证 / 发布包 | 未做 | 后续切片 |
+| 全量回归矩阵（25 项 `--selftest-*`） | **DONE** | `scripts/regression.py` → 25 项 0 失败；`build/evidence/regression.md` + 逐条日志 |
+| 用户手册 / 已知问题 / 发布报告 | **DONE** | `docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`、`docs/P8_RELEASE_REPORT.md` |
+| 许可证清单 | **DONE** | `docs/THIRD_PARTY.md`（ScrollSnap MIT / screen-capture-macos Apache-2.0 / KeyboardShortcuts MIT；GPL 仅读思路） |
+| 发布包（签名/公证/DMG） | **暂停（用户要求）** | 见 B6；Release 构建本机可运行，不能外发 |
+| 多显示器 / 全屏 / 多 Space / 跨应用粘贴 | **NOT RUN** | 无设备或需人工，已在 `KNOWN_ISSUES.md` 单列 |
 
-全量单测 **153 项通过**（tag `p8-slice1`）。
+全量单测 **153 项通过**（tag `p8-slice1`）；回归矩阵 **25 项 0 失败**（tag `p8-slice2`）。

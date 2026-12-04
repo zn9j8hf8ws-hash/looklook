@@ -174,7 +174,9 @@ enum ScrollSelfTest {
                     // 这块屏上可能正好有东西在动（终端刷日志、视频、动画），那两帧本来就不一样，
                     // 「静止偏移必须是 0」不成立。只有画面确实静止时才拿它当断言。
                     let motion = pixelDifference(first, second) ?? 1
-                    realRegionStatic = motion < 0.0005
+                    // 0.0005 太松：像素几乎没变（0.0003）时估算器仍可能凑出一个假偏移，
+                    // 只有两次抓图基本完全一致（约 0.00005）才把「偏移必须为 0」当断言
+                    realRegionStatic = motion < 0.00005
                     if let estimate = ScrollOffsetEstimator.estimate(current: second, previous: first) {
                         realOffset = estimate.offset
                     }

@@ -40,6 +40,35 @@ enum RecordAnnotationSelfTest {
         return box.value
     }
 
+    /// 只在「显示期红、淡出后不红」的像素上计数：壁纸、图标里本来就有红色，
+    /// 单纯数整帧红色会被背景打败（实测同一块屏右侧是红棕色壁纸，比标注还红）。
+    private static func annotationPixels(_ visible: CGImage, _ expired: CGImage) -> Int {
+        let width = visible.width, height = visible.height
+        guard expired.width == width, expired.height == height else { return -1 }
+        func bytes(_ image: CGImage) -> [UInt8]? {
+            var data = [UInt8](repeating: 0, count: width * height * 4)
+            let ok = data.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: width, height: height,
+                                              bitsPerComponent: 8, bytesPerRow: width * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return true
+            }
+            return ok ? data : nil
+        }
+        guard let a = bytes(visible), let b = bytes(expired) else { return -1 }
+        func red(_ data: [UInt8], _ index: Int) -> Bool {
+            let r = Int(data[index]), g = Int(data[index + 1]), bl = Int(data[index + 2])
+            return r > 150 && g < 110 && bl < 110 && r - g > 60
+        }
+        var count = 0
+        for index in stride(from: 0, to: a.count, by: 4) where red(a, index) && !red(b, index) {
+            count += 1
+        }
+        return count
+    }
+
     /// 数「明显偏红」的像素，标注本身就是 systemRed，正常画面上很难有这么多
     private static func redPixels(_ image: CGImage) -> Int {
         let width = image.width, height = image.height
@@ -129,6 +158,7 @@ enum RecordAnnotationSelfTest {
 
         let visibleRed = redPixels(visible)
         let expiredRed = redPixels(expired)
+        let added = annotationPixels(visible, expired)
 
         let lines = [
             "# 录制期标注自检",
@@ -137,14 +167,16 @@ enum RecordAnnotationSelfTest {
             "- 标注注入时刻：\(String(format: "%.2f", now)) s（共 \(injected) 条，写入\(appended ? "成功" : "失败")）",
             "- 显示期帧（+0.5s）红色像素：\(visibleRed)",
             "- 已淡出帧（+4.0s）红色像素：\(expiredRed)",
+            "- 只算「显示期红、淡出后不红」的像素：\(added)（背景里的红色不计）",
             "",
-            "判定：显示期红色像素应显著多于淡出后（标注 3 秒后淡出 0.5 秒）。",
+            "判定：「显示期红、淡出后不红」的像素要够多（标注 3 秒后淡出 0.5 秒）；背景红不算。",
         ]
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("record-annotate.md"),
                                                  atomically: true, encoding: .utf8)
         print(lines.joined(separator: "\n"))
 
-        let passed = appended && visibleRed > 500 && expiredRed < max(50, visibleRed / 10)
+        // 标注是红色线段，几千个像素；背景里静止的红色在两帧里都会被减掉
+        let passed = appended && added > 1500
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1
     }
