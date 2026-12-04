@@ -512,3 +512,27 @@ HUD 是独立置顶面板，`windowNumber` 交给 `SCContentFilter(excludingWind
 - `RecordingMarkTests.testRasterizeKeepsOrientation`：成片位图里 start→end 对角线上有像素、上下镜像位置必须为 0。
 
 `--selftest-view-coords` 保留为坐标事实的探针，怀疑 AppKit 行为时直接跑它，不要再靠推理。
+
+## D-071 录制快捷键 ⌥R：一键开录 / 一键停（2026-12-04）
+
+P6 遗留项「录制快捷键 + 录制中全局停止键」一次并成同一个键：⌥R。
+
+- 空闲：等同菜单「录制屏幕区域…」（有选区时仍走选区直录，没有就框选）。
+- 录制中：等同 HUD 的「停止」，直接进裁剪窗口——录屏时光标常常在被录的应用里，摸不到 HUD 也能停。
+- 倒计时 / 封盘中：不响应。判据抽成纯函数 `RecordingController.hotkeyAction(isRecording:isBusy:)`，4 项单测覆盖；「录制中 + busy」返回 stop（session 还在就该能停），只有「没在录但忙」才忽略。
+
+实现沿用现成的 `KeyboardShortcuts`（MIT），与 ⌥L 同一套注册路径，日志一次打两个键便于排查冲突：`hotkey registered: ⌥L record=⌥R`。菜单项标题同步标成「录制屏幕区域…　⌥R」。
+
+没做：快捷键自定义 UI（KeyboardShortcuts 自带 `Recorder` 控件，等设置页一起做）。
+
+## D-072 GIF 导出：ImageIO 原生，抽帧限宽（2026-12-04）
+
+裁剪窗口新增第三个出口「导出 GIF」，和「保存裁剪」并列，走同样的选路径流程（`NSSavePanel`，默认 `~/Movies`，扩展名补 `.gif`）。
+
+- `GIFExporter`：`AVAssetImageGenerator` 按固定 fps 抽帧（默认 10），等比缩到最大宽 720，`CGImageDestination` 写无限循环 GIF，帧延迟 = 1/fps。
+- 为什么不用第三方：ImageIO 够用，还省一个依赖；GIF 只要「小、能播」，不需要调色板优化。
+- 导出成功后：原片照旧移到 `~/Movies`（两个文件都留，GIF 给聊天窗口发，mp4 自己留）；裁剪窗口关闭，Finder 选中 GIF。
+- 自检 `--selftest-gif`：真录 2 秒（480×320）→ 8fps / 限宽 360 导出 → 用 ImageIO 读回核对：14 帧、360×240、循环次数 0、18KB。
+
+未做：导出进度百分比（现在只有转圈）、按区域裁剪 GIF、质量/帧率选项 UI。
+

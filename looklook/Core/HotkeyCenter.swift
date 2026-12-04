@@ -4,6 +4,9 @@ import KeyboardShortcuts
 extension KeyboardShortcuts.Name {
     /// 唯一默认启用的全局快捷键：⌥L（用户 2026-12-04 指定，替换基线默认的 ⌥A）。
     static let capture = Self("looklook.capture", default: Shortcut(.l, modifiers: [.option]))
+
+    /// 录制/停止一键切换：⌥R。录制中按下即停止（录制中有全局停止键的需求）。
+    static let record = Self("looklook.record", default: Shortcut(.r, modifiers: [.option]))
 }
 
 /// 全局快捷键注册。使用 KeyboardShortcuts（MIT）。
@@ -15,10 +18,16 @@ final class HotkeyCenter {
     static let shared = HotkeyCenter()
 
     private var handler: (@MainActor () -> Void)?
+    private var recordHandler: (@MainActor () -> Void)?
     private var started = false
 
     func start(handler: @escaping @MainActor () -> Void) {
-        self.handler = handler
+        start(capture: handler, record: nil)
+    }
+
+    func start(capture: @escaping @MainActor () -> Void, record: (@MainActor () -> Void)?) {
+        self.handler = capture
+        self.recordHandler = record
         guard !started else { return }
         started = true
         Self.migrateLegacyShortcutIfNeeded()
@@ -29,8 +38,16 @@ final class HotkeyCenter {
                 self.handler?()
             }
         }
+        KeyboardShortcuts.onKeyUp(for: .record) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                Log.hotkey.debug("record hotkey triggered")
+                self.recordHandler?()
+            }
+        }
         let shortcut = KeyboardShortcuts.getShortcut(for: .capture)
-        Log.hotkey.info("hotkey registered: \(shortcut?.description ?? "none", privacy: .public)")
+        let recordShortcut = KeyboardShortcuts.getShortcut(for: .record)
+        Log.hotkey.info("hotkey registered: \(shortcut?.description ?? "none", privacy: .public) record=\(recordShortcut?.description ?? "none", privacy: .public)")
     }
 
     /// 一次性迁移：老构建把默认值 ⌥A 写进了 UserDefaults，仅改 `default:` 不会生效。

@@ -13,9 +13,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupStatusItem()
-        HotkeyCenter.shared.start {
+        HotkeyCenter.shared.start(capture: {
             CaptureController.shared.trigger()
-        }
+        }, record: {
+            RecordingController.shared.handleHotkey()
+        })
         Log.app.info("looklook launched")
     }
 
@@ -46,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureItem.target = self
         menu.addItem(captureItem)
 
-        let recordItem = NSMenuItem(title: "录制屏幕区域…", action: #selector(recordRegion), keyEquivalent: "")
+        let recordItem = NSMenuItem(title: "录制屏幕区域…　⌥R", action: #selector(recordRegion), keyEquivalent: "")
         recordItem.target = self
         menu.addItem(recordItem)
 

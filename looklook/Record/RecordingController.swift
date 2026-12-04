@@ -323,6 +323,9 @@ final class RecordingController {
         window.onDiscard = { [weak self] in
             self?.discardFile(url)
         }
+        window.onExportGIF = { [weak self] start, end in
+            self?.exportGIF(source: url, start: start, end: end)
+        }
         trimWindow = window
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -384,6 +387,58 @@ final class RecordingController {
         }
     }
 
+    /// 导出 GIF：和保存裁剪同样的选路径流程，成功后再把原片移到成片目录（两个都留）
+    private func exportGIF(source: URL, start: TimeInterval, end: TimeInterval) {
+        var suggested = Self.outputURL()
+        suggested.deletePathExtension()
+        suggested.appendPathExtension("gif")
+        let destination = isSelfTest ? suggested : askGIFDestination(defaultURL: suggested)
+        guard let destination else { return }
+
+        exportHUD?.hide()
+        let hud = ExportHUD()
+        hud.show("正在导出 GIF…")
+        exportHUD = hud
+        Log.capture.info("gif export: \(start, privacy: .public)-\(end, privacy: .public)")
+
+        Task { @MainActor in
+            do {
+                let frames = try await GIFExporter.export(source: source, start: start, end: end, to: destination)
+                exportHUD?.hide()
+                exportHUD = nil
+                Log.capture.info("gif exported: \(destination.lastPathComponent, privacy: .public) frames=\(frames, privacy: .public)")
+                closeTrimWindow()
+                let kept = Self.outputURL()
+                try? FileManager.default.removeItem(at: kept)
+                try? FileManager.default.moveItem(at: source, to: kept)
+                if autoReveal {
+                    NSWorkspace.shared.activateFileViewerSelecting([destination])
+                }
+            } catch {
+                exportHUD?.hide()
+                exportHUD = nil
+                presentError(error.localizedDescription)
+            }
+        }
+    }
+
+    private func askGIFDestination(defaultURL: URL) -> URL? {
+        let panel = NSSavePanel()
+        panel.title = "导出 GIF"
+        panel.nameFieldStringValue = defaultURL.lastPathComponent
+        panel.directoryURL = defaultURL.deletingLastPathComponent()
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [.gif]
+        panel.isExtensionHidden = false
+        NSApp.activate(ignoringOtherApps: true)
+        let response = panel.runModal()
+        guard response == .OK, var url = panel.url else { return nil }
+        if url.pathExtension.lowercased() != "gif" {
+            url = url.appendingPathExtension("gif")
+        }
+        return url
+    }
+
     private func keepOriginal(source: URL) {
         let destination = Self.outputURL()
         try? FileManager.default.removeItem(at: destination)
@@ -438,6 +493,29 @@ final class RecordingController {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             self?.stop()
         }
+    }
+
+    /// 快捷键入口：录制中按下就是停止，否则开始（没有选区时会先框选）
+    enum HotkeyAction: Equatable { case begin, stop }
+
+    static func hotkeyAction(isRecording: Bool, isBusy: Bool) -> HotkeyAction? {
+        if isRecording { return .stop }
+        if isBusy { return nil }          // 倒计时/封盘中不响应，避免打断
+        return .begin
+    }
+
+    func handleHotkey() {
+        switch Self.hotkeyAction(isRecording: isRecording, isBusy: isBusy) {
+        case .begin: begin()
+        case .stop: stopFromHotkey()
+        case nil: Log.capture.info("record hotkey ignored (busy)")
+        }
+    }
+
+    /// 快捷键/菜单触发的停止，和 HUD 的「停止」同一条路径
+    func stopFromHotkey() {
+        guard session != nil else { return }
+        stopRecording()
     }
 
     /// 自检用：外部直接切标注态 / 拿到画布

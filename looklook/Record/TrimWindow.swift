@@ -10,6 +10,7 @@ final class TrimWindow: NSWindow {
     var onSave: ((TimeInterval, TimeInterval) -> Void)?
     var onKeepOriginal: (() -> Void)?
     var onDiscard: (() -> Void)?
+    var onExportGIF: ((TimeInterval, TimeInterval) -> Void)?
 
     private let player: AVPlayer
     /// 自检用只读入口
@@ -78,6 +79,8 @@ final class TrimWindow: NSWindow {
         keep.bezelStyle = .rounded
         let discard = NSButton(title: "丢弃", target: self, action: #selector(discard))
         discard.bezelStyle = .rounded
+        let exportGIF = NSButton(title: "导出 GIF", target: self, action: #selector(exportGIFAction))
+        exportGIF.bezelStyle = .rounded
 
         let marks = NSStackView(views: [playButton, setStart, setEnd])
         marks.orientation = .horizontal
@@ -88,7 +91,7 @@ final class TrimWindow: NSWindow {
             label.translatesAutoresizingMaskIntoConstraints = false
         }
 
-        let actions = NSStackView(views: [discard, NSView(), keep, save])
+        let actions = NSStackView(views: [discard, exportGIF, NSView(), keep, save])
         actions.orientation = .horizontal
         actions.spacing = 8
         actions.translatesAutoresizingMaskIntoConstraints = false
@@ -188,6 +191,11 @@ final class TrimWindow: NSWindow {
     @objc func save() {
         player.pause()
         onSave?(startTime, endTime)
+    }
+
+    @objc private func exportGIFAction() {
+        player.pause()
+        onExportGIF?(startTime, endTime)
     }
 
     @objc private func keepOriginal() {

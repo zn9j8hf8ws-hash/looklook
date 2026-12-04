@@ -164,3 +164,28 @@
 修复后一致：屏幕上画在哪、成片里就在哪（`--selftest-annotate-pad` 的尖端落在鼠标终点，右上角密度 516 vs 左下角 315；`record-live-annotate.png` 里箭头从注入点起、到注入点止）。
 
 新增 `--selftest-view-coords`：直接量 `convert(point, from: nil)` 与 draw 时 CTM，避免再凭注释里的假设判断坐标系。全量单测 122 项通过（新增 `testRasterizeKeepsOrientation`）。
+
+## 4.8 录制快捷键 ⌥R（2026-12-04）
+
+同一个键承担开录与停止：录制中按下直接停（等价 HUD 的「停止」），这样光标在被录应用里也能收工，不必再去摸 HUD。倒计时与封盘阶段忽略，判据是纯函数 `RecordingController.hotkeyAction(isRecording:isBusy:)`，`RecordHotkeyTests` 4 项覆盖。
+
+运行日志可核对注册结果：
+
+```
+[com.looklook.app:hotkey] hotkey registered: ⌥L record=⌥R
+```
+
+## 4.9 GIF 导出（2026-12-04）
+
+裁剪窗口左下多了「导出 GIF」。`GIFExporter` 用 ImageIO 直接写：默认 10 帧/秒、最大宽 720、无限循环，帧延迟等于 1/fps。导出后原 mp4 仍然落到 `~/Movies`，GIF 放到你选的路径。
+
+自检 `--selftest-gif` 的结果（真录 2 秒，8fps，限宽 360）：
+
+| 项 | 值 |
+| --- | --- |
+| 写入 / 读回帧数 | 14 / 14 |
+| 首帧尺寸 | 360×240 |
+| 循环次数 | 0（无限） |
+| 文件大小 | 18 KB |
+
+证据：`build/evidence/record-gif.gif`、`record-gif.md`。全量单测 129 项通过。
