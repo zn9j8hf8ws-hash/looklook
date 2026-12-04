@@ -302,3 +302,48 @@ final class AnnotationRendererTests: XCTestCase {
         XCTAssertGreaterThan(darkPixels, 0, "文字区域应有可见像素")
     }
 }
+
+
+/// 滚轮闸门：一次滑动只放一档，停手后能再走一档（这两条都曾经现场翻车过）
+final class ScrollStepGateTests: XCTestCase {
+
+    func testOneGestureYieldsSingleStep() {
+        var gate = ScrollStepGate()
+        var steps = 0
+        // 一次触控板手势：相位为 began 后几十个 changed，delta 都是几十
+        for index in 0..<40 {
+            let now = 100 + Double(index) * 0.01
+            if gate.step(now: now, phaseBegan: index == 0, delta: index == 0 ? 1 : 24) != nil {
+                steps += 1
+            }
+        }
+        XCTAssertEqual(steps, 1, "一次滑动只能走一档")
+    }
+
+    func testPhaseMissingStillStepsOnce() {
+        var gate = ScrollStepGate()
+        var steps = 0
+        // 相位全为空（部分鼠标/驱动）：靠停手间隔判断，仍要只走一档
+        for index in 0..<30 {
+            let now = 200 + Double(index) * 0.01
+            if gate.step(now: now, phaseBegan: false, delta: 30) != nil {
+                steps += 1
+            }
+        }
+        XCTAssertEqual(steps, 1)
+    }
+
+    func testCanStepAgainAfterIdle() {
+        var gate = ScrollStepGate()
+        XCTAssertNotNil(gate.step(now: 300, phaseBegan: true, delta: 10))
+        XCTAssertNil(gate.step(now: 300.05, phaseBegan: false, delta: 10))
+        // 停手超过 300ms，再滑要能继续走
+        XCTAssertNotNil(gate.step(now: 301, phaseBegan: false, delta: 10))
+        XCTAssertNil(gate.step(now: 301.02, phaseBegan: false, delta: 10))
+    }
+
+    func testTinyDeltaIgnored() {
+        var gate = ScrollStepGate()
+        XCTAssertNil(gate.step(now: 400, phaseBegan: true, delta: 0.1))
+    }
+}

@@ -9,7 +9,7 @@ final class SelectionOverlayView: NSView {
     private var cachedBackground: NSImage?
     private var textEditor: AnnotationTextView?
     private var scrollStepConsumed = false
-    private var scrollAccumulator: CGFloat = 0
+    private var scrollGate = ScrollStepGate()
     private var editingRotation: CGFloat = 0
     private var editingObjectID: UUID?
 
@@ -493,24 +493,12 @@ final class SelectionOverlayView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // 按「累计滚动距离」分档：轻扫一下只走一档，滑得远才走多档（用户 2026-12-04）
-        // 时间窗节流会让慢慢滑一秒连跳七八档，已废弃。
-        let threshold: CGFloat = 30
-        if !event.hasPreciseScrollingDeltas {
-            guard abs(event.scrollingDeltaY) > 0.2 else { return }
-            session?.handleScroll(delta: event.scrollingDeltaY > 0 ? 1 : -1)
-            return
-        }
-        if event.phase == .began || event.phase == .mayBegin { scrollAccumulator = 0 }
-        scrollAccumulator += event.scrollingDeltaY
-        var steps = 0
-        while abs(scrollAccumulator) >= threshold, steps < 3 {
-            let up = scrollAccumulator > 0
-            session?.handleScroll(delta: up ? 1 : -1)
-            scrollAccumulator += up ? -threshold : threshold
-            steps += 1
-        }
-        if event.phase == .ended || event.phase == .cancelled { scrollAccumulator = 0 }
+        // 一次滑动 = 一档。闸门逻辑在 ScrollStepGate 里，有单测盯着（见 Tests/AnnotationTests）。
+        let began = event.phase == .began || event.phase == .mayBegin
+        guard let step = scrollGate.step(now: ProcessInfo.processInfo.systemUptime,
+                                         phaseBegan: began,
+                                         delta: event.scrollingDeltaY) else { return }
+        session?.handleScroll(delta: step)
     }
 
     override func keyDown(with event: NSEvent) {
