@@ -78,6 +78,9 @@ enum ScrollEdgeBands {
         }
         // 从内侧往外退掉没有结构的行：纯色/空白不算固定栏
         while end > 0, rowStructure[sequence[end - 1]] < 0.008 { end -= 1 }
+        // 容忍行（差异只是轻微抗锯齿）不能算进条带：多算一行就会把一行真正的内容当界面裁掉，
+        // 表现为整张长图从那一行开始整体错位一行——肉眼几乎看不出，但逐像素比对立刻暴露
+        while end > 0, rowDiff[sequence[end - 1]] > 0.014 { end -= 1 }
         guard end >= 6 else { return 0 }
         let structured = sequence.prefix(end).filter { rowStructure[$0] >= 0.008 }.count
         return structured >= max(2, end / 10) ? end : 0

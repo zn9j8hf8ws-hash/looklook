@@ -39,16 +39,42 @@ enum ScrollTestPage {
         return context.makeImage()!
     }
 
-    /// 固定表头：顶部一条不随滚动变化的栏
+    /// 固定栏（表头/底栏）：整条不随滚动变化，但要有文字图标那样的结构，
+    /// 否则会被边带检测当成「空白」，而真实网页的固定栏绝不会是纯色一块。
     static func header(width: Int, height: Int = 90) -> CGImage {
         let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(),
                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.setFillColor(NSColor(white: 0.86, alpha: 1).cgColor)
+        context.setFillColor(NSColor(white: 0.88, alpha: 1).cgColor)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        context.setFillColor(NSColor(white: 0.2, alpha: 1).cgColor)
-        context.fill(CGRect(x: 12, y: height - 40, width: 180, height: 18))
-        context.fill(CGRect(x: width - 120, y: height - 34, width: 60, height: 10))
+
+        var seed: UInt64 = 0x2545_F491_4F6C_DD1D
+        func next() -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % 1000)
+        }
+
+        // 上下留边，中间铺几行「文字/图标」块，高度 2–6
+        let lines = max(1, height / 14)
+        for line in 0..<lines {
+            let y = height - 4 - (line + 1) * (height / (lines + 1))
+            var x = 8
+            while x < width - 24 {
+                let barWidth = 6 + next() % 30
+                let barHeight = 2 + next() % 5
+                context.setFillColor(NSColor(white: 0.1 + CGFloat(next() % 5) / 12.0, alpha: 1).cgColor)
+                context.fill(CGRect(x: x, y: y - barHeight, width: barWidth, height: barHeight))
+                x += barWidth + 4 + next() % 10
+            }
+        }
+        // 竖向细分隔线：保证每一行都有水平方向的结构（真实固定栏有图标、分隔线），
+        // 否则行间空白会被边带检测当成「无结构」而把条带切短
+        context.setFillColor(NSColor(white: 0.35, alpha: 1).cgColor)
+        var divider = 24
+        while divider < width - 8 {
+            context.fill(CGRect(x: divider, y: 2, width: 2, height: height - 4))
+            divider += 24
+        }
         return context.makeImage()!
     }
 }

@@ -82,6 +82,29 @@ final class ScrollCanvasTests: XCTestCase {
         XCTAssertTrue(estimate.isConfident)
     }
 
+    /// 大固定表头（占半屏）：这正是「丢最差 1/3 行」扛不住的情况
+    @MainActor func testTallStickyHeaderDoesNotBiasOffset() throws {
+        let page = makePage()
+        let frameHeight = 400
+        let headerHeight = 120
+        let header = ScrollTestPage.header(width: page.width, height: headerHeight)
+        let first = withStickyHeader(crop(page, top: 0, height: frameHeight), header: header)
+        let second = withStickyHeader(crop(page, top: 120, height: frameHeight), header: header)
+
+        let canvas = ScrollCanvas()
+        canvas.start(with: first, scale: 1)
+        canvas.add(second)
+        XCTAssertEqual(canvas.leadingTrim, headerHeight, "整条固定表头应被识别出来")
+        XCTAssertEqual(canvas.height, 120 + frameHeight, "长高量应等于真实滚动量 120（顶栏在最上方留一次）")
+        let stitched = try XCTUnwrap(canvas.image)
+        // 顶栏下方的内容必须和原图逐像素一致：偏移没被表头带偏
+        let below = stitched.cropping(to: CGRect(x: 0, y: headerHeight,
+                                                width: stitched.width, height: stitched.height - headerHeight))!
+        let truth = crop(page, top: headerHeight, height: below.height)
+        let difference = try XCTUnwrap(pixelDifference(below, truth))
+        XCTAssertLessThan(difference, 0.02, "与原图平均差 \(difference)")
+    }
+
     // MARK: - 固定底栏
 
     func testDetectsStickyFooterBand() throws {

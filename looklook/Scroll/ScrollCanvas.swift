@@ -21,6 +21,15 @@ final class ScrollCanvas {
     private var lastAppendHeight = 0
     /// 已从每帧底部裁掉的固定条带（像素）。固定底栏/悬浮条只该出现一次，不该每屏重复
     private(set) var footerTrim = 0
+    /// 每帧顶部不动的条带（像素）。只用于「估算偏移时先把它切掉」，否则半屏大的表头会把偏移带偏。
+    /// 画布顶部**不裁**：顶栏在长图最上方留一次，是用户当时看到的真实样子；裁掉会连带丢一行内容。
+    private(set) var leadingTrim = 0
+    /// 静态边带只量一次：固定栏特征在一次会话里基本不变，不必每帧都算
+    private var bandAttempts = 0
+    /// 画布底部那条固定栏是否已经裁掉（只能裁一次，否则会一路往上啃内容）
+    private var footerSettled = false
+    /// 上一次的「内容区」帧：估算是拿它和当前帧的内容区比的
+    private var previousContent: CGImage?
     private var scale: CGFloat = 2
 
     func start(with frame: CGImage, scale: CGFloat) {
@@ -30,6 +39,10 @@ final class ScrollCanvas {
         position = 0
         lastAppendHeight = 0
         footerTrim = 0
+        leadingTrim = 0
+        bandAttempts = 0
+        footerSettled = false
+        previousContent = nil
         hasUnmatchedFrame = false
         self.scale = max(1, scale)
     }
@@ -41,30 +54,46 @@ final class ScrollCanvas {
             start(with: frame, scale: scale)
             return true
         }
-        guard let estimate = ScrollOffsetEstimator.estimate(current: frame, previous: anchor),
+        // 静态边带：先量再估。顺序反过来会死锁——半屏大的固定表头会把偏移直接拽成 0（甚至判不出置信），
+        // 于是永远走不到「量边带」这一步。没有边带时最多试 20 帧（约 1 秒）就停止测量。
+        if leadingTrim == 0, footerTrim == 0, bandAttempts < 20 {
+            bandAttempts += 1
+            let insets = ScrollEdgeBands.insets(previous: anchor, next: frame)
+            if insets.trailing >= 8, insets.trailing < frame.height / 3 {
+                footerTrim = insets.trailing
+            }
+            if insets.leading >= 8, insets.leading < frame.height / 3 {
+                leadingTrim = insets.leading
+            }
+            if leadingTrim > 0 || footerTrim > 0 {
+                Log.capture.info("scroll static bands: leading=\(self.leadingTrim, privacy: .public) trailing=\(self.footerTrim, privacy: .public)")
+            }
+        }
+
+        // 有固定栏就先切掉再估偏移：不切的话表头那些「每帧都一样」的行会把偏移往 0 拉
+        let contentFrame = cropContent(frame)
+        let contentAnchor = previousContent ?? cropContent(anchor)
+        guard let estimate = ScrollOffsetEstimator.estimate(current: contentFrame, previous: contentAnchor),
               estimate.isConfident else {
             hasUnmatchedFrame = true
             return false        // 锚点不动，等下一帧追上来
         }
+        previousContent = contentFrame
 
         var working = base
-        // 固定底栏：第一次识别出滚动时定下来，把已经拼进去的那条尾巴裁掉，之后每帧都跳过它
-        if footerTrim == 0, abs(estimate.offset) >= 6 {
-            let insets = ScrollEdgeBands.insets(previous: anchor, next: frame)
-            let band = insets.trailing
-            if band >= 8, band < frame.height / 3, let trimmed = trimBottom(working, by: band) {
-                working = trimmed
-                footerTrim = band
-                height = trimmed.height
-                Log.capture.info("scroll footer band detected: \(band, privacy: .public)px")
-            }
+        // 固定底栏已经拼进去的那条尾巴要裁掉，否则长图里会留一条半截的栏
+        if footerTrim > 0, !footerSettled, let trimmed = trimBottom(working, by: footerTrim) {
+            working = trimmed
+            height = trimmed.height
+            footerSettled = true
         }
 
-        let contentHeight = frame.height - footerTrim
+        // 可见高度：底栏不参与（每屏都一样），顶栏算在内（它在长图最上方本来就只有一份，之后不会再追加）
+        let visibleHeight = frame.height - footerTrim
         let nextPosition = position + estimate.offset
-        let growth = nextPosition + contentHeight - working.height
+        let growth = nextPosition + visibleHeight - working.height
         // 上次追加的尾巴在视口上半部分时，允许重画（异步内容可能刚画好）
-        let refresh = growth >= 0 && lastAppendHeight + growth <= contentHeight / 2 ? lastAppendHeight : 0
+        let refresh = growth >= 0 && lastAppendHeight + growth <= visibleHeight / 2 ? lastAppendHeight : 0
 
         if growth > 0 || refresh > 0 {
             guard let result = composite(base: working, next: frame, growth: growth, replacing: refresh) else {
@@ -79,6 +108,14 @@ final class ScrollCanvas {
         previous = frame
         hasUnmatchedFrame = false
         return growth > 0
+    }
+
+    /// 切出「内容区」：去掉顶部固定栏和底部固定栏，只留真正随滚动变化的部分
+    private func cropContent(_ image: CGImage) -> CGImage {
+        let top = leadingTrim
+        let height = image.height - leadingTrim - footerTrim
+        guard top > 0 || footerTrim > 0, height > 16, height <= image.height else { return image }
+        return image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height)) ?? image
     }
 
     /// 从底部裁掉 n 行（固定条带）；裁不动就返回 nil

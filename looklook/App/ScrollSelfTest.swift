@@ -114,6 +114,25 @@ enum ScrollSelfTest {
         let stickyEstimate = ScrollOffsetEstimator.estimate(current: stickySecond, previous: stickyFirst)
         let stickyOffset = stickyEstimate?.offset ?? -9999
 
+        // ---- 2b. 固定表头走完整拼接：头部 90px 不属于页面，长图应从表头下方开始
+        let headerCanvas = ScrollCanvas()
+        headerCanvas.start(with: sticky(frames[0], header: header), scale: 1)
+        for frame in frames.dropFirst() {
+            headerCanvas.add(sticky(frame, header: header))
+        }
+        let headerTrim = headerCanvas.leadingTrim
+        let headerHeight = headerCanvas.height
+        var headerDiff = 1.0
+        if let headerImage = headerCanvas.image {
+            // 顶栏在长图最上方留一次，它下面的内容应与原图逐像素一致
+            let below = headerImage.cropping(to: CGRect(x: 0, y: 90,
+                                                        width: headerImage.width, height: headerImage.height - 90))!
+            if let diff = pixelDifference(below, crop(page, top: 90, height: below.height)) {
+                headerDiff = diff
+                write(headerImage, to: dir.appendingPathComponent("scroll-sticky-header.png"))
+            }
+        }
+
         // ---- 3. 固定底栏：每帧底部 90px 不变，拼出来不该重复这条栏
         let footer = ScrollTestPage.header(width: page.width, height: 90)
         func withFooter(_ frame: CGImage) -> CGImage {
@@ -174,6 +193,12 @@ enum ScrollSelfTest {
             "",
             "- 真实滚动量 420，识别为 \(stickyOffset)，置信度 \(String(format: "%.2f", stickyEstimate?.confidence ?? 0))",
             "",
+            "## 固定表头（90px 每帧不变）",
+            "",
+            "- 识别出的表头高度：\(headerTrim) px（应为 90，允许 ±2：表头下沿的空白行无从区分）",
+            "- 拼出：`scroll-sticky-header.png`（\(page.width)×\(headerHeight)，期望 \(1500 + frameHeight)）",
+            "- 与原图（表头下方起）平均差：\(String(format: "%.4f", headerDiff))",
+            "",
             "## 固定底栏（90px 每帧不变）",
             "",
             "- 识别出的固定栏高度：\(footerTrim) px（应为 90）",
@@ -192,6 +217,7 @@ enum ScrollSelfTest {
 
         let passed = offsets == expected && overall < 0.02 && worstSeam < 0.05
             && stickyOffset == 420 && realOffset == 0
+            && abs(headerTrim - 90) <= 2 && headerHeight == 1500 + frameHeight && headerDiff < 0.02
             && footerTrim == 90 && footerHeight == 660 + frameHeight - 90 && footerDiff < 0.02
         print(passed ? "PASS" : "FAIL")
         return passed ? 0 : 1

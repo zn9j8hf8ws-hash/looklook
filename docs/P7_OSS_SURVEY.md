@@ -24,6 +24,7 @@
 | 50ms 单帧在飞节拍 | ScrollSnap（MIT） | `Scroll/ScrollCaptureSession.swift` | 已落地 |
 | 静态边带检测（逐行同位置差分 + 行结构、空白不算、中间必须有位移） | screen-capture-macos（Apache-2.0） | `Scroll/ScrollEdgeBands.swift` | 已落地（先只用于底部） |
 | 底部固定栏只出现一次：首次识别即裁掉已拼尾巴，之后每帧跳过 | screen-capture-macos（Apache-2.0） | `Scroll/ScrollCanvas.swift`（`footerTrim`） | 已落地 |
-| 边缘感知对齐（把 detected insets 作为 profile 参与搜索，带惩罚项） | screen-capture-macos | 未做 | 待切片 2，当前固定表头靠「丢最差 1/3 行」扛住 |
+| 静态边带「先切掉再估偏移」（顶栏一并切） | screen-capture-macos | `ScrollCanvas.cropContent` | 已落地 |
+| 边缘感知对齐（把 detected insets 作为 profile 参与搜索，带惩罚项） | screen-capture-macos | 未做 | 待切片 2（我们目前是「先切边带」，比 profile 惩罚简单，够用） |
 | 干净接缝（接缝落在低结构行） | screenshot-stitcher | 未做 | 待切片 2 的接缝纠错 |
 | 像素预算校验（宽度×高度上限） | screen-capture-macos | 部分 | 我们只有 24000px 高度上限，未算像素总量 |
