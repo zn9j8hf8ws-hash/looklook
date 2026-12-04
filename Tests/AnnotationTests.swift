@@ -304,46 +304,91 @@ final class AnnotationRendererTests: XCTestCase {
 }
 
 
-/// 滚轮闸门：一次滑动只放一档，停手后能再走一档（这两条都曾经现场翻车过）
+/// 滚轮闸门：一次滑动只放一档，且能反复一下一下调（这三点都现场翻车过）
 final class ScrollStepGateTests: XCTestCase {
 
-    func testOneGestureYieldsSingleStep() {
-        var gate = ScrollStepGate()
+    private func trackpad(_ gate: inout ScrollStepGate,
+                          start: TimeInterval,
+                          events: Int,
+                          delta: CGFloat = 24) -> Int {
         var steps = 0
-        // 一次触控板手势：相位为 began 后几十个 changed，delta 都是几十
-        for index in 0..<40 {
-            let now = 100 + Double(index) * 0.01
-            if gate.step(now: now, phaseBegan: index == 0, delta: index == 0 ? 1 : 24) != nil {
+        for index in 0..<events {
+            let now = start + Double(index) * 0.008
+            let phase: NSEvent.Phase = index == 0 ? .began : .changed
+            if gate.step(now: now, phase: phase, momentumPhase: [], isPrecise: true, delta: delta) != nil {
                 steps += 1
             }
         }
-        XCTAssertEqual(steps, 1, "一次滑动只能走一档")
+        // 收尾帧 delta 常为 0，也必须完成复位
+        _ = gate.step(now: start + Double(events) * 0.008,
+                      phase: .ended, momentumPhase: [], isPrecise: true, delta: 0)
+        return steps
+    }
+
+    func testOneGestureYieldsSingleStep() {
+        var gate = ScrollStepGate()
+        XCTAssertEqual(trackpad(&gate, start: 100, events: 40), 1)
+    }
+
+    func testRepeatedGesturesKeepStepping() {
+        var gate = ScrollStepGate()
+        var total = 0
+        // 连着滑五次，每次都要能调一档（用户反馈“只能调节两次”就是这里挂了）
+        for round in 0..<5 {
+            total += trackpad(&gate, start: 200 + Double(round) * 1.5, events: 30)
+        }
+        XCTAssertEqual(total, 5)
+    }
+
+    func testMomentumDoesNotConsumeStep() {
+        var gate = ScrollStepGate()
+        XCTAssertEqual(trackpad(&gate, start: 300, events: 10), 1)
+        // 惯性阶段的几十个事件：既不能调档，也不能把下一手势吃掉
+        for index in 0..<40 {
+            let now = 300.5 + Double(index) * 0.01
+            let step = gate.step(now: now, phase: .changed, momentumPhase: .changed,
+                                 isPrecise: true, delta: 20)
+            XCTAssertNil(step)
+        }
+        XCTAssertEqual(trackpad(&gate, start: 302, events: 30), 1)
     }
 
     func testPhaseMissingStillStepsOnce() {
         var gate = ScrollStepGate()
         var steps = 0
-        // 相位全为空（部分鼠标/驱动）：靠停手间隔判断，仍要只走一档
         for index in 0..<30 {
-            let now = 200 + Double(index) * 0.01
-            if gate.step(now: now, phaseBegan: false, delta: 30) != nil {
+            let now = 400 + Double(index) * 0.01
+            if gate.step(now: now, phase: [], momentumPhase: [], isPrecise: true, delta: 30) != nil {
                 steps += 1
             }
         }
         XCTAssertEqual(steps, 1)
     }
 
-    func testCanStepAgainAfterIdle() {
+    func testStuckPhaseStillRespondsAfterCooldown() {
         var gate = ScrollStepGate()
-        XCTAssertNotNil(gate.step(now: 300, phaseBegan: true, delta: 10))
-        XCTAssertNil(gate.step(now: 300.05, phaseBegan: false, delta: 10))
-        // 停手超过 300ms，再滑要能继续走
-        XCTAssertNotNil(gate.step(now: 301, phaseBegan: false, delta: 10))
-        XCTAssertNil(gate.step(now: 301.02, phaseBegan: false, delta: 10))
+        // 模拟设备一直发 .changed、从不发 ended：既要能继续调，也不能一滑到底
+        var steps = 0
+        for index in 0..<200 {   // 2 秒、每 10ms 一个事件
+            let now = 600 + Double(index) * 0.01
+            if gate.step(now: now, phase: .changed, momentumPhase: [],
+                         isPrecise: true, delta: 20) != nil {
+                steps += 1
+            }
+        }
+        XCTAssertGreaterThan(steps, 1, "相位停不下来也必须能继续调")
+        XCTAssertLessThan(steps, 12, "也不能一滑到底")
     }
 
-    func testTinyDeltaIgnored() {
+    func testMouseWheelStepsPerNotch() {
         var gate = ScrollStepGate()
-        XCTAssertNil(gate.step(now: 400, phaseBegan: true, delta: 0.1))
+        var steps = 0
+        for index in 0..<3 {
+            if gate.step(now: 500 + Double(index) * 0.02, phase: [], momentumPhase: [],
+                         isPrecise: false, delta: 1) != nil {
+                steps += 1
+            }
+        }
+        XCTAssertEqual(steps, 3, "鼠标滚轮一格就是一档")
     }
 }

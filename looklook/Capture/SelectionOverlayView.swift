@@ -493,11 +493,28 @@ final class SelectionOverlayView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // 一次滑动 = 一档。闸门逻辑在 ScrollStepGate 里，有单测盯着（见 Tests/AnnotationTests）。
-        let began = event.phase == .began || event.phase == .mayBegin
+        // 一次滑动一档，判定全在 ScrollStepGate（有单测盯着）
         guard let step = scrollGate.step(now: ProcessInfo.processInfo.systemUptime,
-                                         phaseBegan: began,
+                                         phase: event.phase,
+                                         momentumPhase: event.momentumPhase,
+                                         isPrecise: event.hasPreciseScrollingDeltas,
                                          delta: event.scrollingDeltaY) else { return }
+        if ProcessInfo.processInfo.environment["LOOKLOOK_SCROLL_DEBUG"] != nil {
+            // 现场取证用：设了环境变量就把真实事件写进 /tmp/looklook-scroll.log
+            let line = "phase=\(event.phase.rawValue) momentum=\(event.momentumPhase.rawValue)"
+                + " precise=\(event.hasPreciseScrollingDeltas) delta=\(event.scrollingDeltaY)"
+                + " step=\(step)\n"
+            if let data = line.data(using: .utf8) {
+                let url = URL(fileURLWithPath: "/tmp/looklook-scroll.log")
+                if let handle = try? FileHandle(forWritingTo: url) {
+                    handle.seekToEndOfFile()
+                    handle.write(data)
+                    try? handle.close()
+                } else {
+                    try? data.write(to: url)
+                }
+            }
+        }
         session?.handleScroll(delta: step)
     }
 
