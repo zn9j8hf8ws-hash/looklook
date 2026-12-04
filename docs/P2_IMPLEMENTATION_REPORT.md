@@ -110,3 +110,10 @@ annotate-selftest: PASS
 
 - 旋转手柄（图 3/4 上方那个圆柄）：需要给对象加旋转角、命中测试与渲染变换，属模型新增能力。
 - 工具条垃圾桶/更多动作：动作集合由基线固定。
+
+## 7. 第三轮改动（2026-12-04，照 Snipaste 实机排列 + 旋转）
+
+- 二级条改为左→右：**粗细（圆点直径）→ 工具专属 → 颜色（大色块 + 10×2 色板）**。
+- 粗细、字号、马赛克强度全部改成圆点大小表达，不再出现数字。
+- 新增对象旋转：`AnnotationObject.rotation` + 选中框上的旋转柄（Shift 吸附 15°），渲染/预览/命中/缩放/删除按钮全部跟随旋转。
+- 测试：38 项全过（新增 `testRotationIsApplied`、`testHitTestFollowsRotation`）；`--selftest-annotate` 仍 PASS。

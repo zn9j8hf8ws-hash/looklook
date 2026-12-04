@@ -13,6 +13,7 @@ final class CaptureSession {
         case drawing(anchor: CGPoint)
         case movingObject(origin: CGPoint, original: AnnotationObject)
         case resizingObject(anchor: SelectionMath.Anchor, original: AnnotationObject)
+        case rotatingObject(original: AnnotationObject)
     }
 
     let result: CaptureResult
@@ -151,6 +152,15 @@ final class CaptureSession {
             return
         }
 
+        // 旋转柄
+        if isPointInRotateHandle(canvas), let selected = document.selectedObject {
+            document.beginMutation()
+            mode = .rotatingObject(original: selected)
+            isDragging = true
+            hideStylePanel()
+            return
+        }
+
         // 文字对象双击 → 编辑
         if clickCount >= 2,
            let object = document.object(at: canvas), object.tool == .text {
@@ -244,8 +254,20 @@ final class CaptureSession {
             moved.points = original.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
             document.update(moved)
 
-        case .resizingObject(let anchor, let original):
+        case .rotatingObject(let original):
             let canvas = canvasPoint(fromQuartz: point)
+            var updated = original
+            let center = original.center
+            var angle = atan2(canvas.y - center.y, canvas.x - center.x) + .pi / 2
+            if NSEvent.modifierFlags.contains(.shift) {
+                let step = CGFloat.pi / 12
+                angle = (angle / step).rounded() * step
+            }
+            updated.rotation = angle
+            document.update(updated)
+
+        case .resizingObject(let anchor, let original):
+            let canvas = original.unrotated(canvasPoint(fromQuartz: point))
             var resized = original
             let bounds = CGRect(origin: .zero, size: original.tool == .arrow ? canvasSize : canvasSize)
             switch original.tool {
@@ -424,7 +446,25 @@ final class CaptureSession {
 
     private func objectAnchor(at canvas: CGPoint, in object: AnnotationObject) -> SelectionMath.Anchor? {
         guard object.tool == .rect || object.tool == .mosaic || object.tool == .text else { return nil }
-        return SelectionMath.anchor(at: canvas, in: object.rect, tolerance: 5)
+        return SelectionMath.anchor(at: object.unrotated(canvas), in: object.rect, tolerance: 5)
+    }
+
+    /// 旋转柄位置（画布坐标）：对象上边中点沿旋转方向外移 26pt
+    func rotateHandleCanvasPoint(for object: AnnotationObject) -> CGPoint {
+        let center = object.center
+        let local = CGPoint(x: object.rect.midX, y: object.rect.minY - 26)
+        let dx = local.x - center.x
+        let dy = local.y - center.y
+        let cosA = cos(object.rotation)
+        let sinA = sin(object.rotation)
+        return CGPoint(x: center.x + dx * cosA - dy * sinA,
+                       y: center.y + dx * sinA + dy * cosA)
+    }
+
+    func isPointInRotateHandle(_ canvasPoint: CGPoint) -> Bool {
+        guard currentTool == .select, let object = document.selectedObject else { return false }
+        let handle = rotateHandleCanvasPoint(for: object)
+        return hypot(canvasPoint.x - handle.x, canvasPoint.y - handle.y) <= 11
     }
 
     // MARK: - 工具与样式
@@ -677,9 +717,16 @@ final class CaptureSession {
     /// 选中对象右上角的删除按钮（画布坐标）
     func deleteButtonCanvasRect(for object: AnnotationObject) -> CGRect {
         let side: CGFloat = 18
-        var origin = CGPoint(x: object.rect.maxX + 6, y: object.rect.minY - side - 6)
-        if origin.y < 0 { origin.y = object.rect.minY + 6 }
-        if origin.x + side > canvasSize.width { origin.x = object.rect.minX - side - 6 }
+        // 贴住旋转后的右上角
+        let corner = CGPoint(x: object.rect.maxX, y: object.rect.minY)
+        let dx = corner.x - object.center.x
+        let dy = corner.y - object.center.y
+        let cosA = cos(object.rotation)
+        let sinA = sin(object.rotation)
+        var origin = CGPoint(x: object.center.x + dx * cosA - dy * sinA + 6,
+                             y: object.center.y + dx * sinA + dy * cosA - side - 6)
+        if origin.y < 0 { origin.y += side + 12 }
+        if origin.x + side > canvasSize.width { origin.x -= side + 12 }
         return CGRect(x: origin.x, y: origin.y, width: side, height: side)
     }
 

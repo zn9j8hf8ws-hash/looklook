@@ -215,6 +215,38 @@ final class AnnotationRendererTests: XCTestCase {
         XCTAssertGreaterThan(outside.g, 200)
     }
 
+    /// 旋转：90° 后 20x10 的横条应该变成竖条
+    func testRotationIsApplied() throws {
+        var style = AnnotationStyle.default(for: .rect)
+        style.color = RGBAColor(red: 1, green: 0, blue: 0, alpha: 1)
+        style.filled = true
+        let object = AnnotationObject(tool: .rect,
+                                      rect: CGRect(x: 40, y: 45, width: 20, height: 10),
+                                      style: style,
+                                      rotation: .pi / 2)
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: nil,
+                                                              canvasSize: CGSize(width: 100, height: 100),
+                                                              objects: [object],
+                                                              scale: 1))
+        let vertical = pixel(rendered, x: 50, y: 58)
+        XCTAssertGreaterThan(vertical.r, 200)
+        XCTAssertLessThan(vertical.g, 60)
+        let horizontal = pixel(rendered, x: 58, y: 50)
+        XCTAssertGreaterThan(horizontal.g, 200)
+    }
+
+    /// 旋转后命中测试要按反旋转判断
+    func testHitTestFollowsRotation() throws {
+        var style = AnnotationStyle.default(for: .rect)
+        style.filled = true
+        let object = AnnotationObject(tool: .rect,
+                                      rect: CGRect(x: 40, y: 45, width: 20, height: 10),
+                                      style: style,
+                                      rotation: .pi / 2)
+        XCTAssertTrue(object.hitTest(CGPoint(x: 50, y: 58), tolerance: 0))
+        XCTAssertFalse(object.hitTest(CGPoint(x: 58, y: 50), tolerance: 0))
+    }
+
     func testTextRendersVisiblePixels() throws {
         let base = try XCTUnwrap(makeBase())
         var style = AnnotationStyle.default(for: .text)

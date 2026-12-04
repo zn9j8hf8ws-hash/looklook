@@ -60,6 +60,16 @@ enum AnnotationRenderer {
         let lineWidth = max(1, object.style.lineWidth * scale)
         let color = object.style.color
 
+        if object.rotation != 0 {
+            let center = CGPoint(x: object.rect.midX * scale,
+                                 y: canvasHeight - object.rect.midY * scale)
+            context.saveGState()
+            context.translateBy(x: center.x, y: center.y)
+            context.rotate(by: -object.rotation)
+            context.translateBy(x: -center.x, y: -center.y)
+        }
+        defer { if object.rotation != 0 { context.restoreGState() } }
+
         switch object.tool {
         case .rect:
             let path = CGPath(roundedRect: flipped(rect, scale: scale, canvasHeight: canvasHeight),

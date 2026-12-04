@@ -1,7 +1,7 @@
 import AppKit
 
-/// 标注样式面板：每个工具一套控件，同一时刻只开一个，吸附在对应工具图标下方（基线 §4.4）。
-/// 参考图（2026-12-04）：白色圆角浮层，左对齐工具图标，第一行颜色、第二行该工具参数。
+/// 标注样式面板。排列严格对齐用户 Snipaste 的二级条（2026-12-04 指定）：
+/// 从左到右 = 粗细（用圆形大小表达，不写数字）→ 该工具专属参数 → 颜色。
 final class StylePanel: NSPanel {
 
     var onChange: ((AnnotationStyle) -> Void)?
@@ -11,17 +11,34 @@ final class StylePanel: NSPanel {
     private var swatches: [SwatchButton] = []
     private let root = NSStackView()
 
-    private static let palette: [RGBAColor] = [
-        RGBAColor(red: 1, green: 0.23, blue: 0.19),
-        RGBAColor(red: 1, green: 0.58, blue: 0.0),
-        RGBAColor(red: 1, green: 0.84, blue: 0.0),
-        RGBAColor(red: 0.20, green: 0.78, blue: 0.35),
-        RGBAColor(red: 0.184, green: 0.596, blue: 0.965),
-        RGBAColor(red: 1, green: 1, blue: 1, alpha: 1),
-        RGBAColor(red: 0.12, green: 0.12, blue: 0.13)
+    /// 两行十列，模仿 Snipaste 的成对色板
+    private static let palette: [[RGBAColor]] = [
+        [
+            RGBAColor(red: 0.10, green: 0.10, blue: 0.11),
+            RGBAColor(red: 0.56, green: 0.56, blue: 0.58),
+            RGBAColor(red: 0.56, green: 0.11, blue: 0.09),
+            RGBAColor(red: 1.00, green: 0.23, blue: 0.19),
+            RGBAColor(red: 1.00, green: 0.58, blue: 0.00),
+            RGBAColor(red: 1.00, green: 0.80, blue: 0.00),
+            RGBAColor(red: 0.20, green: 0.78, blue: 0.35),
+            RGBAColor(red: 0.20, green: 0.68, blue: 0.90),
+            RGBAColor(red: 0.00, green: 0.48, blue: 1.00),
+            RGBAColor(red: 0.69, green: 0.32, blue: 0.87)
+        ],
+        [
+            RGBAColor(red: 1.00, green: 1.00, blue: 1.00),
+            RGBAColor(red: 0.82, green: 0.82, blue: 0.84),
+            RGBAColor(red: 1.00, green: 0.70, blue: 0.40),
+            RGBAColor(red: 1.00, green: 0.71, blue: 0.76),
+            RGBAColor(red: 1.00, green: 0.90, blue: 0.50),
+            RGBAColor(red: 1.00, green: 0.95, blue: 0.80),
+            RGBAColor(red: 0.70, green: 0.90, blue: 0.70),
+            RGBAColor(red: 0.70, green: 0.90, blue: 0.94),
+            RGBAColor(red: 0.70, green: 0.83, blue: 1.00),
+            RGBAColor(red: 0.85, green: 0.76, blue: 0.94)
+        ]
     ]
 
-    /// 可用字体（显示名 → PostScript 名，nil 表示系统默认）
     private static let fonts: [(String, String?)] = [
         ("系统", nil),
         ("苹方", "PingFangSC-Regular"),
@@ -33,7 +50,7 @@ final class StylePanel: NSPanel {
     init(tool: AnnotationTool, style: AnnotationStyle) {
         self.tool = tool
         self.style = style
-        super.init(contentRect: CGRect(x: 0, y: 0, width: 240, height: 80),
+        super.init(contentRect: CGRect(x: 0, y: 0, width: 320, height: 56),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
                    defer: false)
@@ -52,7 +69,6 @@ final class StylePanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    /// 外部（滚轮调节）同步后重建界面
     func update(style: AnnotationStyle) {
         self.style = style
         buildContent()
@@ -79,10 +95,10 @@ final class StylePanel: NSPanel {
             effect.layer?.masksToBounds = true
             contentView = effect
 
-            root.orientation = .vertical
-            root.alignment = .leading
-            root.spacing = 6
-            root.edgeInsets = NSEdgeInsets(top: 7, left: 8, bottom: 7, right: 8)
+            root.orientation = .horizontal
+            root.alignment = .centerY
+            root.spacing = 7
+            root.edgeInsets = NSEdgeInsets(top: 6, left: 7, bottom: 6, right: 8)
             root.translatesAutoresizingMaskIntoConstraints = false
             effect.addSubview(root)
             NSLayoutConstraint.activate([
@@ -93,10 +109,9 @@ final class StylePanel: NSPanel {
             ])
         }
 
-        root.addArrangedSubview(makeColorRow())
-        if let second = makeToolRow() {
-            root.addArrangedSubview(second)
-        }
+        root.addArrangedSubview(makePrimaryRow())
+        root.addArrangedSubview(makeSeparator())
+        root.addArrangedSubview(makeColorArea())
 
         root.layoutSubtreeIfNeeded()
         let size = root.fittingSize
@@ -105,113 +120,165 @@ final class StylePanel: NSPanel {
         updateSwatchSelection()
     }
 
-    private func makeColorRow() -> NSView {
+    /// 左：粗细（圆点大小）→ 中：该工具专属参数
+    private func makePrimaryRow() -> NSView {
         let row = NSStackView()
         row.orientation = .horizontal
-        row.spacing = 5
-        for color in Self.palette {
-            let swatch = SwatchButton(color: color)
-            swatch.onTap = { [weak self] in
-                guard let self else { return }
-                self.style.color = color
-                self.updateSwatchSelection()
-                self.onChange?(self.style)
-            }
-            swatches.append(swatch)
-            row.addArrangedSubview(swatch)
+        row.alignment = .centerY
+        row.spacing = 6
+
+        switch tool {
+        case .rect:
+            row.addArrangedSubview(dots(values: [1, 2, 3, 5, 8], current: style.lineWidth,
+                                        minDot: 5, maxDot: 14) { self.style.lineWidth = $0 })
+            row.addArrangedSubview(fillButton())
+            row.addArrangedSubview(cornerDots())
+
+        case .arrow:
+            row.addArrangedSubview(dots(values: [1, 2, 3, 5, 8], current: style.lineWidth,
+                                        minDot: 5, maxDot: 14) { self.style.lineWidth = $0 })
+            row.addArrangedSubview(makeArrowShapes())
+
+        case .pen:
+            row.addArrangedSubview(dots(values: [2, 4, 6, 10, 14], current: style.lineWidth,
+                                        minDot: 5, maxDot: 16) { self.style.lineWidth = $0 })
+
+        case .mosaic:
+            row.addArrangedSubview(dots(values: [0.2, 0.5, 0.85], current: style.mosaicStrength,
+                                        minDot: 6, maxDot: 15) { self.style.mosaicStrength = $0 })
+            row.addArrangedSubview(makeMosaicModes())
+
+        case .text:
+            row.addArrangedSubview(dots(values: [12, 16, 20, 28, 36], current: style.fontSize,
+                                        minDot: 6, maxDot: 15) { self.style.fontSize = $0 })
+            row.addArrangedSubview(toggle("B", on: style.bold, bold: true) { self.style.bold = $0 })
+            row.addArrangedSubview(toggle("I", on: style.italic) { self.style.italic = $0 })
+            row.addArrangedSubview(fontPopup())
+            row.addArrangedSubview(makeAlignments())
+
+        case .select:
+            break
         }
+        return row
+    }
+
+    /// 右：当前颜色大块 + 两行色板（与 Snipaste 一致）
+    private func makeColorArea() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 4
+        stack.alignment = .centerY
+
         let well = NSColorWell()
         well.translatesAutoresizingMaskIntoConstraints = false
-        well.widthAnchor.constraint(equalToConstant: 22).isActive = true
-        well.heightAnchor.constraint(equalToConstant: 18).isActive = true
+        well.widthAnchor.constraint(equalToConstant: 30).isActive = true
+        well.heightAnchor.constraint(equalToConstant: 30).isActive = true
         well.color = NSColor(srgbRed: CGFloat(style.color.red),
                              green: CGFloat(style.color.green),
                              blue: CGFloat(style.color.blue),
                              alpha: 1)
         well.target = self
         well.action = #selector(colorWellChanged(_:))
-        row.addArrangedSubview(well)
-        return row
-    }
+        stack.addArrangedSubview(well)
 
-    private func makeToolRow() -> NSView? {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 6
-
-        switch tool {
-        case .rect:
-            row.addArrangedSubview(caption("线宽"))
-            row.addArrangedSubview(widthControl())
-            row.addArrangedSubview(caption("圆角"))
-            row.addArrangedSubview(segmented(labels: ["0", "4", "8"],
-                                             selected: [0, 4, 8].firstIndex(of: Int(style.cornerRadius)) ?? 0) { index in
-                self.style.cornerRadius = [0, 4, 8][index]
-                self.onChange?(self.style)
-            })
-            row.addArrangedSubview(toggle("填充", on: style.filled) { on in
-                self.style.filled = on
-                self.onChange?(self.style)
-            })
-
-        case .arrow:
-            row.addArrangedSubview(caption("线宽"))
-            row.addArrangedSubview(widthControl())
-            row.addArrangedSubview(makeArrowShapeRow())
-
-        case .pen:
-            row.addArrangedSubview(caption("粗细"))
-            row.addArrangedSubview(segmented(labels: ["2", "4", "6", "10"],
-                                             selected: [2, 4, 6, 10].firstIndex(of: Int(style.lineWidth)) ?? 1) { index in
-                self.style.lineWidth = [2, 4, 6, 10][index]
-                self.onChange?(self.style)
-            })
-
-        case .mosaic:
-            row.addArrangedSubview(segmented(labels: ["像素化", "模糊", "纯色"],
-                                             selected: MosaicMode.allCases.firstIndex(of: style.mosaicMode) ?? 0) { index in
-                self.style.mosaicMode = MosaicMode.allCases[index]
-                self.onChange?(self.style)
-            })
-            row.addArrangedSubview(caption("强度"))
-            row.addArrangedSubview(segmented(labels: ["低", "中", "高"],
-                                             selected: style.mosaicStrength < 0.35 ? 0 : (style.mosaicStrength < 0.7 ? 1 : 2)) { index in
-                self.style.mosaicStrength = [0.2, 0.5, 0.85][index]
-                self.onChange?(self.style)
-            })
-
-        case .text:
-            row.addArrangedSubview(toggle("B", on: style.bold, bold: true) { on in
-                self.style.bold = on
-                self.onChange?(self.style)
-            })
-            row.addArrangedSubview(toggle("I", on: style.italic) { on in
-                self.style.italic = on
-                self.onChange?(self.style)
-            })
-            row.addArrangedSubview(fontPopup())
-            row.addArrangedSubview(sizePopup())
-            row.addArrangedSubview(segmented(labels: ["左", "中", "右"],
-                                             selected: TextAlignmentOption.allCases.firstIndex(of: style.alignment) ?? 0) { index in
-                self.style.alignment = TextAlignmentOption.allCases[index]
-                self.onChange?(self.style)
-            })
-
-        case .select:
-            return nil
+        let grid = NSStackView()
+        grid.orientation = .vertical
+        grid.spacing = 3
+        grid.alignment = .leading
+        for rowColors in Self.palette {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            row.spacing = 3
+            for color in rowColors {
+                let swatch = SwatchButton(color: color, size: 13)
+                swatch.onTap = { [weak self] in
+                    guard let self else { return }
+                    self.style.color = color
+                    self.updateSwatchSelection()
+                    self.onChange?(self.style)
+                }
+                swatches.append(swatch)
+                row.addArrangedSubview(swatch)
+            }
+            grid.addArrangedSubview(row)
         }
-        return row
+        stack.addArrangedSubview(grid)
+        return stack
     }
 
-    private func makeArrowShapeRow() -> NSView {
+    // MARK: - 控件
+
+    private func makeSeparator() -> NSView {
+        let box = NSBox()
+        box.boxType = .separator
+        box.translatesAutoresizingMaskIntoConstraints = false
+        box.widthAnchor.constraint(equalToConstant: 1).isActive = true
+        box.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        return box
+    }
+
+    /// 用圆点直径表示粗细/字号/强度，不写数字
+    private func dots(values: [Double],
+                      current: Double,
+                      minDot: CGFloat,
+                      maxDot: CGFloat,
+                      apply: @escaping (Double) -> Void) -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 2
+        let nearest = values.enumerated().min { abs($0.element - current) < abs($1.element - current) }?.offset ?? 0
+        for (index, value) in values.enumerated() {
+            let ratio = values.count > 1 ? CGFloat(index) / CGFloat(values.count - 1) : 0
+            let dot = DotButton(diameter: minDot + (maxDot - minDot) * ratio, highlighted: index == nearest)
+            dot.toolTip = String(format: "%.0f", value)
+            dot.onTap = { [weak self] in
+                guard let self else { return }
+                apply(value)
+                self.onChange?(self.style)
+            }
+            stack.addArrangedSubview(dot)
+        }
+        return stack
+    }
+
+    private func fillButton() -> NSButton {
+        let image = NSImage(systemSymbolName: style.filled ? "square.fill" : "square",
+                            accessibilityDescription: "填充")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular))
+        let button = ToggleImageButton(image: image, on: style.filled)
+        button.onChange = { [weak self] _ in
+            guard let self else { return }
+            self.style.filled.toggle()
+            button.isChosen = self.style.filled
+            self.onChange?(self.style)
+        }
+        return button
+    }
+
+    /// 圆角：三个圆角矩形图标（0 / 4 / 8）
+    private func cornerDots() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 1
+        for radius in [0.0, 4.0, 8.0] {
+            let button = CornerButton(radius: CGFloat(radius))
+            button.isChosen = abs(style.cornerRadius - radius) < 0.5
+            button.onTap = { [weak self] in
+                guard let self else { return }
+                self.style.cornerRadius = radius
+                self.onChange?(self.style)
+            }
+            stack.addArrangedSubview(button)
+        }
+        return stack
+    }
+
+    private func makeArrowShapes() -> NSView {
         let row = NSStackView()
         row.orientation = .horizontal
-        row.spacing = 2
+        row.spacing = 1
         for head in ArrowHead.allCases {
-            let button = ArrowShapeButton(head: head, tint: NSColor(srgbRed: CGFloat(style.color.red),
-                                                                    green: CGFloat(style.color.green),
-                                                                    blue: CGFloat(style.color.blue),
-                                                                    alpha: 1))
+            let button = ArrowShapeButton(head: head)
             button.isChosen = head == style.arrowHead
             button.onTap = { [weak self] in
                 guard let self else { return }
@@ -223,21 +290,48 @@ final class StylePanel: NSPanel {
         return row
     }
 
-    // MARK: - 控件
-
-    private func caption(_ text: String) -> NSTextField {
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: 10)
-        label.textColor = .secondaryLabelColor
-        return label
+    private func makeMosaicModes() -> NSView {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.spacing = 1
+        let symbols: [(MosaicMode, String)] = [
+            (.pixelate, "squareshape.split.3x3"),
+            (.blur, "drop"),
+            (.solid, "square.fill")
+        ]
+        for (mode, symbol) in symbols {
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .regular))
+            let button = ToggleImageButton(image: image, on: style.mosaicMode == mode)
+            button.onChange = { [weak self] _ in
+                guard let self else { return }
+                self.style.mosaicMode = mode
+                self.onChange?(self.style)
+            }
+            row.addArrangedSubview(button)
+        }
+        return row
     }
 
-    private func widthControl() -> NSView {
-        segmented(labels: ["1", "2", "3", "5"],
-                  selected: [1, 2, 3, 5].firstIndex(of: Int(style.lineWidth)) ?? 2) { index in
-            self.style.lineWidth = Double([1, 2, 3, 5][index])
-            self.onChange?(self.style)
+    private func makeAlignments() -> NSView {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.spacing = 1
+        let symbols: [(TextAlignmentOption, String)] = [
+            (.left, "text.alignleft"), (.center, "text.aligncenter"), (.right, "text.alignright")
+        ]
+        for (alignment, symbol) in symbols {
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular))
+            let button = ToggleImageButton(image: image, on: style.alignment == alignment)
+            button.onChange = { [weak self] _ in
+                guard let self else { return }
+                self.style.alignment = alignment
+                self.onChange?(self.style)
+            }
+            row.addArrangedSubview(button)
         }
+        return row
     }
 
     private func fontPopup() -> NSPopUpButton {
@@ -251,7 +345,7 @@ final class StylePanel: NSPanel {
             popup.selectItem(at: 0)
         }
         popup.translatesAutoresizingMaskIntoConstraints = false
-        popup.widthAnchor.constraint(equalToConstant: 72).isActive = true
+        popup.widthAnchor.constraint(equalToConstant: 62).isActive = true
         popup.onSelect = { [weak self] index in
             guard let self, index >= 0, index < Self.fonts.count else { return }
             self.style.fontName = Self.fonts[index].1
@@ -260,51 +354,14 @@ final class StylePanel: NSPanel {
         return popup
     }
 
-    private func sizePopup() -> NSPopUpButton {
-        let popup = PopupButton(frame: .zero, pullsDown: false)
-        popup.controlSize = .small
-        popup.font = .systemFont(ofSize: 10)
-        let sizes = [8, 9, 10, 12, 14, 16, 20, 24, 28, 36, 48]
-        popup.addItems(withTitles: sizes.map { "\($0)" })
-        if let index = sizes.firstIndex(where: { abs(Double($0) - style.fontSize) < 0.5 }) {
-            popup.selectItem(at: index)
-        } else {
-            popup.addItem(withTitle: String(format: "%.1f", style.fontSize))
-            popup.selectItem(at: sizes.count)
-        }
-        popup.translatesAutoresizingMaskIntoConstraints = false
-        popup.widthAnchor.constraint(equalToConstant: 56).isActive = true
-        popup.onSelect = { [weak self] index in
-            guard let self else { return }
-            let title = popup.titleOfSelectedItem ?? "16"
-            if let value = Double(title) {
-                self.style.fontSize = value
-                self.onChange?(self.style)
-            }
-        }
-        return popup
-    }
-
-    private func segmented(labels: [String], selected: Int, onChange: @escaping (Int) -> Void) -> NSSegmentedControl {
-        let control = SegmentControl(labels: labels, trackingMode: .selectOne, target: nil, action: nil)
-        control.segmentStyle = .rounded
-        control.selectedSegment = selected
-        control.controlSize = .small
-        control.font = .systemFont(ofSize: 10)
-        control.onChange = onChange
-        control.target = control
-        control.action = #selector(SegmentControl.changed)
-        return control
-    }
-
-    private func toggle(_ title: String, on: Bool, bold: Bool = false, onChange: @escaping (Bool) -> Void) -> NSButton {
+    private func toggle(_ title: String, on: Bool, bold: Bool = false, apply: @escaping (Bool) -> Void) -> NSButton {
         let button = ToggleButton(title: title, target: nil, action: nil)
         button.setButtonType(.toggle)
         button.bezelStyle = .rounded
         button.controlSize = .small
         button.font = bold ? .boldSystemFont(ofSize: 10) : .systemFont(ofSize: 10)
         button.state = on ? .on : .off
-        button.onChange = onChange
+        button.onChange = { isOn in apply(isOn) }
         button.target = button
         button.action = #selector(ToggleButton.changed)
         return button
@@ -328,28 +385,105 @@ final class StylePanel: NSPanel {
 
 // MARK: - 小控件
 
+/// 圆点：直径即粗细，选中时外面套一圈强调色
+private final class DotButton: NSView {
+
+    var onTap: (() -> Void)?
+
+    private let diameter: CGFloat
+    private var highlighted: Bool
+
+    init(diameter: CGFloat, highlighted: Bool) {
+        self.diameter = diameter
+        self.highlighted = highlighted
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 19).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let dot = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
+                         width: diameter, height: diameter)
+        NSColor.labelColor.setFill()
+        NSBezierPath(ovalIn: dot).fill()
+
+        if highlighted {
+            let ring = CGRect(x: center.x - 9.5, y: center.y - 9.5, width: 19, height: 19)
+            Theme.selectionBlue.setStroke()
+            let path = NSBezierPath(ovalIn: ring)
+            path.lineWidth = 1.4
+            path.stroke()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        highlighted = true
+        needsDisplay = true
+        onTap?()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+}
+
+private final class CornerButton: NSButton {
+    var onTap: (() -> Void)?
+    var isChosen = false { didSet { needsDisplay = true } }
+    private let radius: CGFloat
+
+    init(radius: CGFloat) {
+        self.radius = radius
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        wantsLayer = true
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 20).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        target = self
+        action = #selector(tapped)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = CGRect(x: 4, y: 6, width: 12, height: 12)
+        let path = NSBezierPath(roundedRect: r, xRadius: radius / 2, yRadius: radius / 2)
+        path.lineWidth = 1.4
+        (isChosen ? NSColor.controlAccentColor : NSColor.labelColor).setStroke()
+        path.stroke()
+    }
+
+    @objc private func tapped() { onTap?() }
+}
+
 private final class SwatchButton: NSButton {
 
     let color: RGBAColor
     var onTap: (() -> Void)?
-    var isChosen = false {
-        didSet { refresh() }
-    }
+    var isChosen = false { didSet { refresh() } }
 
-    init(color: RGBAColor) {
+    init(color: RGBAColor, size: CGFloat) {
         self.color = color
         super.init(frame: .zero)
         title = ""
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = 3
+        layer?.cornerRadius = 2
         layer?.backgroundColor = NSColor(srgbRed: CGFloat(color.red),
                                          green: CGFloat(color.green),
                                          blue: CGFloat(color.blue),
                                          alpha: 1).cgColor
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 17).isActive = true
-        heightAnchor.constraint(equalToConstant: 17).isActive = true
+        widthAnchor.constraint(equalToConstant: size).isActive = true
+        heightAnchor.constraint(equalToConstant: size).isActive = true
         target = self
         action = #selector(tapped)
         refresh()
@@ -362,26 +496,22 @@ private final class SwatchButton: NSButton {
         layer?.borderWidth = isChosen ? 2 : 1
         layer?.borderColor = isChosen
             ? NSColor.controlAccentColor.cgColor
-            : NSColor.black.withAlphaComponent(0.15).cgColor
+            : NSColor.black.withAlphaComponent(0.2).cgColor
     }
 
     @objc private func tapped() { onTap?() }
 }
 
-/// 箭头头部选择按钮：直接画出该头部的形状，比文字更直观
+/// 箭头头部选择：直接把该头部画成图标
 private final class ArrowShapeButton: NSButton {
 
     var onTap: (() -> Void)?
-    var isChosen = false {
-        didSet { refresh() }
-    }
+    var isChosen = false { didSet { refresh() } }
 
     private let head: ArrowHead
-    private let tint: NSColor
 
-    init(head: ArrowHead, tint: NSColor) {
+    init(head: ArrowHead) {
         self.head = head
-        self.tint = tint
         super.init(frame: .zero)
         title = ""
         isBordered = false
@@ -390,8 +520,8 @@ private final class ArrowShapeButton: NSButton {
         image = makeIcon()
         imagePosition = .imageOnly
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 22).isActive = true
-        heightAnchor.constraint(equalToConstant: 22).isActive = true
+        widthAnchor.constraint(equalToConstant: 21).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
         target = self
         action = #selector(tapped)
         refresh()
@@ -470,14 +600,51 @@ private final class ArrowShapeButton: NSButton {
     @objc private func tapped() { onTap?() }
 }
 
-private final class SegmentControl: NSSegmentedControl {
-    var onChange: ((Int) -> Void)?
-    @objc func changed() { onChange?(selectedSegment) }
-}
-
 private final class ToggleButton: NSButton {
     var onChange: ((Bool) -> Void)?
     @objc func changed() { onChange?(state == .on) }
+}
+
+/// 图标单选按钮（马赛克模式、对齐）
+private final class ToggleImageButton: NSButton {
+    var onChange: ((Bool) -> Void)?
+    var isChosen: Bool = false {
+        didSet { refresh() }
+    }
+
+    init(image: NSImage?, on: Bool) {
+        super.init(frame: .zero)
+        title = ""
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = 4
+        self.image = image
+        imagePosition = .imageOnly
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: 21).isActive = true
+        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        target = self
+        action = #selector(tapped)
+        isChosen = on
+        refresh()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private func refresh() {
+        layer?.backgroundColor = isChosen
+            ? NSColor.controlAccentColor.withAlphaComponent(0.18).cgColor
+            : NSColor.clear.cgColor
+        layer?.borderWidth = isChosen ? 1 : 0
+        layer?.borderColor = isChosen ? NSColor.controlAccentColor.cgColor : NSColor.clear.cgColor
+        alphaValue = isChosen ? 1 : 0.8
+    }
+
+    @objc private func tapped() {
+        isChosen = true
+        onChange?(true)
+    }
 }
 
 private final class PopupButton: NSPopUpButton {

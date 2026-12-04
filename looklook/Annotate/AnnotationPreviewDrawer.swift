@@ -13,6 +13,15 @@ enum AnnotationPreviewDrawer {
         let lineWidth = max(1, object.style.lineWidth)
         let color = nsColor(object.style.color)
 
+        if object.rotation != 0 {
+            let center = viewPoint(object.center, canvasOrigin: canvasOrigin)
+            context.saveGState()
+            context.translateBy(x: center.x, y: center.y)
+            context.rotate(by: -object.rotation)
+            context.translateBy(x: -center.x, y: -center.y)
+        }
+        defer { if object.rotation != 0 { context.restoreGState() } }
+
         switch object.tool {
         case .rect:
             let path = NSBezierPath(roundedRect: rect,

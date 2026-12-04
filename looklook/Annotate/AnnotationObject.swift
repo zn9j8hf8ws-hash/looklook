@@ -11,19 +11,37 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
     var points: [CGPoint]
     var text: String?
     var style: AnnotationStyle
+    /// 绕 rect 中心的旋转角（弧度，顺时针为正，画布坐标）
+    var rotation: CGFloat = 0
 
     init(id: UUID = UUID(),
          tool: AnnotationTool,
          rect: CGRect,
          points: [CGPoint] = [],
          text: String? = nil,
-         style: AnnotationStyle) {
+         style: AnnotationStyle,
+         rotation: CGFloat = 0) {
         self.id = id
         self.tool = tool
         self.rect = rect
         self.points = points
         self.text = text
         self.style = style
+        self.rotation = rotation
+    }
+
+    var center: CGPoint { CGPoint(x: rect.midX, y: rect.midY) }
+
+    /// 把画布坐标点反向旋转到对象的本地坐标（用于命中测试与缩放）
+    func unrotated(_ point: CGPoint) -> CGPoint {
+        guard rotation != 0 else { return point }
+        let c = center
+        let dx = point.x - c.x
+        let dy = point.y - c.y
+        let cosA = cos(-rotation)
+        let sinA = sin(-rotation)
+        return CGPoint(x: c.x + dx * cosA - dy * sinA,
+                       y: c.y + dx * sinA + dy * cosA)
     }
 
     var isDegenerate: Bool {
@@ -39,7 +57,8 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
         }
     }
 
-    func hitTest(_ point: CGPoint, tolerance: CGFloat) -> Bool {
+    func hitTest(_ rawPoint: CGPoint, tolerance: CGFloat) -> Bool {
+        let point = unrotated(rawPoint)
         switch tool {
         case .rect, .mosaic, .text:
             if style.filled && tool == .rect { return rect.contains(point) }

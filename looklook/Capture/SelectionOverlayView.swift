@@ -136,38 +136,102 @@ final class SelectionOverlayView: NSView {
     }
 
     private func drawObjectSelection(_ object: AnnotationObject) {
-        let rect = AnnotationPreviewDrawer.viewRect(object.rect, canvasOrigin: canvasOrigin)
-        guard !rect.isNull else { return }
+        let corners = objectCornerPoints(object)
+        guard corners.count == 4 else { return }
+
         Theme.selectionBlue.withAlphaComponent(0.95).setStroke()
-        let path = NSBezierPath(rect: rect.insetBy(dx: -1, dy: -1))
+        let path = NSBezierPath()
         path.lineWidth = 1
         path.setLineDash([4, 3], count: 2, phase: 0)
+        path.move(to: corners[0])
+        for point in corners.dropFirst() { path.line(to: point) }
+        path.close()
         path.stroke()
 
+        drawRotateHandle(for: object)
+
         guard object.tool == .rect || object.tool == .mosaic || object.tool == .text else { return }
-        drawAnchors(in: rect, diameter: 6, cornersOnly: object.tool == .text)
+        let anchors: [CGPoint] = object.tool == .text
+            ? corners
+            : anchorPoints(for: object)
+        drawAnchors(at: anchors, diameter: 6)
     }
 
-    private func drawDeleteButton(for object: AnnotationObject) {
+    /// 对象四角（考虑旋转）换算到视图坐标
+    private func objectCornerPoints(_ object: AnnotationObject) -> [CGPoint] {
+        let corners = [
+            CGPoint(x: object.rect.minX, y: object.rect.minY),
+            CGPoint(x: object.rect.maxX, y: object.rect.minY),
+            CGPoint(x: object.rect.maxX, y: object.rect.maxY),
+            CGPoint(x: object.rect.minX, y: object.rect.maxY)
+        ]
+        return corners.map { viewPoint(fromCanvas: rotate($0, around: object.center, by: object.rotation)) }
+    }
+
+    /// 八个控制点（考虑旋转）
+    private func anchorPoints(for object: AnnotationObject) -> [CGPoint] {
+        let r = object.rect
+        let points = [
+            CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.midX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+            CGPoint(x: r.minX, y: r.midY), CGPoint(x: r.maxX, y: r.midY),
+            CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)
+        ]
+        return points.map { viewPoint(fromCanvas: rotate($0, around: object.center, by: object.rotation)) }
+    }
+
+    private func viewPoint(fromCanvas point: CGPoint) -> CGPoint {
+        AnnotationPreviewDrawer.viewPoint(point, canvasOrigin: canvasOrigin)
+    }
+
+    private func rotate(_ point: CGPoint, around center: CGPoint, by angle: CGFloat) -> CGPoint {
+        guard angle != 0 else { return point }
+        let dx = point.x - center.x
+        let dy = point.y - center.y
+        let cosA = cos(angle)
+        let sinA = sin(angle)
+        return CGPoint(x: center.x + dx * cosA - dy * sinA,
+                       y: center.y + dx * sinA + dy * cosA)
+    }
+
+    private func drawRotateHandle(for object: AnnotationObject) {
         guard let session else { return }
-        let rect = AnnotationPreviewDrawer.viewRect(session.deleteButtonCanvasRect(for: object),
-                                                    canvasOrigin: canvasOrigin)
-        let circle = NSBezierPath(ovalIn: rect.insetBy(dx: 0.5, dy: 0.5))
+        let center = viewPoint(fromCanvas: session.rotateHandleCanvasPoint(for: object))
+        let rect = CGRect(x: center.x - 8, y: center.y - 8, width: 16, height: 16)
+        let circle = NSBezierPath(ovalIn: rect)
         NSColor.white.setFill()
         circle.fill()
         Theme.selectionBlue.setStroke()
         circle.lineWidth = 1.2
         circle.stroke()
 
-        let inset = rect.insetBy(dx: 5.5, dy: 5.5)
-        let cross = NSBezierPath()
-        cross.lineWidth = 1.4
-        cross.lineCapStyle = .round
-        cross.move(to: CGPoint(x: inset.minX, y: inset.minY))
-        cross.line(to: CGPoint(x: inset.maxX, y: inset.maxY))
-        cross.move(to: CGPoint(x: inset.minX, y: inset.maxY))
-        cross.line(to: CGPoint(x: inset.maxX, y: inset.minY))
-        cross.stroke()
+        // 顺时针旋转箭头
+        let arc = NSBezierPath()
+        arc.appendArc(withCenter: center, radius: 4.4, startAngle: 40, endAngle: 320, clockwise: true)
+        arc.lineWidth = 1.2
+        arc.lineCapStyle = .round
+        arc.stroke()
+
+        let tip = CGPoint(x: center.x + 4.4 * cos(40 * .pi / 180), y: center.y + 4.4 * sin(40 * .pi / 180))
+        let head = NSBezierPath()
+        head.move(to: tip)
+        head.line(to: CGPoint(x: tip.x - 2.6, y: tip.y + 1.4))
+        head.line(to: CGPoint(x: tip.x + 1.6, y: tip.y + 2.4))
+        head.close()
+        head.fill()
+    }
+
+    private func drawAnchors(at points: [CGPoint], diameter: CGFloat) {
+        for point in points {
+            let handle = CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2,
+                                width: diameter, height: diameter)
+            let dot = NSBezierPath(ovalIn: handle.insetBy(dx: Theme.anchorStrokeWidth / 2,
+                                                          dy: Theme.anchorStrokeWidth / 2))
+            Theme.selectionBlue.setFill()
+            dot.fill()
+            NSColor.white.setStroke()
+            dot.lineWidth = Theme.anchorStrokeWidth
+            dot.stroke()
+        }
     }
 
     private func drawAnchors(in rect: CGRect, diameter: CGFloat, cornersOnly: Bool = false) {
