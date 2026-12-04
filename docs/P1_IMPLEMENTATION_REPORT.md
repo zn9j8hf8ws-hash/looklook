@@ -157,7 +157,7 @@ looklook/Output/ClipboardService.swift
 
 ## 9. Git 检查点
 
-`P0+P1` 检查点提交见 `docs/PHASE_STATUS.md` 的提交号。
+`2116618`（P0+P1: 工程骨架与截图主链路）；tag：`p0-done`、`p1-code-complete`。
 
 ---
 
