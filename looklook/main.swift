@@ -195,6 +195,16 @@ if let index = arguments.firstIndex(of: "--selftest-ocr-ui") {
     exit(OCRSelfTest.runOverlay(fixtures: fixtures, directory: directory))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-pin") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { PinSelfTest.run(directory: directory) })
+}
+
+if let index = arguments.firstIndex(of: "--selftest-longshot-exit") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { LongShotExitSelfTest.run(directory: directory) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-table") {
     let fixtures = index + 1 < arguments.count ? arguments[index + 1] : "Tests/Fixtures/table"
     let directory = index + 2 < arguments.count ? arguments[index + 2] : "build/evidence"

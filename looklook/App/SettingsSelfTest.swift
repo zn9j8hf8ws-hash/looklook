@@ -23,7 +23,7 @@ enum SettingsSelfTest {
         }
         lines.append("- 窗口：\(Int(window.frame.width))×\(Int(window.frame.height))，可见 \(window.isVisible)")
 
-        for page in [SettingsPage.general, .shortcuts, .output, .diagnostics] {
+        for page in SettingsPage.allCases {
             controller.show(page: page)
             try? await Task.sleep(nanoseconds: 350_000_000)
             let name = "settings-\(page.title).png"
