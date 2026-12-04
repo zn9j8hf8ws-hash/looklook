@@ -33,6 +33,7 @@
 		300A98D66DFEE229DF93E115 /* PinSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27C6ABA6EF8A666D7787AB20 /* PinSelfTest.swift */; };
 		302FB3955D73A9DA42ED7154 /* LongShotOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D71DFA88CB2D9BF5BBB0B8F /* LongShotOCR.swift */; };
 		3157D557F6FBB784F0DD5390 /* ScrollExitSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B518AC020F68ACB9E6BC1EF2 /* ScrollExitSelfTest.swift */; };
+		33453FAC948476E6BA8F1E4A /* HairlineBorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79DCF02DE490BF9064CF6E21 /* HairlineBorder.swift */; };
 		3BAEDAC9CA0D493969C7B31F /* ScrollCapturePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00995B58055A8D979141F552 /* ScrollCapturePreview.swift */; };
 		3F2AC2ED0A29B0B3B9A5D2E9 /* ScrollSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50CFEFCA455E801C351EFB8 /* ScrollSelfTest.swift */; };
 		3F3C6853130CA24E2A878CB6 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46E9215F8A8E3C998049DB2E /* main.swift */; };
@@ -88,6 +89,7 @@
 		939CC4CB72D7F6367374832D /* SeamAdjustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C926DAF792BB7A9E8620981 /* SeamAdjustTests.swift */; };
 		96C47DFB3B4F37480D4D3257 /* LongShotPinFitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A8D3A8310B46694E1C48764 /* LongShotPinFitTests.swift */; };
 		96CE6D9EBA47D5BBB2E80CDA /* AnnotatePadSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 162E1E703D26C5DF9C4E215F /* AnnotatePadSelfTest.swift */; };
+		9AEEB17DDE576126391A800C /* StylePanelPaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 651665C4E2BB32DC11C4E6EB /* StylePanelPaletteTests.swift */; };
 		9C1187C6EEE50CA0CAAC875D /* AnnotationRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F377172318E1E2BF3D80F95 /* AnnotationRenderer.swift */; };
 		9EF5159453FE474F1F11180E /* GIFExporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 327EBC81F1F3839FE872FF39 /* GIFExporterTests.swift */; };
 		9F084E94D3AC4D2CF70EE474 /* SoakSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F573297FA6CD13EBFDD93C /* SoakSelfTest.swift */; };
@@ -205,6 +207,7 @@
 		605D5146CC93332323786903 /* TableSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableSelfTest.swift; sourceTree = "<group>"; };
 		61ACC1F6BE6B655F6646A631 /* ImageEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEncoder.swift; sourceTree = "<group>"; };
 		627A0C0726580A0EEAB6BBA5 /* GIFSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GIFSelfTest.swift; sourceTree = "<group>"; };
+		651665C4E2BB32DC11C4E6EB /* StylePanelPaletteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StylePanelPaletteTests.swift; sourceTree = "<group>"; };
 		66D29A83EC22BDC104D175D9 /* OCRTextPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRTextPanel.swift; sourceTree = "<group>"; };
 		6F20A0DC074F076C82992A0B /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		709AF70B50B7E5D0D85DB1D5 /* ScrollLongSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollLongSelfTest.swift; sourceTree = "<group>"; };
@@ -216,6 +219,7 @@
 		7594C273BA36F65440D1342E /* RecordingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingSession.swift; sourceTree = "<group>"; };
 		77C5B5DB30A9745DC902B488 /* ScrollCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCaptureController.swift; sourceTree = "<group>"; };
 		781219E920F0309B7B3F034D /* AnnotationObject.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationObject.swift; sourceTree = "<group>"; };
+		79DCF02DE490BF9064CF6E21 /* HairlineBorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HairlineBorder.swift; sourceTree = "<group>"; };
 		7A3A26A3DF31BF70E8C73A1B /* TableModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TableModel.swift; sourceTree = "<group>"; };
 		81A48196CA7EEDE7C251598A /* SelectionOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionOverlayView.swift; sourceTree = "<group>"; };
 		846E777CBF2FD656AD79059C /* StylePanelLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StylePanelLayoutTests.swift; sourceTree = "<group>"; };
@@ -402,6 +406,7 @@
 				1C926DAF792BB7A9E8620981 /* SeamAdjustTests.swift */,
 				B205BF078BB183288366793E /* SettingsMigrationTests.swift */,
 				846E777CBF2FD656AD79059C /* StylePanelLayoutTests.swift */,
+				651665C4E2BB32DC11C4E6EB /* StylePanelPaletteTests.swift */,
 				0F02A377BED0D6DB70CA7E37 /* TableDetectionTests.swift */,
 				BA76BD39D94479745385B0DB /* ToolbarActionTests.swift */,
 				BEC03706D44D9662BEBC4D63 /* VideoTrimmerTests.swift */,
@@ -573,6 +578,7 @@
 		FDDB816871A6806E9BE50117 /* UI */ = {
 			isa = PBXGroup;
 			children = (
+				79DCF02DE490BF9064CF6E21 /* HairlineBorder.swift */,
 				720EA49C76119FE90A2BEAD1 /* SettingsWindow.swift */,
 				6F20A0DC074F076C82992A0B /* Theme.swift */,
 			);
@@ -701,6 +707,7 @@
 				939CC4CB72D7F6367374832D /* SeamAdjustTests.swift in Sources */,
 				8A8FA27806F8911412E8C818 /* SettingsMigrationTests.swift in Sources */,
 				C62B48A9C98DCAE54E40721B /* StylePanelLayoutTests.swift in Sources */,
+				9AEEB17DDE576126391A800C /* StylePanelPaletteTests.swift in Sources */,
 				61D441CA2B91F59B420A9B07 /* TableDetectionTests.swift in Sources */,
 				8BB7EF7E76C6A05BE66FAA04 /* ToolbarActionTests.swift in Sources */,
 				D8E2BDF6E42B03B5220F21EB /* VideoTrimmerTests.swift in Sources */,
@@ -732,6 +739,7 @@
 				2C041CF287FE919AFEBD4B3A /* ExportHUD.swift in Sources */,
 				C6E04411AC0E246791084869 /* GIFExporter.swift in Sources */,
 				3FC92D3C9D969D4B36D774FC /* GIFSelfTest.swift in Sources */,
+				33453FAC948476E6BA8F1E4A /* HairlineBorder.swift in Sources */,
 				59EBCA11A1C3AB3AB2BB3E97 /* HotkeyCenter.swift in Sources */,
 				8C492EA9E57032FF604162DF /* ImageEncoder.swift in Sources */,
 				749A53323649ABD8D6FF4E73 /* Log.swift in Sources */,

@@ -57,6 +57,16 @@ enum UISelfTest {
             }
         }
 
+        let grid = MoreColorsGridView()
+        grid.setSelected(StylePanel.allSwatches[3])
+        grid.layoutSubtreeIfNeeded()
+        if write(grid, to: directoryURL.appendingPathComponent("style-more-colors.png")) {
+            print("ui-selftest: style-more-colors \(Int(grid.fittingSize.width))x\(Int(grid.fittingSize.height)) -> ok")
+        } else {
+            print("ui-selftest: style-more-colors FAIL")
+            failures += 1
+        }
+
         print(failures == 0 ? "ui-selftest: PASS" : "ui-selftest: FAIL")
         return failures == 0 ? 0 : 1
     }
