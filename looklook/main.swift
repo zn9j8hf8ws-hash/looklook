@@ -51,6 +51,20 @@ if let index = arguments.firstIndex(of: "--selftest-scroll-exit") {
     exit(code)
 }
 
+if let index = arguments.firstIndex(of: "--selftest-scroll-seam") {
+    let path = arguments.count > index + 1 ? arguments[index + 1] : "build/evidence"
+    let semaphore = DispatchSemaphore(value: 0)
+    var code: Int32 = 1
+    Task { @MainActor in
+        code = await ScrollSeamSelfTest.run(directory: path)
+        semaphore.signal()
+    }
+    while semaphore.wait(timeout: .now()) == .timedOut {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    }
+    exit(code)
+}
+
 if let index = arguments.firstIndex(of: "--selftest-scroll-perf") {
     let path = arguments.count > index + 1 ? arguments[index + 1] : "build/evidence"
     let semaphore = DispatchSemaphore(value: 0)

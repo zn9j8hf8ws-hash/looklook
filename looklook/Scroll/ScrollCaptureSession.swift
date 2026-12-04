@@ -34,6 +34,8 @@ final class ScrollCaptureSession {
     }
 
     var outputHeight: Int { canvas.height }
+    /// 接缝纠错要拿到条带画布（收尾后仍可编辑）
+    var scrollCanvas: ScrollCanvas { canvas }
     /// 预览缩略（按需从条带画一张小的，避免每次预览都合成整图）
     func previewThumbnail(width: Int) -> CGImage? { canvas.thumbnail(width: width) }
     /// 一屏在像素上有多高：把「已拼 N px」换算成「几屏」

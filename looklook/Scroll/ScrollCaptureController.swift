@@ -69,6 +69,8 @@ final class ScrollCaptureController {
 
     private func finish() {
         guard let session else { return }
+        // 画布要留着：收尾条上的「调接缝」要用它实时重排
+        let canvas = session.scrollCanvas
         let hadScroll = session.outputHeight > 0 && session.hasScrolled
         session.stop()
         self.session = nil
@@ -92,7 +94,7 @@ final class ScrollCaptureController {
         let pasted = urls.count == 1 ? image : (urls.count > 1 ? Self.firstChunk(of: image) : image)
         Self.copyToPasteboard(pasted)
         Log.capture.info("scroll capture saved: \(url.lastPathComponent, privacy: .public) \(image.width)x\(image.height) parts=\(urls.count, privacy: .public) copied=true")
-        showExitPanel(image: image, url: url, parts: urls.count, scale: session.scale)
+        showExitPanel(image: image, url: url, parts: urls.count, canvas: canvas, scale: session.scale)
     }
 
     /// 预览每帧都重画太费：长图缩略按 300ms 节流
@@ -110,11 +112,14 @@ final class ScrollCaptureController {
 
     // MARK: - 收尾条
 
-    private func showExitPanel(image: CGImage, url: URL, parts: Int, scale: CGFloat) {
+    private func showExitPanel(image: CGImage, url: URL, parts: Int, canvas: ScrollCanvas, scale: CGFloat) {
         let panel = LongShotExitPanel(imageSize: CGSize(width: image.width, height: image.height))
         panel.show(detail: parts > 1
                    ? "超长已分 \(parts) 张（每张 ≤\(Self.chunkHeight) px）；剪贴板里是第一张"
                    : "接下来：贴图 / 识别文字，或直接粘贴（已在剪贴板）")
+        panel.onAdjust = { [weak self, weak panel] in
+            self?.editSeams(canvas: canvas, url: url, panel: panel)
+        }
         panel.onPin = { [weak self] in
             self?.pin(image: image, scale: scale)
         }
@@ -144,6 +149,27 @@ final class ScrollCaptureController {
         panel.placeNearCursor()
         panel.orderFrontRegardless()
         exitPanel = panel
+    }
+
+    // MARK: - 接缝纠错
+
+    private var seamEditor: LongShotSeamEditor?
+
+    private func editSeams(canvas: ScrollCanvas, url: URL, panel: LongShotExitPanel?) {
+        guard seamEditor == nil else { return }
+        let editor = LongShotSeamEditor(canvas: canvas) { [weak self, weak panel] image in
+            guard let self else { return }
+            self.seamEditor = nil
+            guard let image else { return }
+            guard Self.overwrite(image: image, to: url) else { return }
+            Self.copyToPasteboard(image)
+            panel?.updateTitle("长截图 \(image.width)×\(image.height) · 已保存并复制（接缝已调）")
+            Log.capture.info("scroll seam adjusted: \(image.width)x\(image.height)")
+        }
+        editor.center()
+        editor.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        seamEditor = editor
     }
 
     /// 贴图：按「不超过 0.9 屏高」等比缩小成点尺寸再贴，否则几千像素高的图会被屏幕夹成负坐标
@@ -228,6 +254,17 @@ final class ScrollCaptureController {
             }
         }
         return urls.isEmpty ? nil : urls
+    }
+
+    /// 调完接缝后覆盖同一张文件，不另生成新图（避免桌面上出现两张几乎一样的长图）
+    private static func overwrite(image: CGImage, to url: URL) -> Bool {
+        do {
+            try ImageEncoder.write(image, to: url, format: .png)
+            return true
+        } catch {
+            presentAlert(title: "保存失败", message: error.localizedDescription)
+            return false
+        }
     }
 
     private static func copyToPasteboard(_ image: CGImage) {

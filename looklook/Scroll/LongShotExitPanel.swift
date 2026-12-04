@@ -7,6 +7,7 @@ import AppKit
 @MainActor
 final class LongShotExitPanel: NSPanel {
 
+    var onAdjust: (() -> Void)?
     var onPin: (() -> Void)?
     var onOCR: (() -> Void)?
     var onReveal: (() -> Void)?
@@ -17,7 +18,7 @@ final class LongShotExitPanel: NSPanel {
     private let ocrButton = NSButton(title: "识别文字", target: nil, action: nil)
 
     init(imageSize: CGSize) {
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 468, height: 54),
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 560, height: 54),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
@@ -44,13 +45,17 @@ final class LongShotExitPanel: NSPanel {
         detailLabel.font = .systemFont(ofSize: 11)
         detailLabel.lineBreakMode = .byTruncatingTail
 
+        let adjust = NSButton(title: "调接缝", target: self, action: #selector(adjustTapped))
+        adjust.bezelStyle = .rounded
+        adjust.controlSize = .small
+        adjust.translatesAutoresizingMaskIntoConstraints = false
         let pin = NSButton(title: "贴图", target: self, action: #selector(pinTapped))
         let ocr = ocrButton
         ocr.target = self
         ocr.action = #selector(ocrTapped)
         let reveal = NSButton(title: "显示文件", target: self, action: #selector(revealTapped))
         let close = NSButton(title: "关闭", target: self, action: #selector(closeTapped))
-        for button in [pin, ocr, reveal, close] {
+        for button in [adjust, pin, ocr, reveal, close] {
             button.bezelStyle = .rounded
             button.controlSize = .small
             button.translatesAutoresizingMaskIntoConstraints = false
@@ -65,11 +70,11 @@ final class LongShotExitPanel: NSPanel {
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             titleLabel.topAnchor.constraint(equalTo: root.topAnchor, constant: 9),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: adjust.leadingAnchor, constant: -10),
 
             detailLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             detailLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
-            detailLabel.trailingAnchor.constraint(lessThanOrEqualTo: pin.leadingAnchor, constant: -10),
+            detailLabel.trailingAnchor.constraint(lessThanOrEqualTo: adjust.leadingAnchor, constant: -10),
 
             close.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             close.centerYAnchor.constraint(equalTo: root.centerYAnchor),
@@ -78,7 +83,9 @@ final class LongShotExitPanel: NSPanel {
             ocr.trailingAnchor.constraint(equalTo: reveal.leadingAnchor, constant: -6),
             ocr.centerYAnchor.constraint(equalTo: root.centerYAnchor),
             pin.trailingAnchor.constraint(equalTo: ocr.leadingAnchor, constant: -6),
-            pin.centerYAnchor.constraint(equalTo: root.centerYAnchor)
+            pin.centerYAnchor.constraint(equalTo: root.centerYAnchor),
+            adjust.trailingAnchor.constraint(equalTo: pin.leadingAnchor, constant: -6),
+            adjust.centerYAnchor.constraint(equalTo: root.centerYAnchor)
         ])
     }
 
@@ -102,7 +109,14 @@ final class LongShotExitPanel: NSPanel {
         setFrameOrigin(origin)
     }
 
+    @objc private func adjustTapped() { onAdjust?() }
+
     @objc private func pinTapped() { onPin?() }
+
+    /// 调完接缝后刷新标题（高度会变）
+    func updateTitle(_ text: String) {
+        titleLabel.stringValue = text
+    }
     @objc private func ocrTapped() { onOCR?() }
     @objc private func revealTapped() { onReveal?() }
     @objc private func closeTapped() { onClose?() }
