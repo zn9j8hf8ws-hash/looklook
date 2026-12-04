@@ -31,6 +31,8 @@ final class CaptureSession {
     var onFinish: (() -> Void)?
     /// 工具条上点「录屏」：把当前选区交给外层直接开录，不再让用户框第二次
     var onRecordRequest: ((CGRect) -> Void)?
+    /// 长截图：把当前选区交给滚动采集，截图界面随即收掉
+    var onScrollCapture: ((CGRect) -> Void)?
     var onError: ((String) -> Void)?
     /// 请求进入文字编辑（由覆盖层挂载原生文本控件）
     var onRequestTextEditing: ((AnnotationObject) -> Void)?
@@ -842,6 +844,11 @@ final class CaptureSession {
             let region = selection
             finish()
             if let region { onRecordRequest?(region) }
+        case .scrollCapture:
+            // 长截图：同上，选区就是采集视口
+            let region = selection
+            finish()
+            if let region { onScrollCapture?(region) }
         default:
             Log.capture.debug("unimplemented toolbar action: \(action.rawValue, privacy: .public)")
         }

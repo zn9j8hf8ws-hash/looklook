@@ -37,6 +37,11 @@ if let index = arguments.firstIndex(of: "--selftest-capture-perf") {
     exit(MainActor.assumeIsolated { CapturePerfSelfTest.run(frames: frames) })
 }
 
+if let index = arguments.firstIndex(of: "--selftest-scroll") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
+    exit(MainActor.assumeIsolated { ScrollSelfTest.run(directory: directory) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-gif") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     exit(GIFSelfTest.run(directory: directory))

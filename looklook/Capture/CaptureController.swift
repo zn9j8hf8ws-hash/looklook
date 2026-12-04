@@ -45,6 +45,9 @@ final class CaptureController {
                 session.onRecordRequest = { region in
                     RecordingController.shared.begin(region: region)
                 }
+                session.onScrollCapture = { region in
+                    ScrollCaptureController.shared.begin(region: region)
+                }
                 session.onError = { message in
                     Self.presentAlert(title: "操作未完成", message: message)
                 }
