@@ -824,3 +824,37 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
 - **红线（D-091）**：不加字符数信息条、不改字符选择与复制、不改面板里的按钮集合与快捷键。本轮只动颜色、字号、圆角、边框、内边距。
 - **代价与判断**：OCR 高亮在视觉上几乎看不出变化（`accent` 与原蓝只差几个色阶）。这是对的——OCR 功能冻结，本轮的价值在"换掉写死的白底/系统边"和"深色下不再两种灰"，不是换脸。
 - **证据**：`build/evidence/ui-p4/{light,dark}/`（覆盖层全选/部分选、文字面板、状态 HUD、表格面板、表格叠加层），对比图 `compare-table-panel-{light,dark}.png`。
+
+## D-096 四个悬浮面板统一到 HUDSurface：单行 44、两类按钮（2026-12-04）
+
+- **范围**：`RecordingHUD`、标注态 HUD、`ScrollCaptureHUD`、`LongShotExitPanel`。
+- **选择**：
+  1. 新 `looklook/UI/HUDSurface.swift` 承载 `HUDMetrics`（height 44 / radius 12 / padding 12 / buttonHeight 26 / iconButtonSize 28 / spacing 4 / scrim 黑 0.80 / border 白 0.14），四个面板都从它派生，尺寸不再各写一套。
+  2. 按钮只有两类：28pt 圆形图标（`HUDIconButton`，SF Symbol 12pt，主行动可实心填充）与 26pt 文字胶囊（`HUDTextButton`，primary 用 `Palette.accentFill`）。不再用系统 bezel 按钮。
+  3. 录屏 HUD 由两行改单行：红点 10 + 计时 17pt 等宽 + 麦克风图标 + 状态 11pt 同 centerY；右侧 4 个圆图标。标注态改 4 个文字胶囊，宽度 340↔404 动态切换并保持窗口中心。
+  4. 长截图收尾条标题 + 说明合成垂直块整块 centerY，右侧 5 个胶囊，贴图为主按钮。
+- **代价**：信息密度下降（单行塞不下第二行状态），换来四个面板视觉同族、横向尺寸可控。用户已接受。
+- **坑（写进注释）**：`contentView = root` 后窗口会按 `fittingSize` 收缩（收尾条一度只剩 620×16pt），必须给根视图显式宽高约束；状态标签压缩阻力用 `Priority(751)` 而非 `.required`，否则被压成"录…"。
+- **证据**：`build/evidence/ui-p5/`，说明见 `docs/UI_P5_HUD.md`。
+
+## D-097 裁剪窗口用双把手时间轴替代 NSSlider（2026-12-04）
+
+- **范围**：`looklook/Record/TrimWindow.swift` + 新 `looklook/Record/TrimTimeline.swift`。
+- **选择**：
+  1. 自绘 `NSControl`：轨道 4pt、区间填充 accent 55%、播放头竖线 + 顶部圆点、两个白芯强调色环把手。
+  2. 命中判定用 `DragTarget {start,end,playhead}` 的最近距离，而不是"离谁近"——区间很短时也能抓到端点。
+  3. 三个时间文案（起点 / 当前 / 终点）统一 11pt `monospacedDigit` 同 centerY，起点左、当前中、终点右；加 `NSBox` 分隔线；`保存裁剪` 保持默认按钮。
+- **红线**：不改裁剪算法、时长计算与导出流程；`--selftest-trim` 与 `--selftest-record-trim` 必须继续 PASS。
+- **证据**：`build/evidence/ui-p6/record-trim-window.png`、`compare-trim-window.png`。
+
+## D-098 设置页留白用容器实现、行距只做局部；全局标注行距维持 1.0（2026-12-04）
+
+- **背景**：用户投诉设置页"右侧上下都挤在一起，文字行距需要增加"。
+- **选择**：
+  1. **块间距** 22→28（`content.spacing`），页头 4→6。
+  2. **行内留白**：每行套一层 wrapper 容器做 top/bottom 16，**不用** `NSStackView.edgeInsets`——该属性不参与固有高度，P3 已踩过一次，这次又踩，直接导致分隔线贴着文字。
+  3. **文字行距** 3pt，并且说明文字改用自绘 `SettingsInfoLabel`（`boundingRect` 自量高度）。`NSTextField` + `NSParagraphStyle.lineSpacing` 在自动布局里算不准高度，多行会被裁掉最后一行（实测"失败。"第二行消失）。
+  4. **窗口** 780×560 → 680×690，保证 7 行的「截图」页整卡可见、不靠滚动才看得到底边。
+  5. **全局行距不动**：曾给 `Annotate/TextMetrics.paragraph` 加 `lineHeightMultiple = 1.15`，`--selftest-annotate` 立刻报墨迹下移（`origin=332,310 box=330,300`），已回退。行距只在设置页局部加。
+- **代价**：窗口变高（690），内容页需要滚动；换来行与行之间有真实的呼吸。
+- **证据**：`build/evidence/ui-p7/{dark,light}/settings-*.png`、`compare-settings.png`。
