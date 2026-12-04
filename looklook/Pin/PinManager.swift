@@ -49,7 +49,7 @@ final class PinManager {
         for url in urls {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { continue }
-            let scale = NSScreen.main?.backingScaleFactor ?? 2
+            let scale = Self.backingScale(at: point ?? NSEvent.mouseLocation)
             let pointSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
             if pin(image: image, pointSize: pointSize, at: point) != nil { created += 1 }
         }
@@ -65,10 +65,16 @@ final class PinManager {
         guard let image = ClipboardService.readImage(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return false
         }
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let scale = Self.backingScale(at: NSEvent.mouseLocation)
         let pointSize = CGSize(width: CGFloat(cg.width) / scale, height: CGFloat(cg.height) / scale)
         pin(image: cg, pointSize: pointSize)
         return true
+    }
+
+    /// 贴图落点所在屏幕的倍率：多屏倍率不同时，不能一律按主屏算
+    static func backingScale(at point: CGPoint) -> CGFloat {
+        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
+        return screen?.backingScaleFactor ?? 2
     }
 
     // MARK: - 关闭 / 隐藏

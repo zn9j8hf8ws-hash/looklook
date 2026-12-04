@@ -99,4 +99,4 @@
 | 隐藏/显示贴图 | **已移除** | 用户要求（D-042） |
 | `docs/P3_IMPLEMENTATION_REPORT.md` | **DONE** | — |
 
-**P3 = CODE COMPLETE，未过门禁**：缺跨 Space、全屏应用之上、跨屏三项真机证据；`.text`/`.file` 内容视图未做。tag `p3-pin-core`（基础能力）、`p3-code-complete`（含文件入口与报告）。
+**P3 = PASS**（2026-12-04）。跨 Space 跟随、全屏应用之上经用户真机验收通过；跨显示器因无外接屏，用户明确本轮不测，记 N/A 并入多屏阶段。`.text`/`.file` 内容视图未做，不属 §6 退出条件。tag `p3-pin-core`、`p3-code-complete`、`p3-done`。
