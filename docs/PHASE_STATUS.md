@@ -173,6 +173,7 @@
 | 整屏采集 + GPU 裁剪（弃用 sourceRect） | **DONE** | 抽帧落位正确；D-058 |
 | 自动存 `~/Movies` + Finder 选中 | **DONE** | `--selftest-record-flow` PASS |
 | 菜单入口「录制屏幕区域…」 | **CODE COMPLETE** | 待真机验收 |
+| 截图工具条「录屏」按钮 | **DONE** | 点击结束截图并进录屏选区；`ToolbarActionTests` 3 项；D-064 |
 | 音频：系统声音 + 麦克风，双开关 | **DONE** | 双轨峰值 0.198 / 0.294；`record-audio.md` |
 | 系统声音按应用过滤 | **未做** | 现在是整机混音 |
 | 鼠标指针入镜（可关） | **DONE** | `showsCursor`，默认开 |
@@ -182,6 +183,6 @@
 | GIF 导出 | **未做** | 后续增量 |
 | 录制快捷键 | **未做** | 后续增量 |
 
-全量单测 **110 项通过**。
+全量单测 **113 项通过**。
 
 **P6 第一~四切片 = CODE COMPLETE，待真机验收**（清单见 `P6_IMPLEMENTATION_REPORT.md` §6）。tag `p6-slice4`。
