@@ -1105,6 +1105,7 @@ final class CaptureSession {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         Log.ocr.info("copy selection: chars=\(text.count, privacy: .public)")
+        flashCopyFeedback(text)
     }
 
     private func copyAllOCRText() {
@@ -1114,6 +1115,18 @@ final class CaptureSession {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         Log.ocr.info("copy all: chars=\(text.count, privacy: .public)")
+        flashCopyFeedback(text)
+    }
+
+    /// 复制成功的即时反馈：鼠标旁一个小气泡 +（按设置）系统提示音。
+    /// 只报字符数，不把复制内容写回界面或日志。
+    private func flashCopyFeedback(_ text: String) {
+        let count = text.count
+        let message = count == 0 ? "已复制" : "已复制 \(count) 个字符"
+        statusHUD().show(message, near: NSEvent.mouseLocation, autoHide: 1.2)
+        if settings.capture.playSoundOnCopy {
+            NSSound(named: "Tink")?.play()
+        }
     }
 
     private func pinOCRText() {
@@ -1156,6 +1169,7 @@ final class CaptureSession {
             guard let text = self?.ocrPanel?.textView?.string, !text.isEmpty else { return }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            self?.flashCopyFeedback(text)
         }
         panel.onCopySelection = { [weak self] in
             guard let view = self?.ocrPanel?.textView else { return }
@@ -1163,6 +1177,7 @@ final class CaptureSession {
             guard range.length > 0, let text = (view.string as NSString?)?.substring(with: range) else { return }
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
+            self?.flashCopyFeedback(text)
         }
         panel.onSelectAll = { [weak self] in
             self?.ocrPanel?.textView?.selectAll(nil)
