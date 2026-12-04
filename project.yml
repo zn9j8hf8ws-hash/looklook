@@ -44,6 +44,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSMinimumSystemVersion: "14.0"
         LSUIElement: true
+        NSMicrophoneUsageDescription: looklook 需要麦克风权限，才能把解说声录进屏幕录制。
         NSSupportsAutomaticTermination: false
         NSSupportsSuddenTermination: false
         NSHighResolutionCapable: true

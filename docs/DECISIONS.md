@@ -403,3 +403,11 @@ Snipaste 的粗细控件是**一个圆点**，直径就是当前线宽，不需�
 HUD 是独立置顶面板，`windowNumber` 交给 `SCContentFilter(excludingWindows:)` 排除，保证控制条不入镜。成品不弹保存面板，直接写 `~/Movies/looklook_yyyyMMdd_HHmmss.mp4` 并在 Finder 中选中；用户点「丢弃」才删文件（录制中文件写在同路径，取消即删）。
 
 理由：录屏是高频短动作，每次弹面板打断节奏；先落盘再让用户决定去留，比先问路径更省事。
+
+## D-060 录屏音频双轨独立开关，麦克风走独立采集会话（2026-12-04）
+
+系统声音用 ScreenCaptureKit 的 `capturesAudio`，麦克风用独立的 `AVCaptureSession`，各写一条 AAC 轨。不用 SCK 的 `captureMicrophone`，是因为它把麦克风混进系统声音那一路，做不到「只要麦克风、不要系统声」。
+
+默认系统声音开、麦克风关：录屏多半要演示声，麦克风涉及隐私且会和系统声叠成回声。麦克风未授权时静默降级成只录系统声音，只记日志不打断录制。
+
+关键坑：`AVCaptureAudioDataOutput.setSampleBufferDelegate` 是弱引用，delegate 必须被长生命周期对象强引用，否则「会话在跑、连接正常、零帧到达」。

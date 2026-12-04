@@ -22,6 +22,8 @@ final class RecordingController {
     private var isBusy = false
     private var testCompletion: ((URL?) -> Void)?
     private var autoReveal = true
+    private var audioSetup = RecordingSession.AudioSetup()
+    private static var didWarnMicrophone = false
 
     private init() {}
 
@@ -36,6 +38,46 @@ final class RecordingController {
             PermissionManager.presentScreenRecordingAlert()
             return
         }
+        resolveAudio { [weak self] setup in
+            guard let self else { return }
+            self.audioSetup = setup
+            self.beginPicking()
+        }
+    }
+
+    /// 麦克风是否真的可用要按授权结果定；拒绝就静默降级成只录系统声音
+    private func resolveAudio(completion: @escaping (RecordingSession.AudioSetup) -> Void) {
+        let settings = SettingsStore.shared.settings.recording
+        var setup = RecordingSession.AudioSetup(system: settings.systemAudio, microphone: settings.microphone)
+        guard setup.microphone else { return completion(setup) }
+
+        switch MicrophoneCapture.authorizationStatus {
+        case .authorized:
+            completion(setup)
+        case .notDetermined:
+            MicrophoneCapture.requestAccess { granted in
+                Task { @MainActor in
+                    if !granted {
+                        setup.microphone = false
+                        self.warnMicrophoneOnce()
+                    }
+                    completion(setup)
+                }
+            }
+        default:
+            setup.microphone = false
+            warnMicrophoneOnce()
+            completion(setup)
+        }
+    }
+
+    private func warnMicrophoneOnce() {
+        guard !Self.didWarnMicrophone else { return }
+        Self.didWarnMicrophone = true
+        Log.capture.info("microphone denied, recording without it")
+    }
+
+    private func beginPicking() {
         let picker = RecordRegionPicker()
         picker.onConfirm = { [weak self] rect in
             self?.picker = nil
@@ -101,7 +143,8 @@ final class RecordingController {
                 let geometry = ScreenGeometry(primaryHeight: NSScreen.screens.first?.frame.height ?? display.frame.maxY)
                 let appKitPoint = geometry.appKitPoint(fromQuartz: point)
                 let screen = NSScreen.screens.first { $0.frame.contains(appKitPoint) }
-                let session = RecordingSession(region: self.region, display: display, outputURL: url)
+                let session = RecordingSession(region: self.region, display: display, outputURL: url,
+                                               audio: self.audioSetup)
                 session.scale = screen?.backingScaleFactor ?? 2
                 try await session.start(excluding: [CGWindowID(hud.windowNumber)])
                 self.session = session
@@ -109,7 +152,7 @@ final class RecordingController {
                 self.pausedTotal = 0
                 self.pausedAt = nil
                 self.startTimer()
-                Log.capture.info("recording started: \(Int(self.region.width))x\(Int(self.region.height))")
+                Log.capture.info("recording started: \(Int(self.region.width))x\(Int(self.region.height)) audio=sys\(self.audioSetup.system ? 1 : 0)mic\(self.audioSetup.microphone ? 1 : 0)")
             } catch {
                 hud.orderOut(nil)
                 self.hud = nil

@@ -5,6 +5,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
     private var clickThroughItem: NSMenuItem?
+    private var systemAudioItemRef: NSMenuItem?
+    private var microphoneItemRef: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -45,6 +47,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let recordItem = NSMenuItem(title: "录制屏幕区域…", action: #selector(recordRegion), keyEquivalent: "")
         recordItem.target = self
         menu.addItem(recordItem)
+
+        let soundRoot = NSMenuItem(title: "录制声音", action: nil, keyEquivalent: "")
+        let soundMenu = NSMenu()
+        let systemAudioItem = NSMenuItem(title: "系统声音", action: #selector(toggleSystemAudio), keyEquivalent: "")
+        systemAudioItem.target = self
+        systemAudioItem.state = SettingsStore.shared.settings.recording.systemAudio ? .on : .off
+        soundMenu.addItem(systemAudioItem)
+        let micItem = NSMenuItem(title: "麦克风", action: #selector(toggleMicrophone), keyEquivalent: "")
+        micItem.target = self
+        micItem.state = SettingsStore.shared.settings.recording.microphone ? .on : .off
+        soundMenu.addItem(micItem)
+        soundRoot.submenu = soundMenu
+        menu.addItem(soundRoot)
+        systemAudioItemRef = systemAudioItem
+        microphoneItemRef = micItem
 
         menu.addItem(.separator())
 
@@ -122,6 +139,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func togglePinClickThrough() {
         PinManager.shared.toggleClickThrough()
         clickThroughItem?.state = PinManager.shared.isClickThrough ? .on : .off
+    }
+
+    @objc private func toggleSystemAudio() {
+        SettingsStore.shared.update { $0.recording.systemAudio.toggle() }
+        systemAudioItemRef?.state = SettingsStore.shared.settings.recording.systemAudio ? .on : .off
+    }
+
+    @objc private func toggleMicrophone() {
+        let turningOn = !SettingsStore.shared.settings.recording.microphone
+        SettingsStore.shared.update { $0.recording.microphone = turningOn }
+        microphoneItemRef?.state = turningOn ? .on : .off
+        guard turningOn else { return }
+        switch MicrophoneCapture.authorizationStatus {
+        case .authorized:
+            break
+        case .notDetermined:
+            MicrophoneCapture.requestAccess { granted in
+                guard !granted else { return }
+                SettingsStore.shared.update { $0.recording.microphone = false }
+                self.microphoneItemRef?.state = .off
+                self.presentMicrophoneAlert()
+            }
+        default:
+            SettingsStore.shared.update { $0.recording.microphone = false }
+            microphoneItemRef?.state = .off
+            presentMicrophoneAlert()
+        }
+    }
+
+    private func presentMicrophoneAlert() {
+        let alert = NSAlert()
+        alert.messageText = "麦克风没有授权"
+        alert.informativeText = "已保持关闭麦克风。要录解说声，请到系统设置 → 隐私与安全性 → 麦克风里勾选 looklook。"
+        alert.addButton(withTitle: "打开系统设置")
+        alert.addButton(withTitle: "好")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+        }
     }
 
     @objc private func recordRegion() {

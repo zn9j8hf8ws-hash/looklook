@@ -3,11 +3,32 @@ import Foundation
 // MARK: - 配置模型（P1 只落当前阶段真正用到的字段；P8 再补全，未用字段不提前造）
 
 struct AppSettings: Codable, Equatable {
-    var schemaVersion: Int = 3
+    var schemaVersion: Int = 4
     var general: GeneralSettings = .init()
     var toolbar: ToolbarSettings = .init()
     var capture: CaptureSettings = .init()
     var output: OutputSettings = .init()
+    var recording: RecordingSettings = .init()
+
+    init() {}
+
+    /// 老配置文件没有 recording 字段，用 decodeIfPresent 补默认值，避免整份配置被当成损坏
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 4
+        general = try container.decodeIfPresent(GeneralSettings.self, forKey: .general) ?? .init()
+        toolbar = try container.decodeIfPresent(ToolbarSettings.self, forKey: .toolbar) ?? .init()
+        capture = try container.decodeIfPresent(CaptureSettings.self, forKey: .capture) ?? .init()
+        output = try container.decodeIfPresent(OutputSettings.self, forKey: .output) ?? .init()
+        recording = try container.decodeIfPresent(RecordingSettings.self, forKey: .recording) ?? .init()
+    }
+}
+
+struct RecordingSettings: Codable, Equatable {
+    /// 系统声音默认开：录屏多半是给人看演示，没声音价值打折
+    var systemAudio: Bool = true
+    /// 麦克风默认关：涉及隐私，且会和系统声音叠成回声
+    var microphone: Bool = false
 }
 
 struct GeneralSettings: Codable, Equatable {
