@@ -1,11 +1,13 @@
 import AppKit
 
-/// 单块显示器上的冻结画面 + 选区绘制。事件一律换算成 quartz 全局点后交给 CaptureSession。
+/// 单块显示器上的冻结画面 + 选区 + 标注绘制。事件一律换算成 quartz 全局点后交给 CaptureSession。
 final class SelectionOverlayView: NSView {
 
     weak var session: CaptureSession?
     private let captured: CapturedDisplay
     private var trackingAreaRef: NSTrackingArea?
+    private var textEditor: AnnotationTextView?
+    private var editingObjectID: UUID?
 
     init(frame: NSRect, captured: CapturedDisplay, session: CaptureSession) {
         self.captured = captured
@@ -20,7 +22,12 @@ final class SelectionOverlayView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .crosshair)
+        addCursorRect(bounds, cursor: cursorForCurrentState())
+    }
+
+    private func cursorForCurrentState() -> NSCursor {
+        guard let session else { return .crosshair }
+        return session.currentTool == .select && session.document.selectedID != nil ? .arrow : .crosshair
     }
 
     override func updateTrackingAreas() {
@@ -32,6 +39,25 @@ final class SelectionOverlayView: NSView {
                                   userInfo: nil)
         addTrackingArea(area)
         trackingAreaRef = area
+    }
+
+    // MARK: - 坐标换算
+
+    /// 画布 (0,0) 在本视图中的位置（AppKit，y 向上）
+    private var canvasOrigin: CGPoint {
+        guard let session, let window, let selection = session.selection else { return .zero }
+        let global = session.geometry.appKitRect(fromQuartz: selection)
+        return CGPoint(x: global.minX - window.frame.minX,
+                       y: global.maxY - window.frame.minY)
+    }
+
+    private func localRect(_ quartz: CGRect) -> CGRect {
+        guard let session, let window else { return .zero }
+        let global = session.geometry.appKitRect(fromQuartz: quartz)
+        return CGRect(x: global.minX - window.frame.minX,
+                      y: global.minY - window.frame.minY,
+                      width: global.width,
+                      height: global.height)
     }
 
     // MARK: - 绘制
@@ -72,31 +98,65 @@ final class SelectionOverlayView: NSView {
         let local = localRect(selection)
         guard !local.isEmpty else { return }
 
-        // 选区边框：对齐参考图的蓝色描边
-        Theme.selectionBlue.setStroke()
-        let border = NSBezierPath(rect: local.insetBy(dx: Theme.selectionBorderWidth / 2,
-                                                      dy: Theme.selectionBorderWidth / 2))
-        border.lineWidth = Theme.selectionBorderWidth
-        border.stroke()
-
-        if session.showAnchors {
-            drawAnchors(in: local, context: context)
+        // 标注内容（裁剪在选区内）
+        context.saveGState()
+        context.clip(to: local)
+        let sourceScale = bounds.width > 0 ? CGFloat(captured.image.width) / bounds.width : 1
+        for object in session.document.objects {
+            AnnotationPreviewDrawer.draw(object,
+                                         in: context,
+                                         canvasOrigin: canvasOrigin,
+                                         sourceImage: captured.image,
+                                         sourceScale: sourceScale)
         }
+        context.restoreGState()
 
-        if session.showSizeHint {
-            drawSizeHint(for: selection, near: local)
+        if session.currentTool == .select {
+            if let object = session.document.selectedObject {
+                drawObjectSelection(object)
+            }
+            Theme.selectionBlue.setStroke()
+            let border = NSBezierPath(rect: local.insetBy(dx: Theme.selectionBorderWidth / 2,
+                                                          dy: Theme.selectionBorderWidth / 2))
+            border.lineWidth = Theme.selectionBorderWidth
+            border.stroke()
+
+            if session.showAnchors {
+                drawAnchors(in: local, diameter: Theme.anchorDiameter)
+            }
+            if session.showSizeHint {
+                drawSizeHint(for: selection, near: local)
+            }
+        } else {
+            Theme.selectionBlue.withAlphaComponent(0.55).setStroke()
+            let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
+            border.lineWidth = 1
+            border.stroke()
         }
     }
 
-    private func drawAnchors(in rect: CGRect, context: CGContext) {
-        let size = Theme.anchorDiameter
+    private func drawObjectSelection(_ object: AnnotationObject) {
+        let rect = AnnotationPreviewDrawer.viewRect(object.rect, canvasOrigin: canvasOrigin)
+        guard !rect.isNull else { return }
+        Theme.selectionBlue.withAlphaComponent(0.95).setStroke()
+        let path = NSBezierPath(rect: rect.insetBy(dx: -1, dy: -1))
+        path.lineWidth = 1
+        path.setLineDash([4, 3], count: 2, phase: 0)
+        path.stroke()
+
+        guard object.tool == .rect || object.tool == .mosaic || object.tool == .text else { return }
+        drawAnchors(in: rect, diameter: 6)
+    }
+
+    private func drawAnchors(in rect: CGRect, diameter: CGFloat) {
         let points: [CGPoint] = [
             CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
             CGPoint(x: rect.minX, y: rect.midY), CGPoint(x: rect.maxX, y: rect.midY),
             CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)
         ]
         for point in points {
-            let handle = CGRect(x: point.x - size / 2, y: point.y - size / 2, width: size, height: size)
+            let handle = CGRect(x: point.x - diameter / 2, y: point.y - diameter / 2,
+                                width: diameter, height: diameter)
             let dot = NSBezierPath(ovalIn: handle.insetBy(dx: Theme.anchorStrokeWidth / 2,
                                                           dy: Theme.anchorStrokeWidth / 2))
             Theme.selectionBlue.setFill()
@@ -135,14 +195,52 @@ final class SelectionOverlayView: NSView {
                                 withAttributes: attributes)
     }
 
-    /// quartz 全局矩形 → 本视图局部坐标（AppKit，y 向上）
-    private func localRect(_ quartz: CGRect) -> CGRect {
-        guard let session, let window else { return .zero }
-        let global = session.geometry.appKitRect(fromQuartz: quartz)
-        return CGRect(x: global.minX - window.frame.minX,
-                      y: global.minY - window.frame.minY,
-                      width: global.width,
-                      height: global.height)
+    // MARK: - 文字编辑
+
+    func beginTextEditing(objectID: UUID, canvasRect: CGRect) {
+        endTextEditing(commit: true)
+        guard let session,
+              let object = session.document.objects.first(where: { $0.id == objectID }) else { return }
+
+        let rect = AnnotationPreviewDrawer.viewRect(canvasRect, canvasOrigin: canvasOrigin)
+        let editorFrame = CGRect(x: rect.minX,
+                                 y: rect.minY,
+                                 width: max(rect.width, 80),
+                                 height: max(rect.height, object.style.fontSize * 1.6))
+        let editor = AnnotationTextView(frame: editorFrame)
+        editor.string = object.text ?? ""
+        editor.font = object.style.monospaced
+            ? NSFont.monospacedSystemFont(ofSize: object.style.fontSize, weight: object.style.bold ? .bold : .regular)
+            : NSFont.systemFont(ofSize: object.style.fontSize, weight: object.style.bold ? .bold : .regular)
+        editor.textColor = NSColor(srgbRed: CGFloat(object.style.color.red),
+                                   green: CGFloat(object.style.color.green),
+                                   blue: CGFloat(object.style.color.blue),
+                                   alpha: 1)
+        editor.drawsBackground = false
+        editor.isRichText = false
+        editor.allowsUndo = true
+        editor.textContainerInset = NSSize(width: 2, height: 1)
+        editor.onCommit = { [weak self] in self?.endTextEditing(commit: true) }
+        editor.onCancel = { [weak self] in self?.endTextEditing(commit: true) }
+        addSubview(editor)
+        window?.makeFirstResponder(editor)
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        textEditor = editor
+        editingObjectID = objectID
+    }
+
+    func endTextEditing(commit: Bool) {
+        guard let editor = textEditor else { return }
+        let text = editor.string
+        let id = editingObjectID
+        textEditor = nil
+        editingObjectID = nil
+        editor.removeFromSuperview()
+        window?.makeFirstResponder(self)
+        if let id, commit {
+            session?.commitText(objectID: id, text: text)
+        }
+        needsDisplay = true
     }
 
     // MARK: - 事件
@@ -154,7 +252,9 @@ final class SelectionOverlayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        if textEditor != nil { endTextEditing(commit: true) }
         session?.handleMouseDown(at: currentQuartzPoint(), clickCount: event.clickCount)
+        window?.invalidateCursorRects(for: self)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -163,6 +263,7 @@ final class SelectionOverlayView: NSView {
 
     override func mouseUp(with event: NSEvent) {
         session?.handleMouseUp(at: currentQuartzPoint())
+        window?.invalidateCursorRects(for: self)
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -174,5 +275,28 @@ final class SelectionOverlayView: NSView {
             super.keyDown(with: event)
             return
         }
+    }
+}
+
+/// 覆盖层里的原生文字输入框：无背景、Esc 结束编辑、⌘Return 结束编辑。
+final class AnnotationTextView: NSTextView {
+
+    var onCommit: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onCancel?()
+            return
+        }
+        if event.keyCode == 36 && event.modifierFlags.contains(.command) {
+            onCommit?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
     }
 }

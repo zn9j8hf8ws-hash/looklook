@@ -1,0 +1,239 @@
+import AppKit
+import XCTest
+@testable import looklook
+
+final class AnnotationDocumentTests: XCTestCase {
+
+    private func makeDocument(size: CGSize = CGSize(width: 200, height: 100)) -> AnnotationDocument {
+        AnnotationDocument(canvasSize: size)
+    }
+
+    private func makeRect(x: CGFloat = 10, y: CGFloat = 10) -> AnnotationObject {
+        AnnotationObject(tool: .rect,
+                         rect: CGRect(x: x, y: y, width: 40, height: 30),
+                         style: AnnotationStyle.default(for: .rect))
+    }
+
+    func testAddAndUndoRedo() {
+        let document = makeDocument()
+        document.add(makeRect())
+        XCTAssertEqual(document.objects.count, 1)
+        XCTAssertTrue(document.canUndo)
+
+        XCTAssertTrue(document.undo())
+        XCTAssertEqual(document.objects.count, 0)
+        XCTAssertTrue(document.canRedo)
+
+        XCTAssertTrue(document.redo())
+        XCTAssertEqual(document.objects.count, 1)
+    }
+
+    func testUndoRespectsLimit() {
+        let document = AnnotationDocument(canvasSize: CGSize(width: 100, height: 100), undoLimit: 30)
+        for index in 0..<45 {
+            document.add(makeRect(x: CGFloat(index)))
+        }
+        XCTAssertEqual(document.objects.count, 45)
+        XCTAssertEqual(document.undoDepth, 30)
+    }
+
+    func testMutationBatchingPushesSingleSnapshot() {
+        let document = makeDocument()
+        let id = document.add(makeRect())
+        document.beginMutation()
+        for offset in 0..<20 {
+            var object = document.objects[0]
+            object.rect.origin.x = CGFloat(offset)
+            document.update(object)
+        }
+        XCTAssertEqual(document.objects[0].rect.origin.x, 19)
+        document.undo()
+        XCTAssertEqual(document.objects[0].id, id)
+        XCTAssertEqual(document.objects[0].rect.origin.x, 10)
+    }
+
+    func testRemoveSelected() {
+        let document = makeDocument()
+        document.add(makeRect())
+        document.select(document.objects[0].id)
+        document.removeSelected()
+        XCTAssertTrue(document.objects.isEmpty)
+        XCTAssertFalse(document.canRedo) // 新增变更会清空重做栈
+        XCTAssertTrue(document.undo())
+        XCTAssertEqual(document.objects.count, 1)
+    }
+
+    func testHitTestPicksTopmost() {
+        let document = makeDocument()
+        let first = AnnotationObject(tool: .rect,
+                                     rect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                     style: AnnotationStyle.default(for: .rect))
+        let second = AnnotationObject(tool: .rect,
+                                      rect: CGRect(x: 20, y: 20, width: 30, height: 30),
+                                      style: AnnotationStyle.default(for: .rect))
+        document.add(first)
+        document.add(second)
+
+        let hit = document.object(at: CGPoint(x: 25, y: 25))
+        XCTAssertEqual(hit?.id, second.id)
+    }
+
+    func testPenHitTestFollowsPath() {
+        let pen = AnnotationObject(tool: .pen,
+                                   rect: CGRect(x: 0, y: 0, width: 100, height: 100),
+                                   points: [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 100)],
+                                   style: AnnotationStyle.default(for: .pen))
+        XCTAssertTrue(pen.hitTest(CGPoint(x: 50, y: 50), tolerance: 2))
+        XCTAssertFalse(pen.hitTest(CGPoint(x: 50, y: 10), tolerance: 2))
+    }
+
+    func testDegenerateObjectsDetected() {
+        XCTAssertTrue(AnnotationObject(tool: .text,
+                                       rect: CGRect(x: 0, y: 0, width: 10, height: 10),
+                                       text: "   ",
+                                       style: AnnotationStyle.default(for: .text)).isDegenerate)
+        XCTAssertTrue(AnnotationObject(tool: .rect,
+                                       rect: CGRect(x: 0, y: 0, width: 1, height: 1),
+                                       style: AnnotationStyle.default(for: .rect)).isDegenerate)
+    }
+}
+
+final class AnnotationRendererTests: XCTestCase {
+
+    private let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+    private func makeBase(width: Int = 20, height: Int = 20) -> CGImage? {
+        guard let context = CGContext(data: nil, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return nil
+        }
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        // y 向上的上下文里，(0, height-10) 是画面左上角
+        context.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: height - 10, width: 10, height: 10))
+        return context.makeImage()
+    }
+
+    /// 取「从顶部数第 y 行、第 x 列」的像素
+    private func pixel(_ image: CGImage, x: Int, y: Int) -> (r: Int, g: Int, b: Int) {
+        var data = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &data, width: 1, height: 1,
+                                      bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return (-1, -1, -1)
+        }
+        context.translateBy(x: -CGFloat(x), y: -CGFloat(image.height - 1 - y))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (Int(data[0]), Int(data[1]), Int(data[2]))
+    }
+
+    func testBaseOrientationIsPreserved() throws {
+        let base = try XCTUnwrap(makeBase())
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: base,
+                                                              canvasSize: CGSize(width: 20, height: 20),
+                                                              objects: [],
+                                                              scale: 1))
+        let topLeft = pixel(rendered, x: 2, y: 2)
+        XCTAssertGreaterThan(topLeft.r, 200)
+        XCTAssertLessThan(topLeft.g, 60)
+
+        let bottomRight = pixel(rendered, x: 15, y: 15)
+        XCTAssertGreaterThan(bottomRight.g, 200)
+    }
+
+    func testFilledRectLandsAtCanvasTopLeft() throws {
+        let base = try XCTUnwrap(makeBase())
+        var style = AnnotationStyle.default(for: .rect)
+        style.filled = true
+        style.color = RGBAColor(red: 0, green: 0, blue: 1, alpha: 1)
+        let object = AnnotationObject(tool: .rect,
+                                      rect: CGRect(x: 0, y: 12, width: 5, height: 5),
+                                      style: style)
+
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: base,
+                                                              canvasSize: CGSize(width: 20, height: 20),
+                                                              objects: [object],
+                                                              scale: 1))
+        // 画布 y=12 属于下半部分；翻转错了就会跑到上半部分
+        let lower = pixel(rendered, x: 2, y: 14)
+        XCTAssertGreaterThan(lower.b, 200)
+        XCTAssertLessThan(lower.r, 60)
+
+        let upper = pixel(rendered, x: 2, y: 4)
+        XCTAssertGreaterThan(upper.r, 200)
+    }
+
+    func testRenderRespectsScale() throws {
+        let base = try XCTUnwrap(makeBase())
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: base,
+                                                              canvasSize: CGSize(width: 20, height: 20),
+                                                              objects: [],
+                                                              scale: 2))
+        XCTAssertEqual(rendered.width, 40)
+        XCTAssertEqual(rendered.height, 40)
+    }
+
+    func testSolidMosaicCoversRegion() throws {
+        let base = try XCTUnwrap(makeBase())
+        var style = AnnotationStyle.default(for: .mosaic)
+        style.mosaicMode = .solid
+        style.color = RGBAColor(red: 0, green: 0.6, blue: 0, alpha: 1)
+        let object = AnnotationObject(tool: .mosaic,
+                                      rect: CGRect(x: 10, y: 10, width: 8, height: 8),
+                                      style: style)
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: base,
+                                                              canvasSize: CGSize(width: 20, height: 20),
+                                                              objects: [object],
+                                                              scale: 1))
+        let inside = pixel(rendered, x: 14, y: 14)
+        XCTAssertLessThan(inside.r, 80)
+        XCTAssertGreaterThan(inside.g, 100)
+    }
+
+    /// 回归：2x 渲染时标注也要按比例放大，不能画在「点」坐标上偏到左上角。
+    func testRectScalesWithRetinaScale() throws {
+        let base = try XCTUnwrap(makeBase(width: 40, height: 40))
+        var style = AnnotationStyle.default(for: .rect)
+        style.color = RGBAColor(red: 1, green: 0, blue: 0, alpha: 1)
+        style.filled = true
+        let object = AnnotationObject(tool: .rect,
+                                      rect: CGRect(x: 10, y: 10, width: 20, height: 20),
+                                      style: style)
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: base,
+                                                              canvasSize: CGSize(width: 40, height: 40),
+                                                              objects: [object],
+                                                              scale: 2))
+        XCTAssertEqual(rendered.width, 80)
+        let inside = pixel(rendered, x: 55, y: 55)
+        XCTAssertGreaterThan(inside.r, 200)
+        XCTAssertLessThan(inside.g, 60)
+        let outside = pixel(rendered, x: 70, y: 70)
+        XCTAssertGreaterThan(outside.g, 200)
+    }
+
+    func testTextRendersVisiblePixels() throws {
+        let base = try XCTUnwrap(makeBase())
+        var style = AnnotationStyle.default(for: .text)
+        style.color = RGBAColor(red: 0, green: 0, blue: 0, alpha: 1)
+        style.fontSize = 12
+        let object = AnnotationObject(tool: .text,
+                                      rect: CGRect(x: 0, y: 0, width: 20, height: 20),
+                                      text: "AB",
+                                      style: style)
+        let rendered = try XCTUnwrap(AnnotationRenderer.render(base: base,
+                                                              canvasSize: CGSize(width: 20, height: 20),
+                                                              objects: [object],
+                                                              scale: 1))
+        var darkPixels = 0
+        for x in 0..<20 {
+            for y in 10..<20 where pixel(rendered, x: x, y: y).r < 128 {
+                darkPixels += 1
+            }
+        }
+        XCTAssertGreaterThan(darkPixels, 0, "文字区域应有可见像素")
+    }
+}

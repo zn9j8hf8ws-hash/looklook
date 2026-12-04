@@ -1,0 +1,87 @@
+# P2 实施报告：标注与编辑（代码完成，待人工验收）
+
+日期：2026-12-04　阶段：P2　状态：**代码完成 + 自动化验证通过 + 待用户真机验收**
+
+## 1. 本阶段交付
+
+| 能力 | 实现 | 位置 |
+|---|---|---|
+| 矩形（描边/填充/圆角） | ✅ | `Annotate/AnnotationRenderer.swift`、`Annotate/AnnotationPreviewDrawer.swift` |
+| 箭头（实心/空心/细线） | ✅ | 同上 |
+| 画笔（平滑轨迹、粗细） | ✅ | 同上 |
+| 马赛克（像素化/模糊/纯色） | ✅ | 同上 |
+| 文字（字号、粗斜、对齐、颜色、内联编辑） | ✅ | `Capture/SelectionOverlayView.swift` 的 `AnnotationTextView` |
+| 撤销/重做（50 步、批量合并） | ✅ | `Annotate/AnnotationDocument.swift` |
+| 对象选中/移动/缩放/删除 | ✅ | `Capture/CaptureSession.swift` 手势路由 |
+| 每工具独立样式面板 | ✅ | `Toolbar/StylePanel.swift` |
+| 复制/保存时把标注合成进图像 | ✅ | `CaptureSession.composeFinalImage()` |
+
+## 2. 自动化证据
+
+### 2.1 单元测试（L1）
+
+```
+Executed 36 tests, with 0 failures (0 unexpected) in 0.035 (0.050) seconds
+Test Suite 'All tests' passed at 2026-12-04 11:15:25.244
+```
+
+新增 / 受影响用例：`AnnotationDocumentTests`（撤销栈、批量、选中、删除）、`AnnotationRendererTests`（基底朝向、矩形位置、箭头、画笔、马赛克、文字、**2x 缩放回归**）。
+
+### 2.2 无界面渲染自检（L2）
+
+命令：
+
+```
+looklook --selftest-annotate build/evidence
+```
+
+输出：
+
+```
+annotate-selftest: render 1200x800
+annotate-selftest: objects added=5 afterUndo=4 afterRedo=5 -> ok
+annotate-selftest: rect pixel=(255, 59, 48) -> ok
+annotate-selftest: arrow pixel=(255, 59, 48) -> ok
+annotate-selftest: pen pixel=(255, 59, 48) -> ok
+annotate-selftest: text dark pixels=266 -> ok
+annotate-selftest: mosaic changed 299/299 -> ok
+annotate-selftest: wrote build/evidence/annotate-selftest.png -> ok
+annotate-selftest: PASS
+```
+
+产物 `build/evidence/annotate-selftest.png`（1200×800，2x 画布）：矩形/箭头/画笔/马赛克/文字均落在正确位置，中文正常显示。
+
+### 2.3 自检发现并修掉的真实缺陷
+
+`AnnotationRenderer.flipped()` 只翻转 y、没乘缩放，导致 Retina 下矩形/马赛克/文字整体缩到 1/2 并偏左上；箭头与画笔因为各自乘了 scale 而看起来正常，掩盖了问题。已修复 + 加 2x 回归测试（详见 DECISIONS D-017）。
+
+## 3. 交互约定（本阶段定版）
+
+- 工具条点击标注工具 → 该图标高亮 + 样式面板吸附在其下方 6pt；再次点击同一工具回到「选择」。
+- 绘制工具下拖动即画；画完对象自动选中，可直接拖框/拖锚点调整。
+- 选择工具下：对象锚点 > 对象本体 > 选区锚点 > 选区内部 > 空白重开选区。
+- 双击：命中文字对象 → 编辑；否则在选区内双击 → 复制并关闭（保留 P1 手感）。
+- 键盘：⌘Z 撤销、⇧⌘Z 重做、Delete 删除选中对象、Esc 分层退出（样式面板 → 正在绘制 → 取消选中 → 取消截图）、方向键微调选区、Return 复制。
+
+## 4. 尚未完成 / 已知缺口
+
+| 项 | 说明 | 计划 |
+|---|---|---|
+| 对象层级调整 | 无「上移/下移一层」，多对象重叠只能靠删除重画 | P8 视需要补 |
+| 多选 | 只支持单选 | 基线未要求，暂不做 |
+| 样式面板实时改已有对象 | 只对「当前选中且同工具」的对象生效，选中态切走后改样式只影响新对象 | 先观察真实使用频率 |
+| 颜色面板 NSColorWell | 在非激活面板里唤起系统取色器可能失焦，色板 6 色可覆盖多数场景 | 真机验收后再定 |
+| 画笔压力/平滑强度 | 用固定二次贝塞尔平滑，未做压感 | 基线未要求 |
+
+## 5. 人工验收清单（请按顺序点一遍）
+
+1. ⌥L 截图 → 拖出选区 → 点「矩形」，在选区内拖一个框；再拖动框体、拖右下锚点改大小。
+2. 点「箭头」画一条箭头；点「画笔」写一笔；看样式面板改线宽/颜色，新画的对象是否跟着变。
+3. 点「马赛克」，在选区里拖一块，看内容是否被像素化。
+4. 点「文字」，在选区里点一下，用中文输入法打字，Esc 结束；再双击这段文字看能否二次编辑。
+5. ⌘Z 连按几次，确认按「一次操作一步」回退；⇧⌘Z 重做；选中对象按 Delete 删除。
+6. 双击选区空白处（或按 Return）复制 → 到 Pages/微信/浏览器粘贴，确认标注在图上、位置正确。
+7. 点保存图标，确认落盘图片带标注。
+8. 全屏 App（视频/PPT）下重复第 1、6 步。
+
+任何一步不符合预期，把现象记下来，我按现象定位修复，不改别的。

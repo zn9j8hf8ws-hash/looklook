@@ -9,6 +9,7 @@ final class CaptureToolbarPanel: NSPanel {
 
     private let actions: [ToolbarAction]
     private let iconSize: CGFloat
+    private var buttons: [ToolbarAction: NSButton] = [:]
     var onAction: ((ToolbarAction) -> Void)?
 
     init(actions: [ToolbarAction], iconSize: CGFloat) {
@@ -81,7 +82,9 @@ final class CaptureToolbarPanel: NSPanel {
                 stack.addArrangedSubview(makeSeparator())
             }
             previousGroup = group
-            stack.addArrangedSubview(makeButton(for: action))
+            let button = makeButton(for: action)
+            buttons[action] = button
+            stack.addArrangedSubview(button)
         }
 
         effect.addSubview(stack)
@@ -109,6 +112,8 @@ final class CaptureToolbarPanel: NSPanel {
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
         button.contentTintColor = Theme.toolbarIconColor
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 5
         button.target = self
         button.action = #selector(buttonTapped(_:))
         button.tag = ToolbarAction.allCases.firstIndex(of: action) ?? 0
@@ -143,5 +148,23 @@ final class CaptureToolbarPanel: NSPanel {
     @objc private func buttonTapped(_ sender: NSButton) {
         guard sender.tag >= 0, sender.tag < ToolbarAction.allCases.count else { return }
         onAction?(ToolbarAction.allCases[sender.tag])
+    }
+
+    /// 当前工具高亮（不用文字标签，只换色与底色）
+    func updateActiveAction(_ action: ToolbarAction?) {
+        for (item, button) in buttons {
+            let active = item == action
+            button.contentTintColor = active ? Theme.selectionBlue : Theme.toolbarIconColor
+            button.layer?.backgroundColor = active
+                ? Theme.selectionBlue.withAlphaComponent(0.14).cgColor
+                : NSColor.clear.cgColor
+        }
+    }
+
+    /// 按钮在屏幕坐标中的位置，供样式面板吸附
+    func screenFrame(for action: ToolbarAction) -> CGRect? {
+        guard let button = buttons[action], let window = button.window else { return nil }
+        let inWindow = button.convert(button.bounds, to: nil)
+        return window.convertToScreen(inWindow)
     }
 }

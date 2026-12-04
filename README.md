@@ -59,3 +59,21 @@ project.yml        工程定义（真相源）
 - `docs/TECH_SPIKE_REPORT.md` 技术验证证据
 - `docs/DECISIONS.md` 技术决策记录
 - `docs/THIRD_PARTY_NOTICES.md` 依赖与许可证
+
+## 当前可用操作（P2）
+
+- ⌥L 触发截图；拖动框选，单击自动识别窗口。
+- 工具条：矩形 / 箭头 / 画笔 / 马赛克 / 文字 / 保存（滚动长截图、OCR、录屏、贴图仍置灰，未实现）。
+- 点标注工具 → 图标高亮，样式面板吸附在工具下方；再点一次回到「选择」。
+- 选择工具下拖动对象本体移动、拖锚点缩放；Delete 删除选中对象。
+- 文字：点「文字」后在选区点一下即可输入（支持中文输入法），Esc 结束；双击文字可再编辑。
+- ⌘Z / ⇧⌘Z 撤销重做；Esc 分层退出；Return 或双击选区空白处复制并关闭。
+- 复制/保存都会把标注合成进图像（Retina 按实际像素渲染）。
+
+自检：
+
+```
+looklook --selftest-capture /tmp/out.png      # 截图链路
+looklook --selftest-annotate build/evidence   # 标注渲染链路
+looklook --print-shortcut                     # 当前主快捷键
+```
