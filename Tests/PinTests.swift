@@ -130,6 +130,44 @@ final class PinManagerTests: XCTestCase {
         XCTAssertEqual(manager.count, 0)
     }
 
+    func testPinLocalImageFileAndResetScale() throws {
+        let manager = PinManager.shared
+        manager.closeAll()
+
+        // 造一张 200×100 的 PNG 落到临时目录
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let ctx = try XCTUnwrap(CGContext(data: nil, width: 200, height: 100,
+                                          bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(NSColor.systemRed.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+        let rep = NSBitmapImageRep(cgImage: try XCTUnwrap(ctx.makeImage()))
+        let data = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("pin-test-\(UUID().uuidString).png")
+        try data.write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let created = manager.pinImageFiles([url], at: CGPoint(x: 500, y: 500))
+        XCTAssertEqual(created, 1)
+        let pin = try XCTUnwrap(manager.pins.first)
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        XCTAssertEqual(pin.baseSize.width, 200 / scale, accuracy: 0.5, "像素要按屏幕倍率换成点")
+        XCTAssertEqual(pin.baseSize.height, 100 / scale, accuracy: 0.5)
+
+        pin.applyScale(2)
+        manager.resetAllScales()
+        XCTAssertEqual(pin.scale, 1, accuracy: 0.001)
+
+        // 非图片文件不产生贴图，也不能崩
+        let txt = FileManager.default.temporaryDirectory.appendingPathComponent("pin-test-\(UUID().uuidString).txt")
+        try "not an image".write(to: txt, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: txt) }
+        XCTAssertEqual(manager.pinImageFiles([txt]), 0)
+
+        manager.closeAll()
+        XCTAssertEqual(manager.count, 0)
+    }
+
     func testInvalidSizeIsRejected() throws {
         let image = try XCTUnwrap(makeImage())
         let manager = PinManager.shared

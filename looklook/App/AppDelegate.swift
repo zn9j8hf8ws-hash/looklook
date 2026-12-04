@@ -49,6 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pinClipboardItem = NSMenuItem(title: "贴剪贴板图片", action: #selector(pinClipboard), keyEquivalent: "")
         pinClipboardItem.target = self
         pinMenu.addItem(pinClipboardItem)
+        let pinFileItem = NSMenuItem(title: "贴图片文件…", action: #selector(pinImageFiles), keyEquivalent: "o")
+        pinFileItem.target = self
+        pinMenu.addItem(pinFileItem)
+        let resetScaleItem = NSMenuItem(title: "全部重置为 100%", action: #selector(resetPinScales), keyEquivalent: "")
+        resetScaleItem.target = self
+        pinMenu.addItem(resetScaleItem)
         let closePinsItem = NSMenuItem(title: "关闭全部贴图", action: #selector(closePins), keyEquivalent: "")
         closePinsItem.target = self
         pinMenu.addItem(closePinsItem)
@@ -89,6 +95,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func closePins() { PinManager.shared.closeAll() }
+
+    @objc private func resetPinScales() { PinManager.shared.resetAllScales() }
+
+    @objc private func pinImageFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .gif, .bmp, .webP]
+        panel.message = "选择要贴到屏幕上的图片"
+        guard panel.runModal() == .OK else { return }
+        let created = PinManager.shared.pinImageFiles(panel.urls)
+        if created == 0 {
+            let alert = NSAlert()
+            alert.messageText = "这些文件贴不出来"
+            alert.informativeText = "只支持常见位图格式（PNG / JPEG / HEIC / GIF 等）。"
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+        }
+    }
 
     @objc private func togglePinClickThrough() {
         PinManager.shared.toggleClickThrough()

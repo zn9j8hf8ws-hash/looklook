@@ -86,3 +86,17 @@
 | 标注合成进复制/保存 | **PASS** | 用户真机验收跨应用粘贴一致 |
 
 **P2 = PASS**，tag `p2-done`。解锁 P3。
+
+## P3 状态（2026-12-04）
+
+| 项目 | 状态 | 证据 |
+|---|---|---|
+| PinContent / PinGeometry / PinZoomGate | **DONE** | 8 项几何与滚轮闸门测试 |
+| PinWindow（无边框不激活面板、置顶、跨 Space 配置） | **CODE COMPLETE** | 跨 Space / 全屏待真机验证 |
+| PinManager（多张管理、关闭、穿透、复制、重置） | **DONE** | 3 项管理器测试（五张共存、独立关闭、穿透恢复） |
+| 贴图入口（工具条 / 剪贴板 / 本地文件 / 菜单） | **DONE** | 用户真机验收 |
+| 缩放与透明度按档驱动 | **PASS** | 用户第二次修正后验收，4 项闸门测试 |
+| 隐藏/显示贴图 | **已移除** | 用户要求（D-042） |
+| `docs/P3_IMPLEMENTATION_REPORT.md` | **DONE** | — |
+
+**P3 = CODE COMPLETE，未过门禁**：缺跨 Space、全屏应用之上、跨屏三项真机证据；`.text`/`.file` 内容视图未做。tag `p3-pin-core`（基础能力）、`p3-code-complete`（含文件入口与报告）。

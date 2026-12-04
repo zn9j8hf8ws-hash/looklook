@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 
 /// 贴图管理：持有全部贴图窗口，提供统一入口（贴新图、隐藏/显示、关闭、穿透、复制）。
 ///
@@ -39,6 +40,25 @@ final class PinManager {
         pins.append(window)
         Log.capture.info("pin created: \(Int(pointSize.width))x\(Int(pointSize.height)) total=\(self.pins.count)")
         return window
+    }
+
+    /// 贴本地图片文件（支持多选）：按像素尺寸换算成点，避免 Retina 下被放大成两倍
+    @discardableResult
+    func pinImageFiles(_ urls: [URL], at point: CGPoint? = nil) -> Int {
+        var created = 0
+        for url in urls {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { continue }
+            let scale = NSScreen.main?.backingScaleFactor ?? 2
+            let pointSize = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
+            if pin(image: image, pointSize: pointSize, at: point) != nil { created += 1 }
+        }
+        return created
+    }
+
+    /// 全部回到 100%：多张贴图各自缩过之后，一条命令恢复原始大小
+    func resetAllScales() {
+        for window in pins { window.applyScale(1) }
     }
 
     func pinClipboardImage() -> Bool {
