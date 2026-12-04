@@ -143,6 +143,7 @@ final class CaptureSession {
         }
 
         let canvas = canvasPoint(fromQuartz: point)
+        hoverWindow = nil
 
         // 删除按钮优先命中
         if isPointInDeleteButton(canvas) {
@@ -394,6 +395,7 @@ final class CaptureSession {
 
         mode = .idle
         isDragging = false
+        hoverWindow = nil
 
         if let current = selection,
            let clamped = SelectionMath.clamped(current, to: screenBounds),
@@ -515,8 +517,7 @@ final class CaptureSession {
         }
         object.rect.size = TextLayoutEngine.measure(text: text, style: object.style, mode: object.layoutMode)
         document.update(object)
-        // 用户 2026-12-04：输完一个继续点空白还能接着输，不要自动跳回选择工具
-        document.select(nil)
+        // 保留选中：这样提交后四角/旋转柄还能继续抓；点空白仍然会新建文字
         currentTool = .text
         refreshToolbarState()
         refresh()
@@ -540,6 +541,13 @@ final class CaptureSession {
         let sinA = sin(object.rotation)
         return CGPoint(x: center.x + dx * cosA - dy * sinA,
                        y: center.y + dx * sinA + dy * cosA)
+    }
+
+    /// 编辑中点到手柄：覆盖层据此决定「先提交再把点击交出去」
+    func isPointOnEditingHandle(_ canvasPoint: CGPoint) -> Bool {
+        guard let object = document.selectedObject, object.tool == .text else { return false }
+        if isPointInRotateHandle(canvasPoint) { return true }
+        return objectAnchor(at: canvasPoint, in: object) != nil
     }
 
     func isPointInRotateHandle(_ canvasPoint: CGPoint) -> Bool {

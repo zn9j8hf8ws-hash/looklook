@@ -278,3 +278,10 @@ Snipaste 的粗细控件是**一个圆点**，直径就是当前线宽，不需�
 7. 旋转后编辑：原生 `NSTextView` 无法旋转，取消 layer 旋转与「正负角度都试一遍」的命中 hack；编辑期间框与文字都是正的，退出后恢复旋转。这是明确的取舍，写在这里以免以后再翻。
 8. 撤销粒度：进入既有文字的编辑时压一条快照，编辑过程中的 resize 不压栈，一次编辑 = 一步撤销。
 9. 测试从 46 项加到 56 项：新增 `TextLayoutEngineTests`（7 条）与 `TextEditorLayoutParityTests`（3 条，用真实 `NSTextView` 的 usedRect 对引擎测量），`--selftest-annotate` 新增「预览 vs 导出墨迹包围盒一致」。
+
+## D-040 悬停高亮残留、文本手柄被编辑框吞点击（2026-12-04）
+1. 框选后背景仍是淡蓝：`draw` 里的条件是 `hoverWindow != nil && (selection == nil || !isDragging)`，框选结束 `isDragging` 已是 false，条件恒真，窗口高亮一直画。改成「只有还没有选区时才画」，并在 `handleMouseDown` / `handleMouseUp` 里清 `hoverWindow`。
+2. 双击后拖不动四角/圆圈，两个原因叠加：
+   a. `commitText` 里 `document.select(nil)` 清掉了选中，而手柄命中要求有选中对象，于是点手柄只会被判成「拖文字」；
+   b. 编辑框正好压在手柄上，`mouseDown` 里 `isPointInEditor` 先 return，点击被吞，编辑不结束就进不了拖拽（用户猜的「光标抢占」就是这个）。
+   修：`mouseDown` 改为**先判手柄**（命中就先提交，再把这次点击交给会话）；`commitText` 保留选中；文本工具下也画八个手柄（四角改字号、左右边中改宽度、上方圆柄旋转）。

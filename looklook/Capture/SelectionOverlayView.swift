@@ -90,7 +90,8 @@ final class SelectionOverlayView: NSView {
             }
         }
 
-        if let hover = session.hoverWindow, session.selection == nil || !session.isDragging {
+        // 悬停高亮只在还没有选区时出现；一旦框住，背景必须回到原始截图
+        if let hover = session.hoverWindow, session.selection == nil {
             let local = localRect(hover)
             Theme.selectionBlue.withAlphaComponent(0.10).setFill()
             local.fill()
@@ -119,7 +120,7 @@ final class SelectionOverlayView: NSView {
         }
         context.restoreGState()
 
-        if session.currentTool == .select {
+        if session.currentTool == .select || session.currentTool == .text {
             // 正在编辑的那条文字只画编辑框（正的），不要再叠一圈旋转的虚线框
             if let object = session.document.selectedObject, editingObjectID != object.id {
                 drawObjectSelection(object)
@@ -193,10 +194,8 @@ final class SelectionOverlayView: NSView {
         drawRotateHandle(for: object)
 
         guard object.tool == .rect || object.tool == .mosaic || object.tool == .text else { return }
-        let anchors: [CGPoint] = object.tool == .text
-            ? corners
-            : anchorPoints(for: object)
-        drawAnchors(at: anchors, diameter: 6)
+        // 文字也给八个点：四角改字号、左右边中改宽度（定宽换行）
+        drawAnchors(at: anchorPoints(for: object), diameter: 6)
     }
 
     /// 对象四角（考虑旋转）换算到视图坐标
@@ -461,12 +460,17 @@ final class SelectionOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        // 点在编辑框里就不要打断输入（否则双击编辑会立刻被提交，看起来像闪一下又没了）
-        if isPointInEditor(convert(event.locationInWindow, from: nil)) {
-            return
+        let pointInView = convert(event.locationInWindow, from: nil)
+        if textEditor != nil {
+            // 编辑中点到四角/旋转柄：先提交，再把这次点击交给会话去拖动手柄
+            let canvas = session.map { $0.canvasPoint(fromQuartz: currentQuartzPoint()) } ?? .zero
+            let onHandle = session?.isPointOnEditingHandle(canvas) ?? false
+            if !onHandle && isPointInEditor(pointInView) {
+                return      // 点在输入框里：继续打字，不要打断
+            }
+            endTextEditing(commit: true)
         }
         window?.makeFirstResponder(self)
-        if textEditor != nil { endTextEditing(commit: true) }
         session?.handleMouseDown(at: currentQuartzPoint(), clickCount: event.clickCount)
         window?.invalidateCursorRects(for: self)
     }
