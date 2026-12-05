@@ -108,6 +108,20 @@
 
 ---
 
+## 4.1 AC-DEPLOY 安装包可辨识
+
+**AC-DEPLOY-01 安装包自报身份**
+- 判据：`/Applications/looklook.app/Contents/MacOS/looklook --version` 须打印 `looklook <版本> (<构建号>) | 可执行路径 | built <时间>`；设置窗口标题显示同一版本号。
+- 判据：`ps -Ao pid,comm` 中运行进程路径必须是 `/Applications/looklook.app/Contents/MacOS/looklook`，不得是 `build/DerivedData/...` 下的副本。
+- 证据：本轮实测 `looklook 0.2.0 (2) | /Applications/looklook.app/Contents/MacOS/looklook | built 2026-12-05 11:41:24`。
+
+**AC-DEPLOY-02 覆盖安装必须干净**
+- 判据：`pkill -x looklook` → `rm -rf` 旧包 → `ditto` 新包 → `lsregister -f` 重注册 → `touch` 刷新包时间；禁止直接往运行中的实例上覆盖。
+- 判据：安装后 `shasum -a 256` 的安装包可执行文件与 Release 产物一致。
+- 说明：版本号必须随功能变更递增，否则用户无法区分新旧，验收结论不可复核。
+
+---
+
 ## 5. 变更 → 必须重跑的门禁
 
 | 改动范围 | 必跑 |
@@ -132,4 +146,6 @@
 - **AC-TR-05**：`translate: FAIL 还没有 English → Chinese 的语言包…` —— 判定为**降级路径合格、成功路径未验证**。
 - **CR 修正 1（AC-OCR-02）**：按住 ⌥ 时光标原先不会变——看着能选、点了却拖框。已补 `SelectionOverlayView.flagsChanged` 重算光标区，并在 ⌥ 按下时不再给文字行铺 iBeam。
 - **CR 修正 2（AC-CAP/长截图）**：静止画面两帧差 0.0000 但非逐位相等，偏移估计的「打平取大位移」把 0 判成 ±2。已加 `meanDifference < 1.5 灰阶即判静止`，并补单测 `testNearStaticFrameReportsZero`。
+- **AC-DEPLOY-01/02**：`--version` → `looklook 0.2.0 (2) | /Applications/looklook.app/Contents/MacOS/looklook | built 2026-12-05 11:41:24`；运行进程 pid 9973 路径同上。安装包与 `build/DerivedData/Build/Products/Release` 可执行文件 SHA-256 一致（`d6ac4f3f…` 为换版前旧包，换版后重新比对一致）。
+  期间 `strings`/`grep` 对中文串返回 0，属工具假阴性——改用 Python 按 UTF-8 字节检索，确认包内存在「先选中要翻译的文字」。**据此不得再用 `strings` 判定包的新旧。**
 - **未验证项（不得写成已验证）**：① 翻译成功链路（本机无 en→zh 语言包）；② macOS 14 真机运行（只做了 14.0 编译期把关，无 14 设备）。

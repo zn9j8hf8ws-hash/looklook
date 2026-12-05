@@ -96,7 +96,10 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         super.init(contentRect: NSRect(x: 0, y: 0, width: 680, height: 690),
                    styleMask: [.titled, .closable, .miniaturizable],
                    backing: .buffered, defer: false)
-        title = "looklook 设置"
+        // 标题带版本号：装的是哪一版一眼可辨，省得靠"感觉像旧的"判断
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        title = "looklook 设置 · v\(short) (\(build))"
         isReleasedWhenClosed = false
         collectionBehavior = [.fullScreenAuxiliary]
         buildSidebarEntries()

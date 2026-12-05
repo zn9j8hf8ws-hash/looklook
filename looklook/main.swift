@@ -2,6 +2,23 @@ import AppKit
 import KeyboardShortcuts
 
 let arguments = CommandLine.arguments
+
+// 装了哪一版：打印版本、可执行文件路径和构建时间，用于确认运行的是哪个副本
+if arguments.contains("--version") {
+    let info = Bundle.main.infoDictionary
+    let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+    let build = info?["CFBundleVersion"] as? String ?? "?"
+    let exe = Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? arguments[0]
+    let attributes = try? FileManager.default.attributesOfItem(atPath: exe)
+    let built = (attributes?[.modificationDate] as? Date).map { date -> String in
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter.string(from: date)
+    } ?? "?"
+    print("looklook \(short) (\(build)) | \(exe) | built \(built)")
+    exit(0)
+}
+
 if let index = arguments.firstIndex(of: "--selftest-capture") {
     let outputPath = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-selftest.png"
     exit(CaptureSelfTest.run(outputPath: outputPath))
