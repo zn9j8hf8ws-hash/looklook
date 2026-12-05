@@ -48,6 +48,10 @@ final class CaptureSession {
     private var ocrStatus: OCRStatusHUD?
     private var ocrResult: OCRResult?
     private var ocrChip: OCRListChip?
+    private var translationPanel: OCRTranslationPanel?
+    private var translationTask: Task<Void, Never>?
+    /// 用户主动「退出选字」后不再自动铺层，直到重新框选
+    private var ocrAutoSuppressed = false
     private var tableGrid: TableGrid?
     private var tableOverlay: TableOverlayView?
     private var tablePanel: TablePanel?
@@ -139,6 +143,11 @@ final class CaptureSession {
         guard !didFinish else { return }
         didFinish = true
         exitOCRMode()
+        translationTask?.cancel()
+        translationTask = nil
+        translationPanel?.orderOut(nil)
+        translationPanel?.close()
+        translationPanel = nil
         ocrPanel?.orderOut(nil)
         ocrPanel?.close()
         ocrPanel = nil
@@ -179,6 +188,8 @@ final class CaptureSession {
 
     func handleMouseDown(at point: CGPoint, clickCount: Int) {
         guard let selection else {
+            ocrAutoSuppressed = false
+            exitOCRMode()
             mode = .creatingSelection(anchor: point)
             selection = nil
             refresh()
@@ -287,6 +298,7 @@ final class CaptureSession {
         document.select(nil)
 
         if let anchor = SelectionMath.anchor(at: point, in: selection, tolerance: 8) {
+            exitOCRMode()
             mode = .resizingSelection(anchor: anchor, original: selection)
             isDragging = true
             hideToolbar()
@@ -294,6 +306,7 @@ final class CaptureSession {
             return
         }
         if selection.contains(point) {
+            exitOCRMode()
             mode = .movingSelection(origin: point, original: selection)
             isDragging = true
             hideToolbar()
@@ -301,6 +314,8 @@ final class CaptureSession {
             return
         }
 
+        ocrAutoSuppressed = false
+        exitOCRMode()
         mode = .creatingSelection(anchor: point)
         isDragging = false
         self.selection = nil
@@ -1104,6 +1119,93 @@ final class CaptureSession {
         }
     }
 
+    /// 预识别一回来就铺层：默认就能选字，不用先点工具条上的「文字」
+    private func autoPresentOCRIfReady(_ result: OCRResult, rect: CGRect) {
+        guard !ocrAutoSuppressed,
+              ocrOverlay == nil, tableOverlay == nil,
+              currentTool == .select,
+              selection == rect,
+              !result.text.isEmpty,
+              case .idle = mode else { return }
+        presentOCR(result, automatic: true)
+    }
+
+    // MARK: - 翻译
+
+    /// 右键「翻译」：只把选中的字符串发出去，不传图、不传整个选区
+    private func requestTranslation() {
+        guard let overlay = ocrOverlay, let selection else { return }
+        let text = overlay.selectedTextReflowed
+        let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+        guard !text.isEmpty else {
+            statusHUD().show("先选中要翻译的文字", near: anchor, autoHide: 1.6)
+            return
+        }
+        guard translationTask == nil else { return }
+
+        translationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let outcome = try await OCRTranslator.translate(text)
+                guard !Task.isCancelled else { return }
+                self.translationTask = nil
+                self.showTranslation(source: text, outcome: outcome)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.translationTask = nil
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                self.showTranslationFailure(source: text, message: message)
+                Log.ocr.info("translate failed: \(message, privacy: .public)")
+            }
+        }
+    }
+
+    private func makeTranslationPanel() -> OCRTranslationPanel {
+        let panel = OCRTranslationPanel()
+        panel.onCopy = { [weak self] in
+            guard let self, !self.translationPanelText.isEmpty else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(self.translationPanelText, forType: .string)
+            self.flashCopyFeedback(self.translationPanelText)
+        }
+        panel.onClose = { [weak self] in
+            self?.translationPanel?.orderOut(nil)
+        }
+        panel.onOpenSettings = {
+            // 系统翻译语言面板；老系统上没有这个深链就退回设置首页
+            let deepLink = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension")
+            if let deepLink, !NSWorkspace.shared.open(deepLink) {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
+            }
+        }
+        return panel
+    }
+
+    private var translationPanelText: String {
+        translationPanel?.translationText ?? ""
+    }
+
+    private func showTranslation(source: String, outcome: OCRTranslationOutcome) {
+        guard let selection else { return }
+        let panel = translationPanel ?? makeTranslationPanel()
+        translationPanel = panel
+        panel.update(source: source, outcome: outcome)
+        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        Log.ocr.info("translated \(outcome.sourceLanguage, privacy: .public)->\(outcome.targetLanguage, privacy: .public) chars=\(source.count, privacy: .public)")
+    }
+
+    private func showTranslationFailure(source: String, message: String) {
+        guard let selection else { return }
+        let panel = translationPanel ?? makeTranslationPanel()
+        translationPanel = panel
+        panel.updateFailure(source: source, message: message)
+        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        panel.orderFrontRegardless()
+        panel.makeKey()
+    }
+
     // MARK: - 预识别
 
     /// 选区定下来就排一次后台识别；同一时刻只跑一个，新的覆盖旧的，结果只留最新的那次
@@ -1139,6 +1241,7 @@ final class CaptureSession {
                                                        rect: job.rect,
                                                        pointSize: job.pointSize,
                                                        result: result)
+                    self.autoPresentOCRIfReady(result, rect: job.rect)
                 }
                 self.ocrPrefetching = false
                 self.startOCRPrefetchIfIdle()
@@ -1154,7 +1257,7 @@ final class CaptureSession {
     }
 
     /// 把识别结果铺成选择层；失败或空结果时不会走到这里
-    private func presentOCR(_ result: OCRResult) {
+    private func presentOCR(_ result: OCRResult, automatic: Bool = false) {
         guard let selection else { return }
         let model = OCRSelectionModel(result: result)
         ocrResult = result
@@ -1170,6 +1273,9 @@ final class CaptureSession {
         overlay.onToggleList = { [weak self] in self?.toggleOCRTextPanel() }
         overlay.onShowTable = { [weak self] in self?.showTableMode() }
         overlay.onExit = { [weak self] in self?.exitOCRMode() }
+        overlay.onTranslate = { [weak self] in self?.requestTranslation() }
+        // 只有选择工具下文字层才吃鼠标；标注工具激活时它整体让位，退出工具后自动恢复
+        overlay.isTextLayerActive = { [weak self] in self?.currentTool == .select }
         view.installOCROverlay(overlay, selection: selection)
         ocrOverlay = overlay
         target.makeKey()
@@ -1182,10 +1288,12 @@ final class CaptureSession {
         chip.setFrameOrigin(CGPoint(x: appKitSelection.minX, y: appKitSelection.maxY + 8))
         chip.orderFrontRegardless()
 
-        let hud = statusHUD()
-        let hint = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
-        hud.show("拖选文字，⌘C 复制", near: hint, autoHide: 2.2)
-        Log.ocr.info("ocr overlay ready: chars=\(model.chars.count, privacy: .public) lines=\(result.lines.count, privacy: .public)")
+        if !automatic {
+            let hud = statusHUD()
+            let hint = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+            hud.show("拖选文字，⌘C 复制", near: hint, autoHide: 2.2)
+        }
+        Log.ocr.info("ocr overlay ready: chars=\(model.chars.count, privacy: .public) lines=\(result.lines.count, privacy: .public) automatic=\(automatic, privacy: .public)")
     }
 
     private func makeOCRListChip() -> OCRListChip {
@@ -1307,6 +1415,12 @@ final class CaptureSession {
 
     /// Esc / 切工具 / 结束截图时摘掉选择层；原截图与标注原样保留
     func exitOCRMode() {
+        ocrAutoSuppressed = true
+        translationTask?.cancel()
+        translationTask = nil
+        if let panel = translationPanel {
+            panel.orderOut(nil)
+        }
         if let overlay = ocrOverlay {
             (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
         }

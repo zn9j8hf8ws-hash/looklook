@@ -7,6 +7,11 @@ if let index = arguments.firstIndex(of: "--selftest-capture") {
     exit(CaptureSelfTest.run(outputPath: outputPath))
 }
 
+if let index = arguments.firstIndex(of: "--selftest-translate") {
+    let text = index + 1 < arguments.count ? arguments[index + 1] : "Hello world, this is looklook."
+    exit(MainActor.assumeIsolated { TranslateSelfTest.run(text: text) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-annotate") {
     let outputDirectory = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-annotate"
     exit(AnnotationSelfTest.run(directory: outputDirectory))

@@ -910,3 +910,13 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
 - **实测（本机 2056×1329@2x 单屏）**：启动 capture **221.4ms** + overlay 19.2ms = **240.6ms**；热路径再抓 **433.9ms**（有会话在跑时更慢）；悬停 avg **0.01ms** / worst 0.24ms；拖动处理 0.05ms、重绘 avg 0.12ms / worst 3.24ms。
 - **结论**：绘制、悬停、拖动三条路径都在 1ms 级，**11.txt 的"不跟手"不可能出在重绘**。感知延迟的主体是热键到画面出现的那 220–240ms 抓屏，用户看到的"按了没反应"就是它。
 - **下一步（未做，不宣称已解决）**：把 221ms 拆成 `SCShareableContent` 枚举与 `SCScreenshotManager.captureImage` 两段分别计时；枚举做启动预热缓存、多屏截图并行；再拿 `CGDisplayCreateImage` 做对照，只有实测更快才换。
+
+## D-104 OCR 并进截图主界面：默认选字 + ⌥ 让位 + 右键翻译（2026-12-05）
+
+- **背景**：2.txt 要求「默认就能选中图中文字」，同时标注工具要独占鼠标、右键菜单要保留并加翻译。原来 OCR 是点按钮才进入的独立模式。
+- **接管规则（唯一一条）**：`OCRHitPolicy` —— 只有「选择工具 + 没按 ⌥ + 落在文字行框上」三件事同时成立，文字层才接鼠标；其余一律穿透给框选层。␣ 不用，避免和「按住空格看标注」冲突。
+- **默认铺层**：框选完成后的预识别结果一回来就自动铺层（`autoPresentOCRIfReady`），不点按钮、不重跑识别；用户在菜单里点「退出选字」后 `ocrAutoSuppressed` 生效，直到下一次重新框选。
+- **让位时机**：切到任何标注工具（夹在 `isTextLayerActive` 闭包里）、按住 ⌥、或开始拖框/调框/移选区（先把层摘掉，避免旧模型铺在新选区上）。
+- **右键**：文字层接管时给完整 7 项菜单（复制选中 / 复制全部 / **翻译** / 贴为文字 / 表格模式 / 文字列表 / 退出）；空白处右键由 `SelectionOverlayView` 转发给文字层，所以菜单不再只出现在字上；按 ⌥ 右键仍走原来的「结束本次操作」。
+- **翻译**：`OCRTranslator` 只发**选中的字符串**，不传图。系统 `Translation`（macOS 15+）：15 的 SDK 没有 `TranslationSession(installedSource:)`（要 26），改用 SwiftUI `translationTask` + 1×1 透明宿主窗口拿会话；12s 看门狗兜底。语言包缺失先用 `LanguageAvailability` 判出来，面板给路径 + 「打开设置」，不让系统在看不见的窗口里弹下载框。14 上明确报「需要 macOS 15」。不接任何在线 API、不加依赖。
+- **验收**：XCTest **173 项 0 失败**（新增 10 项：命中 6 + 翻译 4）；`--selftest-ocr-ui` 通过，含 `hit-test line=pass blank=pass tool=pass` 与翻译浮层 372×190 离屏图；`--selftest-translate` 实测链路：语言判定 `English → Chinese` 正确，本机缺 en→zh 语言包时给出下载路径（未装包，成功分支未实测）。

@@ -11,6 +11,8 @@ final class SelectionOverlayView: NSView {
     weak var session: CaptureSession?
     private let captured: CapturedDisplay
     private var trackingAreaRef: NSTrackingArea?
+    /// 当前铺着的文字选择层（右键菜单要转发给它）
+    private(set) weak var installedOCROverlay: NSView?
     private var cachedBackground: NSImage?
     private var textEditor: AnnotationTextView?
     private var scrollStepConsumed = false
@@ -461,10 +463,12 @@ final class SelectionOverlayView: NSView {
     func installOCROverlay(_ overlay: NSView, selection: CGRect) {
         overlay.frame = localRect(selection)
         addSubview(overlay)
+        installedOCROverlay = overlay
         needsDisplay = true
     }
 
     func removeOCROverlay(_ overlay: NSView) {
+        if installedOCROverlay === overlay { installedOCROverlay = nil }
         overlay.removeFromSuperview()
         needsDisplay = true
     }
@@ -613,6 +617,14 @@ final class SelectionOverlayView: NSView {
     override func rightMouseDown(with event: NSEvent) {
         if textEditor != nil {
             endTextEditing(commit: true)
+            return
+        }
+        // 文字层在、选择工具下：右键给它的完整菜单（含翻译）；按 ⌥ 仍走原来的“结束本次操作”
+        if let ocr = installedOCROverlay as? OCROverlayView,
+           session?.currentTool == .select,
+           !NSEvent.modifierFlags.contains(.option) {
+            let local = convert(event.locationInWindow, from: nil)
+            ocr.popUpMenu(at: ocr.convert(local, from: self))
             return
         }
         session?.handleRightMouseDown(at: currentQuartzPoint())

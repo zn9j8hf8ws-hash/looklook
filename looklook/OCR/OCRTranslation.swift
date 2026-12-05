@@ -1,0 +1,207 @@
+import AppKit
+import NaturalLanguage
+import SwiftUI
+#if canImport(Translation)
+import Translation
+#endif
+
+/// 翻译结果：原文语言、目标语言、译文。界面只消费这三样，不传整张图、不传选区。
+struct OCRTranslationOutcome {
+    let sourceLanguage: String
+    let targetLanguage: String
+    let translated: String
+}
+
+enum OCRTranslationError: LocalizedError {
+    case empty
+    case sameLanguage
+    case needsMacOS15
+    case unsupportedPair(String)
+    case languagePackMissing(String)
+    case timedOut
+    case failed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .empty:
+            return "没有可翻译的文字，先选中要翻译的内容"
+        case .sameLanguage:
+            return "原文已经是目标语言，不需要翻译"
+        case .needsMacOS15:
+            return "翻译需要 macOS 15 或更高版本，当前系统用不了系统翻译"
+        case .unsupportedPair(let pair):
+            return "系统翻译不支持 \(pair) 这组语言"
+        case .languagePackMissing(let pair):
+            return "还没有 \(pair) 的语言包。到「系统设置 › 通用 › 语言与地区 › 翻译语言」下载后重试。"
+        case .timedOut:
+            return "翻译超时，请重试"
+        case .failed(let message):
+            return "翻译失败：\(message)"
+        }
+    }
+}
+
+/// 系统翻译：只把**选中的字符串**发出去，不涉及截图与图片，也不接任何在线 API。
+///
+/// 取舍（D-104）：macOS 15 起可用；15 的 SDK 没有 `TranslationSession(installedSource:)`
+/// （那个初始化器要 26），所以走 SwiftUI 的 `translationTask` 拿会话，宿主是一个 1×1 的透明窗口。
+/// 语言包缺失时先用 `LanguageAvailability` 判出来并给出下载路径，不让系统在看不见的窗口里弹下载框。
+enum OCRTranslator {
+
+    /// 目标语言：跟随系统首选语言；系统首选是英文就翻成英文，不自作主张
+    static func preferredTarget() -> Locale.Language {
+        let preferred = Locale.preferredLanguages.first ?? "zh-Hans"
+        let language = Locale.Language(identifier: preferred)
+        let code = language.languageCode?.identifier ?? "en"
+        // 只保留语言 + 书写系统：带地区会把「简体中文(加拿大)」这种非语言包标识带进请求
+        if let script = language.script?.identifier {
+            return Locale.Language(identifier: "\(code)-\(script)")
+        }
+        return Locale.Language(identifier: code)
+    }
+
+    /// 源语言：先用 NaturalLanguage 判，判不出来按英文处理（截图里外语绝大多数是英文）
+    static func detectSource(_ text: String) -> Locale.Language? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        guard let dominant = recognizer.dominantLanguage else { return nil }
+        return Locale.Language(identifier: dominant.rawValue)
+    }
+
+    static func displayName(_ language: Locale.Language) -> String {
+        // 只按语言码取名：maximalIdentifier 会被系统补上地区，读出来是「简体中文(中国大陆)」这种
+        guard let code = language.languageCode?.identifier else { return language.maximalIdentifier }
+        let base = Locale.current.localizedString(forLanguageCode: code) ?? code
+        if language.script?.identifier == "Hant" { return base + "（繁體）" }
+        return base
+    }
+
+    static func translate(_ text: String) async throws -> OCRTranslationOutcome {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw OCRTranslationError.empty }
+
+        let target = preferredTarget()
+        let source = detectSource(trimmed) ?? Locale.Language(identifier: "en")
+
+        if source.languageCode?.identifier == target.languageCode?.identifier {
+            throw OCRTranslationError.sameLanguage
+        }
+
+        guard #available(macOS 15.0, *) else { throw OCRTranslationError.needsMacOS15 }
+        let pair = "\(displayName(source)) → \(displayName(target))"
+        guard let translated = try await SystemTranslationHost.shared.translate(trimmed,
+                                                                               source: source,
+                                                                               target: target,
+                                                                               pair: pair) else {
+            throw OCRTranslationError.failed("没有返回结果")
+        }
+        return OCRTranslationOutcome(sourceLanguage: displayName(source),
+                                     targetLanguage: displayName(target),
+                                     translated: translated)
+    }
+}
+
+/// 用 SwiftUI 的 `translationTask` 驱动系统翻译会话；宿主窗口不可见，只用它的生命周期。
+@available(macOS 15.0, *)
+@MainActor
+final class SystemTranslationHost {
+
+    static let shared = SystemTranslationHost()
+
+    private var window: NSWindow?
+    private var pending: CheckedContinuation<String, Error>?
+
+    func translate(_ text: String,
+                   source: Locale.Language,
+                   target: Locale.Language,
+                   pair: String) async throws -> String? {
+        #if canImport(Translation)
+        let availability = LanguageAvailability()
+        let status = await availability.status(from: source, to: target)
+        switch status {
+        case .installed:
+            break
+        case .supported:
+            throw OCRTranslationError.languagePackMissing(pair)
+        case .unsupported:
+            throw OCRTranslationError.unsupportedPair(pair)
+        @unknown default:
+            throw OCRTranslationError.unsupportedPair(pair)
+        }
+
+        // 12 秒兜底：宿主窗口万一没拿到会话，也不能让界面一直转
+        let watchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            self?.abortPending()
+        }
+        defer { watchdog.cancel() }
+        return try await runSession(text: text, source: source, target: target)
+        #else
+        throw OCRTranslationError.needsMacOS15
+        #endif
+    }
+
+    /// 超时收尾：把挂着的续体以超时错误唤醒，别留着窗口和任务
+    func abortPending() {
+        guard let pending = self.pending else { return }
+        self.pending = nil
+        window?.orderOut(nil)
+        window?.contentView = nil
+        window = nil
+        pending.resume(throwing: OCRTranslationError.timedOut)
+    }
+
+    private func runSession(text: String, source: Locale.Language, target: Locale.Language) async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            self.pending = continuation
+            let configuration = TranslationSession.Configuration(source: source, target: target)
+            var host = TranslationHostView(text: text, configuration: configuration)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                                  styleMask: [.borderless],
+                                  backing: .buffered,
+                                  defer: false)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.alphaValue = 0.01
+            window.ignoresMouseEvents = true
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary]
+
+            var resumed = false
+            host.onFinish = { [weak self] result in
+                guard !resumed else { return }
+                resumed = true
+                self?.pending = nil
+                window.orderOut(nil)
+                window.contentView = nil
+                self?.window = nil
+                continuation.resume(with: result)
+            }
+            // onFinish 必须在建 hosting view 之前挂上：SwiftUI 拿到的是值拷贝
+            window.contentView = NSHostingView(rootView: host)
+            self.window = window
+            window.orderFrontRegardless()
+        }
+    }
+}
+
+/// 一像素的 SwiftUI 视图：只为了拿到 `TranslationSession`，拿到就 translate，完事回调。
+@available(macOS 15.0, *)
+private struct TranslationHostView: View {
+
+    let text: String
+    let configuration: TranslationSession.Configuration
+    var onFinish: ((Result<String, Error>) -> Void)? = nil
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .translationTask(configuration) { session in
+                do {
+                    let response = try await session.translate(text)
+                    onFinish?(.success(response.targetText))
+                } catch {
+                    onFinish?(.failure(OCRTranslationError.failed(error.localizedDescription)))
+                }
+            }
+    }
+}

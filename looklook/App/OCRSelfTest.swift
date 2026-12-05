@@ -115,6 +115,33 @@ enum OCRSelfTest {
                 }
             }
             chip.orderOut(nil)
+
+            // 默认选字的命中规则：文字行接、空白让、工具态让（D-104）
+            if let line = model.lineBoxes.first {
+                let host = NSView(frame: NSRect(origin: .zero, size: NSSize(width: image.width, height: image.height)))
+                let overlay = OCROverlayView(frame: host.bounds, model: model)
+                host.addSubview(overlay)
+                let inside = CGPoint(x: line.midX * CGFloat(image.width), y: line.midY * CGFloat(image.height))
+                let lineAccepts = overlay.hitTest(inside) != nil
+                let blankYields = overlay.hitTest(CGPoint(x: 2, y: 2)) == nil
+                overlay.isTextLayerActive = { false }
+                let toolYields = overlay.hitTest(inside) == nil
+                print("ocr-ui-selftest: hit-test line=\(lineAccepts ? "pass" : "FAIL") blank=\(blankYields ? "pass" : "FAIL") tool=\(toolYields ? "pass" : "FAIL")")
+            }
+
+            // 翻译浮层：离屏出图，验证排版不塌、按钮在位
+            let translation = OCRTranslationPanel()
+            translation.update(source: "Connecting a billion calls, apps, and devices.",
+                              outcome: OCRTranslationOutcome(sourceLanguage: "英语",
+                                                             targetLanguage: "简体中文",
+                                                             translated: "连接十亿次通话、应用与设备。"))
+            if let content = translation.contentView {
+                content.layoutSubtreeIfNeeded()
+                if let png = bitmap(of: content) {
+                    try? png.write(to: outDir.appendingPathComponent("ocr-translation-panel.png"))
+                    print("ocr-ui-selftest: ocr-translation-panel \(Int(content.frame.width))x\(Int(content.frame.height)) -> ok")
+                }
+            }
         } else {
             print("ocr-ui-selftest: 面板证据 FAIL（fixture 缺失）")
             failures += 1

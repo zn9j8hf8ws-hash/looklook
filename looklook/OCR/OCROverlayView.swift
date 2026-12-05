@@ -15,6 +15,10 @@ final class OCROverlayView: NSView {
     var onToggleList: (() -> Void)?
     var onShowTable: (() -> Void)?
     var onExit: (() -> Void)?
+    var onTranslate: (() -> Void)?
+
+    /// 文字层是否接管鼠标：选择工具下才接；按 ⌥ 时一律让位给框选/移选区
+    var isTextLayerActive: (() -> Bool)?
 
     private(set) var selectionRange: ClosedRange<Int>?
     private var anchorIndex: Int?
@@ -34,7 +38,23 @@ final class OCROverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .iBeam)
+        // 只给文字行铺 iBeam：空白处应当是框选的十字，不能整块都显示文本光标
+        for box in model.lineBoxes {
+            let rect = viewRect(box).insetBy(dx: -2, dy: -1)
+            guard !rect.isEmpty else { continue }
+            addCursorRect(rect, cursor: .iBeam)
+        }
+    }
+
+    /// 命中判定：只有落在文字行上才接鼠标，其余交给下面的框选层
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let superview else { return nil }
+        let local = convert(point, from: superview)
+        guard OCRHitPolicy.acceptsMouse(lineBoxes: model.lineBoxes,
+                                        normalizedPoint: normalized(local),
+                                        textLayerActive: isTextLayerActive?() ?? true,
+                                        optionDown: NSEvent.modifierFlags.contains(.option)) else { return nil }
+        return super.hitTest(point)
     }
 
     override func updateTrackingAreas() {
@@ -171,6 +191,10 @@ final class OCROverlayView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        NSMenu.popUpContextMenu(makeMenu(), with: event, for: self)
+    }
+
+    private func makeMenu() -> NSMenu {
         let menu = NSMenu()
         let copyItem = NSMenuItem(title: "复制选中文字", action: #selector(copySelection), keyEquivalent: "")
         copyItem.target = self
@@ -179,6 +203,10 @@ final class OCROverlayView: NSView {
         let allItem = NSMenuItem(title: "复制全部文字", action: #selector(copyAll), keyEquivalent: "")
         allItem.target = self
         menu.addItem(allItem)
+        let translateItem = NSMenuItem(title: "翻译", action: #selector(translate), keyEquivalent: "")
+        translateItem.target = self
+        translateItem.isEnabled = selectedText.isEmpty == false
+        menu.addItem(translateItem)
         menu.addItem(.separator())
         let pinItem = NSMenuItem(title: "贴为文字", action: #selector(pinText), keyEquivalent: "")
         pinItem.target = self
@@ -193,7 +221,7 @@ final class OCROverlayView: NSView {
         let exitItem = NSMenuItem(title: "退出选字", action: #selector(exitMode), keyEquivalent: "")
         exitItem.target = self
         menu.addItem(exitItem)
-        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        return menu
     }
 
     @objc private func copySelection() { onCopySelection?() }
@@ -202,4 +230,11 @@ final class OCROverlayView: NSView {
     @objc private func toggleList() { onToggleList?() }
     @objc private func showTable() { onShowTable?() }
     @objc private func exitMode() { onExit?() }
+    @objc private func translate() { onTranslate?() }
+
+    /// 从外层转发右键时用：在指定点弹出同一份菜单
+    func popUpMenu(at localPoint: CGPoint) {
+        let menu = makeMenu()
+        menu.popUp(positioning: nil, at: localPoint, in: self)
+    }
 }
