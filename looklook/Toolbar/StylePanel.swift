@@ -11,6 +11,9 @@ final class StylePanel: NSPanel {
     private var swatches: [SwatchButton] = []
     private var morePopover: NSPopover?
     private let root = NSStackView()
+    /// 粗细块常驻复用：滚轮一次一格只更新圆点直径，整条面板不重建
+    private let thicknessView = ThicknessBlockView()
+    private var hasBuiltOnce = false
 
     /// 两行十列，模仿 Snipaste 的成对色板。值与顺序冻结（D-090 / D-094），只许改排布不许改色
     static let palette: [[RGBAColor]] = [
@@ -94,7 +97,6 @@ final class StylePanel: NSPanel {
     // MARK: - 布局
 
     private func buildContent() {
-        root.arrangedSubviews.forEach { $0.removeFromSuperview() }
         swatches.removeAll()
 
         let container: NSView
@@ -151,7 +153,17 @@ final class StylePanel: NSPanel {
             ])
         }
 
-        root.addArrangedSubview(thicknessBlock(thicknessValue(), limit: AnnotationStyle.maxLineWidth))
+        // 粗细块常驻：滚轮连续调粗细时只动圆点，不重建这一块，避免闪烁
+        for view in root.arrangedSubviews where view !== thicknessView {
+            view.removeFromSuperview()
+        }
+        thicknessView.apply(value: thicknessValue(),
+                            limit: AnnotationStyle.maxLineWidth,
+                            lineWidthStepped: usesWidthSteps,
+                            color: colorNSColor(style.color),
+                            animated: hasBuiltOnce)
+        hasBuiltOnce = true
+        root.insertArrangedSubview(thicknessView, at: 0)
         root.addArrangedSubview(makePrimaryRow())
         root.addArrangedSubview(makeColorArea())
 
@@ -325,47 +337,9 @@ final class StylePanel: NSPanel {
         }
     }
 
-    private func thicknessBlock(_ value: Double, limit: Double) -> NSView {
-        let side: CGFloat = 44
-        let block = NSView(frame: CGRect(x: 0, y: 0, width: side, height: side))
-        block.translatesAutoresizingMaskIntoConstraints = false
-        block.widthAnchor.constraint(equalToConstant: side).isActive = true
-        block.heightAnchor.constraint(equalToConstant: side).isActive = true
-        block.wantsLayer = true
-        block.layer?.backgroundColor = Theme.selectionBlue.cgColor
-        block.layer?.cornerRadius = Theme.Radius.control
-        block.toolTip = "滚动滚轮调整粗细"
-
-        let diameter: CGFloat = usesWidthSteps ? AnnotationStyle.dotDiameter(for: value) : 5 + 17 * CGFloat(max(0, min(1, value / limit)))
-        let dot = NSView(frame: CGRect(x: (side - diameter) / 2, y: (side - diameter) / 2,
-                                       width: diameter, height: diameter))
-        dot.wantsLayer = true
-        dot.layer?.backgroundColor = NSColor.white.cgColor
-        dot.layer?.cornerRadius = diameter / 2
-        block.addSubview(dot)
-
-        let badge = NSView(frame: CGRect(x: side - 10.5, y: side - 10.5, width: 7, height: 7))
-        badge.wantsLayer = true
-        badge.layer?.backgroundColor = colorNSColor(style.color).cgColor
-        badge.layer?.cornerRadius = 3.5
-        badge.layer?.borderWidth = 1
-        badge.layer?.borderColor = NSColor.white.cgColor
-        block.addSubview(badge)
-        return block
-    }
-
     private func colorNSColor(_ color: RGBAColor) -> NSColor {
         NSColor(srgbRed: CGFloat(color.red), green: CGFloat(color.green),
                 blue: CGFloat(color.blue), alpha: 1)
-    }
-
-    /// 单个圆点：直径就是当前粗细（连续，无档位），滚轮在旁边滚动即可改
-    private func thicknessDot(_ value: Double, limit: Double) -> NSView {
-        let ratio = max(0, min(1, value / limit))
-        let diameter = 4 + 18 * CGFloat(ratio)
-        let dot = DotButton(diameter: diameter, highlighted: false)
-        dot.toolTip = "滚动滚轮调整粗细"
-        return dot
     }
 
     private func fillButton() -> NSButton {
@@ -552,46 +526,76 @@ final class StylePanel: NSPanel {
 
 // MARK: - 小控件
 
-/// 圆点：直径即粗细，选中时外面套一圈强调色
-private final class DotButton: NSView {
+/// 二级条最左的粗细块：蓝底圆角方块 + 白圆点（直径即当前粗细）+ 右上角颜色徽标。
+/// 常驻复用：滚轮连续调粗细时只改圆点大小（0.12s 缓动），不重建面板也不会闪。
+private final class ThicknessBlockView: NSView {
 
-    var onTap: (() -> Void)?
+    private static let side: CGFloat = 44
+    private let dot = NSView()
+    private let badge = NSView()
 
-    private let diameter: CGFloat
-    private var highlighted: Bool
-
-    init(diameter: CGFloat, highlighted: Bool) {
-        self.diameter = diameter
-        self.highlighted = highlighted
-        super.init(frame: .zero)
+    init() {
+        super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: 19).isActive = true
-        heightAnchor.constraint(equalToConstant: 24).isActive = true
+        widthAnchor.constraint(equalToConstant: Self.side).isActive = true
+        heightAnchor.constraint(equalToConstant: Self.side).isActive = true
+        wantsLayer = true
+        layer?.backgroundColor = Theme.selectionBlue.cgColor
+        layer?.cornerRadius = Theme.Radius.control
+        toolTip = "滚动滚轮调整粗细"
+
+        dot.wantsLayer = true
+        dot.layer?.backgroundColor = NSColor.white.cgColor
+        addSubview(dot)
+
+        badge.frame = CGRect(x: Self.side - 10.5, y: Self.side - 10.5, width: 7, height: 7)
+        badge.wantsLayer = true
+        badge.layer?.cornerRadius = 3.5
+        badge.layer?.borderWidth = 1
+        badge.layer?.borderColor = NSColor.white.cgColor
+        addSubview(badge)
+
+        setDot(diameter: 5, animated: false)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let dot = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2,
-                         width: diameter, height: diameter)
-        NSColor.labelColor.setFill()
-        NSBezierPath(ovalIn: dot).fill()
-
-        if highlighted {
-            let ring = CGRect(x: center.x - 9.5, y: center.y - 9.5, width: 19, height: 19)
-            Theme.selectionBlue.setStroke()
-            let path = NSBezierPath(ovalIn: ring)
-            path.lineWidth = 1.4
-            path.stroke()
+    func apply(value: Double, limit: Double, lineWidthStepped: Bool, color: NSColor, animated: Bool) {
+        let diameter: CGFloat
+        if lineWidthStepped {
+            // 线宽走开方映射：小号的差别看得见，大号也不至于撑满方块
+            diameter = AnnotationStyle.dotDiameter(for: value)
+        } else {
+            diameter = 5 + 17 * CGFloat(max(0, min(1, value / limit)))
         }
+        setDot(diameter: diameter, animated: animated)
+        badge.layer?.backgroundColor = color.cgColor
     }
 
-    override func mouseDown(with event: NSEvent) {
-        highlighted = true
-        needsDisplay = true
-        onTap?()
+    private func setDot(diameter: CGFloat, animated: Bool) {
+        let side = Self.side
+        let target = CGRect(x: (side - diameter) / 2, y: (side - diameter) / 2,
+                            width: diameter, height: diameter)
+        let radius = diameter / 2
+        guard animated, dot.layer != nil, dot.frame != target else {
+            dot.frame = target
+            dot.layer?.cornerRadius = radius
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.allowsImplicitAnimation = true
+            dot.animator().frame = target
+        }
+        let round = CABasicAnimation(keyPath: "cornerRadius")
+        round.fromValue = dot.layer?.cornerRadius
+        round.toValue = radius
+        round.duration = 0.12
+        round.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        dot.layer?.add(round, forKey: "cornerRadius")
+        dot.layer?.cornerRadius = radius
     }
 
     override func resetCursorRects() {

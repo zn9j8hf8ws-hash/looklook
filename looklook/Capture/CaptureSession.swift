@@ -286,7 +286,7 @@ final class CaptureSession {
         }
         document.select(nil)
 
-        if let anchor = SelectionMath.anchor(at: point, in: selection, tolerance: 5) {
+        if let anchor = SelectionMath.anchor(at: point, in: selection, tolerance: 8) {
             mode = .resizingSelection(anchor: anchor, original: selection)
             isDragging = true
             hideToolbar()
@@ -926,7 +926,7 @@ final class CaptureSession {
         if stylePanel == nil { showStylePanel() }
     }
 
-    /// 滚轮改粗细/字号：按档位跳，不需要点面板；选择工具下改当前选中的对象
+    /// 滚轮改粗细/字号：连续等比步进，一格一小步，反向立即生效；选择工具下改当前选中的对象
     func handleScroll(delta: CGFloat) {
         guard delta != 0 else { return }
 
@@ -935,9 +935,9 @@ final class CaptureSession {
             let step = Double(delta)
             switch object.tool {
             case .rect, .arrow, .pen:
-                object.style.lineWidth = AnnotationStyle.steppedWidth(from: object.style.lineWidth, up: step > 0)
+                object.style.lineWidth = AnnotationStyle.adjustedWidth(from: object.style.lineWidth, step: step)
             case .text:
-                object.style.fontSize = min(160, max(8, object.style.fontSize + step))
+                object.style.fontSize = AnnotationStyle.adjustedFontSize(from: object.style.fontSize, step: step)
             case .mosaic:
                 object.style.mosaicStrength = min(1, max(0.05, object.style.mosaicStrength + step * 0.05))
             case .select:
@@ -952,9 +952,9 @@ final class CaptureSession {
         let step = Double(delta)
         switch currentTool {
         case .rect, .arrow, .pen:
-            updated.lineWidth = AnnotationStyle.steppedWidth(from: updated.lineWidth, up: step > 0)
+            updated.lineWidth = AnnotationStyle.adjustedWidth(from: updated.lineWidth, step: step)
         case .text:
-            updated.fontSize = min(160, max(8, updated.fontSize + step))
+            updated.fontSize = AnnotationStyle.adjustedFontSize(from: updated.fontSize, step: step)
         case .mosaic:
             updated.mosaicStrength = min(1, max(0.05, updated.mosaicStrength + step * 0.05))
         case .select:

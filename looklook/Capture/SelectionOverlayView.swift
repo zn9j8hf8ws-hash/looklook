@@ -31,6 +31,85 @@ final class SelectionOverlayView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: cursorForCurrentState())
+        // 八个手柄各自一块 20×20 光标区；先边后角，重叠时后加的优先，角点永远压过边
+        guard let session, session.currentTool == .select, let selection = session.selection else { return }
+        let rect = localRect(selection).intersection(bounds)
+        guard rect.width > 0, rect.height > 0 else { return }
+        let order: [SelectionMath.Anchor] = [.top, .bottom, .left, .right,
+                                             .topLeft, .topRight, .bottomLeft, .bottomRight]
+        let half: CGFloat = 10
+        for anchor in order {
+            let center = Self.point(for: anchor, in: rect)
+            let box = CGRect(x: center.x - half, y: center.y - half,
+                             width: half * 2, height: half * 2).intersection(bounds)
+            guard !box.isEmpty else { continue }
+            addCursorRect(box, cursor: Self.cursor(for: anchor))
+        }
+    }
+
+    /// 锚点在视图里的位置（AppKit，y 向上）
+    private static func point(for anchor: SelectionMath.Anchor, in rect: CGRect) -> CGPoint {
+        switch anchor {
+        case .topLeft: return CGPoint(x: rect.minX, y: rect.maxY)
+        case .top: return CGPoint(x: rect.midX, y: rect.maxY)
+        case .topRight: return CGPoint(x: rect.maxX, y: rect.maxY)
+        case .right: return CGPoint(x: rect.maxX, y: rect.midY)
+        case .bottomRight: return CGPoint(x: rect.maxX, y: rect.minY)
+        case .bottom: return CGPoint(x: rect.midX, y: rect.minY)
+        case .bottomLeft: return CGPoint(x: rect.minX, y: rect.minY)
+        case .left: return CGPoint(x: rect.minX, y: rect.midY)
+        }
+    }
+
+    /// 方向光标：上下/左右用系统光标，斜向自绘（系统没有公开的四向斜角光标，14 上也不能用 15 的新 API）
+    private static func cursor(for anchor: SelectionMath.Anchor) -> NSCursor {
+        switch anchor {
+        case .left, .right: return .resizeLeftRight
+        case .top, .bottom: return .resizeUpDown
+        case .topLeft, .bottomRight: return diagonalCursor
+        case .topRight, .bottomLeft: return antiDiagonalCursor
+        }
+    }
+
+    private static let diagonalCursor = makeDiagonalCursor(rising: false)
+    private static let antiDiagonalCursor = makeDiagonalCursor(rising: true)
+
+    /// 双向箭头光标：白色描边 + 黑色细线，深浅背景都看得见
+    private static func makeDiagonalCursor(rising: Bool) -> NSCursor {
+        let side: CGFloat = 24
+        let image = NSImage(size: NSSize(width: side, height: side))
+        image.lockFocus()
+        defer { image.unlockFocus() }
+
+        // rising = 左下→右上（用于右上/左下角）；否则左上→右下
+        let p0 = CGPoint(x: 4, y: rising ? 4 : 20)
+        let p1 = CGPoint(x: 20, y: rising ? 20 : 4)
+        let path = NSBezierPath()
+        path.move(to: p0)
+        path.line(to: p1)
+        path.lineCapStyle = .round
+
+        func arrow(at tip: CGPoint, from other: CGPoint) {
+            let dx = tip.x - other.x, dy = tip.y - other.y
+            let len = max(0.001, sqrt(dx * dx + dy * dy))
+            let ux = dx / len, uy = dy / len
+            let head: CGFloat = 5
+            let wing: CGFloat = 3.6
+            path.move(to: tip)
+            path.line(to: CGPoint(x: tip.x - ux * head + uy * wing, y: tip.y - uy * head - ux * wing))
+            path.move(to: tip)
+            path.line(to: CGPoint(x: tip.x - ux * head - uy * wing, y: tip.y - uy * head + ux * wing))
+        }
+        arrow(at: p0, from: p1)
+        arrow(at: p1, from: p0)
+
+        NSColor.white.setStroke()
+        path.lineWidth = 3.4
+        path.stroke()
+        NSColor.black.setStroke()
+        path.lineWidth = 1.5
+        path.stroke()
+        return NSCursor(image: image, hotSpot: NSPoint(x: side / 2, y: side / 2))
     }
 
     private func cursorForCurrentState() -> NSCursor {
@@ -95,6 +174,10 @@ final class SelectionOverlayView: NSView {
         let dirty = lastChrome.isNull ? target : lastChrome.union(target)
         lastChrome = target
         setNeedsDisplay(dirty.intersection(bounds))
+        // 选区一动，八个手柄的光标区跟着重算；拖动中不重算，否则光标会在方向间跳
+        if !session.isDragging {
+            window?.invalidateCursorRects(for: self)
+        }
     }
 
     func invalidateAll() {

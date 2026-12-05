@@ -235,17 +235,54 @@ final class AnnotationRendererTests: XCTestCase {
         XCTAssertGreaterThan(horizontal.g, 200)
     }
 
-    /// 粗细档位：1/5/10/15/20/30/40/50，滚轮逐档跳，越界夹住
-    func testLineWidthSteps() {
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 1, up: true), 5)
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 5, up: true), 10)
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 50, up: true), 50)
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 1, up: false), 1)
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 20, up: false), 15)
-        // 不在档位上的旧值先吸附
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 3, up: true), 5)
-        XCTAssertEqual(AnnotationStyle.steppedWidth(from: 3, up: false), 1)
-        XCTAssertEqual(AnnotationStyle.lineWidthSteps.count, 8)
+    /// 粗细连续等比步进：一格一小步、越粗越快、永不越界、反向立即生效
+    func testLineWidthProgressiveStep() {
+        // 1pt 一格只涨 0.1（等比 1.12），不会一下跳到最粗
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 1, step: 1), 1.1, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 5, step: 1), 5.6, accuracy: 0.001)
+        // 20pt 段倍率 1.2
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 20, step: 1), 24, accuracy: 0.001)
+        // 反向立刻变细；最细夹在 1
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 20, step: -1), 16.7, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 1, step: -1), 1, accuracy: 0.001)
+        // 最粗夹在 50
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 50, step: 1), 50, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedWidth(from: 50, step: -1), 38.5, accuracy: 0.001)
+
+        // 从 1 连滚到顶：全程单调递增，任何一格都不跨过最大值
+        var width: Double = 1
+        var steps = 0
+        while width < AnnotationStyle.maxLineWidth, steps < 200 {
+            let next = AnnotationStyle.adjustedWidth(from: width, step: 1)
+            XCTAssertGreaterThan(next, width)
+            XCTAssertLessThanOrEqual(next, AnnotationStyle.maxLineWidth)
+            XCTAssertLessThan(next - width, AnnotationStyle.maxLineWidth * 0.4, "一格不该跳掉四成量程")
+            width = next
+            steps += 1
+        }
+        XCTAssertEqual(width, AnnotationStyle.maxLineWidth)
+        XCTAssertGreaterThan(steps, 10, "1 到 50 至少十几格，不能八格到底")
+    }
+
+    /// 字号：小字半磅、中段一磅、大字两磅，两端夹住
+    func testFontSizeProgressiveStep() {
+        XCTAssertEqual(AnnotationStyle.adjustedFontSize(from: 12, step: 1), 12.5, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedFontSize(from: 16, step: 1), 17, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedFontSize(from: 50, step: 1), 52, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedFontSize(from: 8, step: -1), 8, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.adjustedFontSize(from: 160, step: 1), 160, accuracy: 0.001)
+    }
+
+    /// 圆点直径：1pt→最小、50pt→最大、中间单调
+    func testDotDiameterMonotonic() {
+        XCTAssertEqual(AnnotationStyle.dotDiameter(for: 1), 5, accuracy: 0.001)
+        XCTAssertEqual(AnnotationStyle.dotDiameter(for: 50), 22, accuracy: 0.001)
+        var last: CGFloat = 0
+        for width in stride(from: 1.0, through: 50.0, by: 1.0) {
+            let d = AnnotationStyle.dotDiameter(for: width)
+            XCTAssertGreaterThanOrEqual(d, last)
+            last = d
+        }
     }
 
     /// 圆形：四角不该有颜色，中心必须有

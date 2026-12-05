@@ -75,24 +75,35 @@ struct AnnotationStyle: Codable, Equatable {
     static let maxLineWidth: Double = 50
     static let minLineWidth: Double = 1
 
-    /// 粗细档位（用户 2026-12-04 指定）：1 / 5 / 10 / 15 / 20 / 30 / 40 / 50
-    static let lineWidthSteps: [Double] = [1, 5, 10, 15, 20, 30, 40, 50]
-
-    /// 滚轮在档位间前后跳；当前值不在档位上时，先吸附到相邻档
-    static func steppedWidth(from width: Double, up: Bool) -> Double {
-        let steps = lineWidthSteps
-        if up {
-            return steps.first(where: { $0 > width + 0.01 }) ?? steps[steps.count - 1]
+    /// 一档滚轮对应的粗细倍率：小号更细、中号正常、大号加速（用户 2026-12-05：按 PS 手感，不能跳变）
+    static func widthGain(for width: Double) -> Double {
+        switch width {
+        case ..<10: return 1.12
+        case ..<30: return 1.20
+        default: return 1.30
         }
-        return steps.last(where: { $0 < width - 0.01 }) ?? steps[0]
     }
 
-    /// 圆点直径按档位序号线性映射，50 最粗＝最大圆点
-    static func dotDiameter(for width: Double, min: CGFloat = 5, max: CGFloat = 22) -> CGFloat {
-        let steps = lineWidthSteps
-        let index = steps.firstIndex(where: { $0 >= width - 0.01 }) ?? steps.count - 1
-        let ratio = CGFloat(index) / CGFloat(steps.count - 1)
-        return min + (max - min) * ratio
+    /// 滚轮一档：等比步进，越粗走得越快，但任何一档都不会从最小跳到最大
+    static func adjustedWidth(from width: Double, step: Double) -> Double {
+        guard step != 0 else { return width }
+        let raw = width * pow(widthGain(for: width), step)
+        let rounded = (raw * 10).rounded() / 10
+        return min(maxLineWidth, max(minLineWidth, rounded))
+    }
+
+    /// 字号一档：小字半磅、中段一磅、大字两磅
+    static func adjustedFontSize(from size: Double, step: Double) -> Double {
+        guard step != 0 else { return size }
+        let delta: Double = size < 14 ? 0.5 : (size < 40 ? 1 : 2)
+        return min(160, max(8, size + delta * step))
+    }
+
+    /// 圆点直径按面积感知映射（开方）：1pt 与 5pt 的差别肉眼看得见，40 与 50 不至于挤满方块
+    static func dotDiameter(for width: Double, smallest: CGFloat = 5, largest: CGFloat = 22) -> CGFloat {
+        let ratio = (width - minLineWidth) / (maxLineWidth - minLineWidth)
+        let eased = sqrt(Swift.max(0, Swift.min(1, ratio)))
+        return smallest + (largest - smallest) * CGFloat(eased)
     }
 
     var color: RGBAColor = .red
