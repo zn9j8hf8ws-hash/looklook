@@ -31,6 +31,12 @@ enum ScrollOffsetEstimator {
         if overlap.current == overlap.previous {
             return Estimate(offset: 0, confidence: 1)
         }
+        // 实机静止画面并不逐位相等：光标闪烁、抗锯齿、面板重绘都会让两帧整体差 1 个色阶左右。
+        // 这种「噪声级差异」下所有偏移的误差都约等于 0，后面的「打平取大位移」会把 0 判成 -1/+2，
+        // 长截图就会在没滚动的页面上一点点漂。这里先按整体差把静止判掉。
+        if overlap.meanDifference < 1.5 {
+            return Estimate(offset: 0, confidence: 1)
+        }
 
         // 行摘要粗筛只算一次：后面可能要因为 Vision 提议重算，不能让粗筛重复跑。
         // 按 3 px 步长扫一遍再在候选附近补齐——搜索范围到 0.85 屏高时，逐像素扫是每帧几十毫秒的大头
@@ -132,6 +138,19 @@ private struct PixelOverlap {
     }
 
     var maximumOffset: Int { Int(Double(height) * 0.85) }
+
+    /// 两帧的整体平均灰度差（0…255）。抽样即可，只为区分「没动」和「真在动」
+    var meanDifference: Double {
+        guard !current.isEmpty, current.count == previous.count else { return 0 }
+        var total = 0, count = 0
+        var index = 0
+        while index < current.count {
+            total += abs(Int(current[index]) - Int(previous[index]))
+            count += 1
+            index += 7
+        }
+        return count == 0 ? 0 : Double(total) / Double(count)
+    }
 
     /// 每列的「有内容的纵向跨度」权重：整列都没什么对比度就当作不存在
     var columnWeights: [Int] {

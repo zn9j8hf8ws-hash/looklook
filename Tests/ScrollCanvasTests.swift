@@ -61,6 +61,25 @@ final class ScrollCanvasTests: XCTestCase {
         XCTAssertEqual(estimate.confidence, 1, accuracy: 1e-9)
     }
 
+    /// 实机静止：两帧不逐位相等（光标/抗锯齿差一个色阶），必须仍判 0
+    func testNearStaticFrameReportsZero() throws {
+        let page = makePage()
+        let frame = crop(page, top: 200, height: 400)
+        // 整体 +1 灰度：模拟光标闪烁、抗锯齿造成的噪声级差异
+        let width = frame.width, height = frame.height
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.setBlendMode(.plusLighter)
+        context.setFillColor(NSColor(white: 1.0 / 255.0, alpha: 1).cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let noisy = try XCTUnwrap(context.makeImage())
+
+        let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: noisy, previous: frame))
+        XCTAssertEqual(estimate.offset, 0, "噪声级差异不是滚动")
+    }
+
     func testFindsBackwardScroll() throws {
         let page = makePage()
         let first = crop(page, top: 300, height: 400)

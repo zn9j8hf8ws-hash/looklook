@@ -38,6 +38,8 @@ final class OCROverlayView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
+        // ⌥ 按住时文字层已让位，光标也必须跟着变回框选，不然「看着能选、点了却拖框」
+        guard !NSEvent.modifierFlags.contains(.option) else { return }
         // 只给文字行铺 iBeam：空白处应当是框选的十字，不能整块都显示文本光标
         for box in model.lineBoxes {
             let rect = viewRect(box).insetBy(dx: -2, dy: -1)

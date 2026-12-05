@@ -119,6 +119,13 @@ final class SelectionOverlayView: NSView {
         return session.currentTool == .select && session.document.selectedID != nil ? .arrow : .crosshair
     }
 
+    /// ⌥ 一按下/松开就重算光标：文字层让位要有看得见的反馈
+    override func flagsChanged(with event: NSEvent) {
+        window?.invalidateCursorRects(for: self)
+        if let ocr = installedOCROverlay { window?.invalidateCursorRects(for: ocr) }
+        super.flagsChanged(with: event)
+    }
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
