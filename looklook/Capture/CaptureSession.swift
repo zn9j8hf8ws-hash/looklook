@@ -77,6 +77,8 @@ final class CaptureSession {
     private(set) var ocrMode: OCRInteractionMode = .normal
     /// ocrResult 对应的选区；选区一变就作废，绝不能把旧结果套到新区域上
     private var ocrResultRect: CGRect?
+    /// 上一次识别为空的选区：同一选区不再自动重试，避免每次 ⌥ 都重跑一遍
+    private var ocrEmptyRect: CGRect?
     var isOCRTextMode: Bool { ocrMode == .text }
     var isOCRMode: Bool { ocrOverlay != nil || tableOverlay != nil }
     var isTableMode: Bool { tableOverlay != nil }
@@ -196,7 +198,7 @@ final class CaptureSession {
         if ocrMode == .text { return }
         guard let selection else {
             ocrAutoSuppressed = false
-            exitOCRMode()
+            suspendOCRVisuals()
             mode = .creatingSelection(anchor: point)
             selection = nil
             refresh()
@@ -305,7 +307,7 @@ final class CaptureSession {
         document.select(nil)
 
         if let anchor = SelectionMath.anchor(at: point, in: selection, tolerance: 8) {
-            exitOCRMode()
+            suspendOCRVisuals()
             mode = .resizingSelection(anchor: anchor, original: selection)
             isDragging = true
             hideToolbar()
@@ -313,7 +315,7 @@ final class CaptureSession {
             return
         }
         if selection.contains(point) {
-            exitOCRMode()
+            suspendOCRVisuals()
             mode = .movingSelection(origin: point, original: selection)
             isDragging = true
             hideToolbar()
@@ -322,7 +324,7 @@ final class CaptureSession {
         }
 
         ocrAutoSuppressed = false
-        exitOCRMode()
+        suspendOCRVisuals()
         mode = .creatingSelection(anchor: point)
         isDragging = false
         self.selection = nil
@@ -1116,6 +1118,22 @@ final class CaptureSession {
         finish()
     }
 
+    /// 拖框/移框/调框开始时撤掉文字层画面，但**不丢识别结果**：
+    /// 选区没变的话下次 ⌥ 立刻恢复，不重新识别；选区变了由 ocrResultRect 比对自然作废。
+    private func suspendOCRVisuals() {
+        ocrMode = .normal
+        if let overlay = ocrOverlay {
+            (overlay.superview as? SelectionOverlayView)?.removeOCROverlay(overlay)
+        }
+        ocrOverlay = nil
+        ocrChip?.orderOut(nil)
+        ocrPanel?.orderOut(nil)
+        translationPanel?.orderOut(nil)
+        exitTableMode(restoreText: false)
+        ocrStatus?.hideNow()
+        refreshOCRCursorRects()
+    }
+
     // MARK: - 模式切换（⌥ 切换，不是长按）
 
     /// ⌥ 按一下：普通截图模式 ⇄ OCR 文字选择模式。返回是否真的切了。
@@ -1166,11 +1184,18 @@ final class CaptureSession {
         // 还在算：明确告诉用户，算完自动进入可选状态
         if ocrPrefetching || ocrTask != nil {
             let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
-            statusHUD().show("正在识别…", near: anchor)
+            statusHUD().show("正在识别…", near: anchor, autoHide: 3.0)
             return
         }
 
-        // 没缓存也没在跑（例如上次识别为空）：当场识别一次
+        // 这个选区已经识别过且为空：只说清楚，不反复重跑
+        if ocrEmptyRect == selection {
+            let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+            statusHUD().show("没有识别到文字，重新框选可再试", near: anchor, autoHide: 2.6)
+            return
+        }
+
+        // 没缓存也没在跑：这一个选区只补识别一次
         startRecognition(presentWhenDone: true)
     }
 
@@ -1221,7 +1246,7 @@ final class CaptureSession {
         let pointSize = selection.size
         let hud = statusHUD()
         let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
-        hud.show("正在识别…", near: anchor)
+        hud.show("正在识别…", near: anchor, autoHide: 3.0)
         Log.ocr.info("ocr start: \(Int(pointSize.width))x\(Int(pointSize.height))")
 
         ocrTask = Task { [weak self] in
@@ -1235,6 +1260,7 @@ final class CaptureSession {
                         return
                     }
                     hud.hideNow()
+                    self.ocrEmptyRect = nil
                     if presentWhenDone {
                         self.presentOCR(result)
                     }
@@ -1352,6 +1378,7 @@ final class CaptureSession {
             ocrPrefetched = nil
             return
         }
+        if ocrEmptyRect != selection { ocrEmptyRect = nil }
         guard let image = composeFinalImage() else { return }
         ocrPrefetchToken += 1
         ocrPendingJob = OCRJob(token: ocrPrefetchToken,
@@ -1374,12 +1401,19 @@ final class CaptureSession {
             await MainActor.run {
                 let cost = Int(Date().timeIntervalSince(started) * 1000)
                 Log.ocr.info("prefetch done: \(cost, privacy: .public)ms lines=\(result?.lines.count ?? -1, privacy: .public)")
-                if let result, job.token == self.ocrPrefetchToken {
-                    self.ocrPrefetched = OCRPrefetched(token: job.token,
-                                                       rect: job.rect,
-                                                       pointSize: job.pointSize,
-                                                       result: result)
-                    self.autoPresentOCRIfReady(result, rect: job.rect)
+                if job.token == self.ocrPrefetchToken {
+                    self.ocrStatus?.hideNow()
+                    if let result, !result.text.isEmpty {
+                        self.ocrEmptyRect = nil
+                        self.ocrPrefetched = OCRPrefetched(token: job.token,
+                                                           rect: job.rect,
+                                                           pointSize: job.pointSize,
+                                                           result: result)
+                        self.autoPresentOCRIfReady(result, rect: job.rect)
+                    } else {
+                        // 这一版就是没字：记住，别再自动重试，等用户重新框选
+                        self.ocrEmptyRect = job.rect
+                    }
                 }
                 self.ocrPrefetching = false
                 self.startOCRPrefetchIfIdle()
