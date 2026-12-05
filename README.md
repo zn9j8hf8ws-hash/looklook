@@ -2,7 +2,11 @@
 
 macOS 截图 / 标注 / OCR / 录屏工具。菜单栏常驻，一个全局快捷键完成「框选 → 标注 → 长截图 / OCR / 录屏 / 贴图 / 保存」。
 
-当前版本 `0.3.0 (5)`，199 项单元测试通过。
+当前版本 `0.3.0 (5)`，199 项单元测试通过。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 下载
+
+已构建的 `looklook.app`（含 DMG 与 ZIP）在 [Releases](https://github.com/zn9j8hf8ws-hash/looklook/releases) 页面。产物只做本地签名、未公证，首次打开需要「右键 → 打开」，并在「系统设置 → 隐私与安全性 → 屏幕录制」里授权。
 
 ## 功能
 
@@ -87,6 +91,7 @@ project.yml     工程定义（真相源）
 
 ## 文档
 
+- `CHANGELOG.md` 版本与阶段变更记录
 - `docs/ACCEPTANCE.md` 验收标准与本机实测记录
 - `docs/DECISIONS.md` 技术决策（D-001 起）
 - `docs/USER_GUIDE.md` 使用说明
