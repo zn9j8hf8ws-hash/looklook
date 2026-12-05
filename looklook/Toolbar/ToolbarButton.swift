@@ -51,7 +51,7 @@ final class ToolbarButton: NSButton {
 
     func refreshChrome() {
         guard let layer else { return }
-        layer.cornerRadius = Theme.Radius.control
+        layer.cornerRadius = Theme.Metrics.barButtonRadius
 
         if !isEnabled {
             layer.backgroundColor = NSColor.clear.cgColor
@@ -62,8 +62,10 @@ final class ToolbarButton: NSButton {
         alphaValue = 1
 
         if isActiveTool {
-            layer.backgroundColor = Theme.Palette.accentFill.cgColor
-            contentTintColor = Theme.Palette.textOnDark
+            // 当前工具已经由左侧选择块用实心蓝表达，这里只做浅蓝底 + 蓝色图标，
+            // 避免两块一模一样的实心蓝并排（参考图里内联工具没有第二块实心蓝）
+            layer.backgroundColor = Theme.Palette.accent.withAlphaComponent(0.14).cgColor
+            contentTintColor = Theme.Palette.accent
         } else if pressing {
             layer.backgroundColor = Theme.Palette.textPrimary
                 .withAlphaComponent(Theme.State.pressedFillAlpha).cgColor

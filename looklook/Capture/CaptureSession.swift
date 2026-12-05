@@ -847,6 +847,8 @@ final class CaptureSession {
 
         let panel = CaptureToolbarPanel(actions: actions, iconSize: CGFloat(settings.toolbar.iconSize))
         panel.onAction = { [weak self] action in self?.handle(action: action) }
+        panel.onToolSelect = { [weak self] action in self?.pickToolFromMenu(action) }
+        panel.updateActiveAction(currentTool.toolbarAction)
         let size = panel.frame.size
         let screens = result.displays.map(\.quartzFrame)
         let quartzFrame = ToolbarLayout.frame(selection: selection, size: size, screens: screens)
@@ -868,6 +870,15 @@ final class CaptureSession {
 
     private func refreshToolbarState() {
         toolbar?.updateActiveAction(currentTool.toolbarAction)
+    }
+
+    /// 选择块菜单：选中当前工具不应触发「再点一次回选择」的切换语义
+    private func pickToolFromMenu(_ action: ToolbarAction) {
+        if let tool = AnnotationTool.allCases.first(where: { $0.toolbarAction == action }) {
+            if tool != currentTool { setTool(tool) }
+        } else {
+            handle(action: action)
+        }
     }
 
     private func handle(action: ToolbarAction) {
@@ -947,7 +958,14 @@ final class CaptureSession {
         }
 
         hideStylePanel()
-        let panel = StylePanel(tool: tool, style: style)
+        var panel = StylePanel(tool: tool, style: style)
+        // 两行同宽：第二行自然宽度超过第一行时，按统一宽度重建第二行
+        var unified = max(toolbar?.frame.width ?? 0, panel.nativeWidth)
+        if unified > panel.frame.width + 0.5 {
+            panel = StylePanel(tool: tool, style: style, width: unified)
+        }
+        unified = max(toolbar?.frame.width ?? 0, panel.nativeWidth)
+        toolbar?.setBarWidth(unified)
         panel.onChange = { [weak self] newStyle in
             guard let self else { return }
             if let id = targetObjectID {
@@ -982,12 +1000,18 @@ final class CaptureSession {
         let side: PanelSide = (toolbar?.frame.maxY ?? 0) > appKitSelection.minY + 1 ? .above : .below
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) }?.frame ?? appKitSelection
         let reference = toolbar?.frame ?? appKitSelection
-        let origin = StylePanelLayout.origin(size: size,
-                                             anchor: anchor,
-                                             reference: reference,
-                                             screen: screen,
-                                             side: side)
-        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        // 两行同宽时 x 必须直接取工具条的左边，不能再按「当前工具按钮」居中，否则会错开
+        let shifted = StylePanelLayout.origin(size: size,
+                                              anchor: reference,
+                                              reference: reference,
+                                              screen: screen,
+                                              side: side)
+        if let toolbar, abs(shifted.x - toolbar.frame.minX) > 0.5 {
+            var frame = toolbar.frame
+            frame.origin.x = shifted.x
+            toolbar.setFrame(frame, display: true)
+        }
+        panel.setFrame(CGRect(origin: shifted, size: size), display: true)
     }
 
     /// 二级条收起后，工具条按自身高度重算一次，回到默认的「选区下方」
@@ -1092,7 +1116,11 @@ final class CaptureSession {
         stylePanel?.orderOut(nil)
         stylePanel?.close()
         stylePanel = nil
-        if wasVisible { restoreToolbarPlacement() }
+        if wasVisible {
+            let natural = CaptureToolbarPanel.size(for: [], iconSize: CGFloat(settings.toolbar.iconSize)).width
+            toolbar?.setBarWidth(natural)
+            restoreToolbarPlacement()
+        }
     }
 
     // MARK: - 结果输出

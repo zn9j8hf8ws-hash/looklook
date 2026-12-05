@@ -1,9 +1,11 @@
 import AppKit
 
-/// 截图后的图标工具条：只显示图标，无常驻文字标签，无复制按钮（基线 §2.2 / §3.2）。
+/// 截图后的工具条（第一行）：浅色毛玻璃、大圆角、图标式按钮。
 ///
-/// 外观走 D-089：macOS 原生毛玻璃底 + 大图标 + 明显分组 + 四态反馈；
-/// 高度封顶 44pt，不再靠加高换观感。
+/// D-115（2026-12-05 参考图改造）：结构改为
+/// `[当前工具 ▾] | 箭头 画笔 马赛克 文字 | 撤销 重做 | 关闭 贴图 保存 复制 … 更多`
+/// 长截图 / 录屏 / 文字识别收进最右侧「更多」，不再各占一个图标位。
+/// 高度、圆角、图标尺寸统一走 `Theme.Metrics`，与第二行属性条等高同宽。
 final class CaptureToolbarPanel: NSPanel {
 
     /// 背景材质。默认值由 P2 的三背景实测决定，别凭观感改。
@@ -16,21 +18,32 @@ final class CaptureToolbarPanel: NSPanel {
         case elevated
     }
 
-    static var backdrop: Backdrop = .hud
+    static var backdrop: Backdrop = .popover
 
     static let height: CGFloat = Theme.Metrics.toolbarHeight
-    static let padding: CGFloat = 8
-    static let itemSpacing: CGFloat = 2
+    static let padding: CGFloat = 10
+    static let itemSpacing: CGFloat = 6
     /// 分隔线所占的总宽度（线本身 1pt，两侧留白凑成 8pt 分组间隔）
-    static let separatorWidth: CGFloat = 9
+    static let separatorWidth: CGFloat = 13
 
-    private let actions: [ToolbarAction]
+    /// 第一行固定的工具按钮：矩形加回常驻（用户 2026-12-05 要求原版功能不变）
+    static let inlineTools: [ToolbarAction] = [.rect, .arrow, .pen, .mosaic, .text]
+    /// 第一行固定的结果动作
+    static let inlineResults: [ToolbarAction] = [.undo, .redo, .close, .pin, .save, .copy]
+    /// 收进「更多」的动作
+    static let moreActions: [ToolbarAction] = [.scrollCapture, .record, .ocr]
+
     private let iconSize: CGFloat
     private var buttons: [ToolbarAction: ToolbarButton] = [:]
+    private let selector = ToolSelectorButton()
+    private let stack = NSStackView()
+    private var container: NSView?
+
     var onAction: ((ToolbarAction) -> Void)?
+    /// 通过左侧选择块切换工具（与点图标走同一条分发）
+    var onToolSelect: ((ToolbarAction) -> Void)?
 
     init(actions: [ToolbarAction], iconSize: CGFloat) {
-        self.actions = actions
         self.iconSize = iconSize
         let size = Self.size(for: actions, iconSize: iconSize)
         super.init(contentRect: CGRect(origin: .zero, size: size),
@@ -53,70 +66,67 @@ final class CaptureToolbarPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     static func buttonSize(for iconSize: CGFloat) -> CGSize {
-        CGSize(width: max(30, iconSize + 4), height: Theme.Metrics.toolbarButtonSize.height)
+        CGSize(width: max(30, iconSize + 6), height: Theme.Metrics.toolbarButtonSize.height)
     }
 
+    /// 第一行自然宽度：选择块 + 4 个工具 + 6 个动作 + 更多 + 3 条分隔线
     static func size(for actions: [ToolbarAction], iconSize: CGFloat) -> CGSize {
-        let button = buttonSize(for: iconSize)
-        let separators = CGFloat(separatorCount(for: actions))
-        let slots = CGFloat(actions.count) + separators
-        let width = padding * 2
-            + CGFloat(actions.count) * button.width
-            + separators * separatorWidth
-            + CGFloat(max(0, slots - 1)) * itemSpacing
+        let button = buttonSize(for: iconSize).width
+        let selectorWidth = Theme.Metrics.toolSelectorSize.width
+        let moreWidth = Theme.Metrics.toolbarButtonSize.width
+        let itemSpacing = Self.itemSpacing
+        let separators = CGFloat(3) * separatorWidth
+        let items = selectorWidth + CGFloat(inlineTools.count) * button
+            + CGFloat(inlineResults.count) * button + moreWidth
+        // 排列里共 17 个子视图（含 3 条分隔线、1 个弹性空隙、1 个更多）→ 16 段间距
+        let gaps = CGFloat(16) * itemSpacing
+        let width = padding * 2 + items + separators + gaps
         return CGSize(width: ceil(width), height: height)
-    }
-
-    /// 分组分隔：按分组编号的真实切换计线，避免多算/少算
-    private static func separatorCount(for actions: [ToolbarAction]) -> Int {
-        var count = 0
-        var previous: Int?
-        for action in actions {
-            let group = Self.groupIndex(for: action)
-            if let previous, previous != group { count += 1 }
-            previous = group
-        }
-        return count
     }
 
     private func buildContent(size: CGSize) {
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.wantsLayer = true
-        container.layer?.cornerRadius = Theme.Radius.toolbar
+        container.layer?.cornerRadius = Theme.Metrics.barRadius
         container.layer?.masksToBounds = true
         container.autoresizingMask = [.width, .height]
+        self.container = container
 
-        addBackground(to: container, size: size)
+        ToolbarChrome.addBackground(to: container, size: size, backdrop: Self.backdrop)
 
-        let stack = NSStackView()
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = Self.itemSpacing
         stack.edgeInsets = NSEdgeInsets(top: 0, left: Self.padding, bottom: 0, right: Self.padding)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        var previousGroup: Int?
-        for action in actions {
-            let group = Self.groupIndex(for: action)
-            if let previousGroup, previousGroup != group {
-                stack.addArrangedSubview(makeSeparator())
-            }
-            previousGroup = group
-            let button = makeButton(for: action)
-            buttons[action] = button
-            stack.addArrangedSubview(button)
+        stack.addArrangedSubview(selector)
+        selector.target = self
+        selector.action = #selector(selectToolTapped)
+        stack.addArrangedSubview(makeSeparator())
+
+        for action in Self.inlineTools {
+            stack.addArrangedSubview(makeButton(for: action))
         }
+        stack.addArrangedSubview(makeSeparator())
+        stack.addArrangedSubview(makeButton(for: .undo))
+        stack.addArrangedSubview(makeButton(for: .redo))
+        stack.addArrangedSubview(makeSeparator())
+        stack.addArrangedSubview(makeButton(for: .close))
+        stack.addArrangedSubview(makeButton(for: .pin))
+        stack.addArrangedSubview(makeButton(for: .save))
+        stack.addArrangedSubview(makeButton(for: .copy))
 
-        container.addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: container.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
+        // 弹性空隙：两行要求同宽，宽出来的部分放在最后，让「更多」贴右边
+        let spacer = NSView()
+        spacer.translatesAutoresizingMaskIntoConstraints = false
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        stack.addArrangedSubview(spacer)
+        stack.addArrangedSubview(makeMoreButton())
 
-        // 边框画在最上层，避免被按钮盖住；不拦截点击
-        let border = HairlineBorder(cornerRadius: Theme.Radius.toolbar)
+        // 边框先加、按钮后加：圆角弧线不能被蓝块压住，也不能反过来压在蓝块上
+        let border = SoftHairlineBorder(cornerRadius: Theme.Metrics.barRadius)
         border.translatesAutoresizingMaskIntoConstraints = false
         border.autoresizingMask = [.width, .height]
         container.addSubview(border)
@@ -127,32 +137,25 @@ final class CaptureToolbarPanel: NSPanel {
             border.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ])
 
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
+
         contentView = container
     }
 
-    /// 背景：按 Backdrop 三选一。毛玻璃必须用 behindWindow——工具条窗口自己透明，
-    /// withinWindow 拿不到背后的内容，只会得到一块灰。
-    private func addBackground(to container: NSView, size: CGSize) {
-        switch Self.backdrop {
-        case .hud, .popover:
-            let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
-            effect.material = Self.backdrop == .hud ? .hudWindow : .popover
-            effect.blendingMode = .behindWindow
-            effect.state = .active
-            effect.autoresizingMask = [.width, .height]
-            container.addSubview(effect)
-
-            // 罩一层语义色纱：毛玻璃单独用不够——白底上 .hudWindow 会糊成中灰，
-            // 白图标压上去只有 2.4:1。这层纱让"浅色模式=浅底深图标 / 深色模式=深底白图标"成立
-            let tint = NSView(frame: CGRect(origin: .zero, size: size))
-            tint.wantsLayer = true
-            tint.layer?.backgroundColor = Theme.Palette.background.withAlphaComponent(0.70).cgColor
-            tint.autoresizingMask = [.width, .height]
-            container.addSubview(tint)
-        case .elevated:
-            container.layer?.backgroundColor = Theme.Palette.elevated.cgColor
-            container.layer?.borderWidth = 0
-        }
+    /// 按第二行的宽度把第一行拉齐；内容靠弹性空隙吸收多出来的宽度
+    func setBarWidth(_ width: CGFloat) {
+        guard abs(frame.width - width) > 0.5 else { return }
+        var frame = self.frame
+        frame.size.width = width
+        setFrame(frame, display: true)
+        container?.frame = CGRect(origin: .zero, size: frame.size)
+        stack.layoutSubtreeIfNeeded()
     }
 
     private static func groupIndex(for action: ToolbarAction) -> Int {
@@ -171,6 +174,7 @@ final class CaptureToolbarPanel: NSPanel {
         button.imagePosition = .imageOnly
         button.imageScaling = .scaleProportionallyDown
         button.wantsLayer = true
+        button.layer?.cornerRadius = Theme.Metrics.barButtonRadius
         button.target = self
         button.action = #selector(buttonTapped(_:))
         button.tag = ToolbarAction.allCases.firstIndex(of: action) ?? 0
@@ -182,7 +186,6 @@ final class CaptureToolbarPanel: NSPanel {
         button.widthAnchor.constraint(equalToConstant: size.width).isActive = true
         button.heightAnchor.constraint(equalToConstant: size.height).isActive = true
 
-        // 设置里的「图标大小」是按钮内容尺寸，符号按同一比例缩放，保持原有含义
         let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
                                                  weight: Theme.toolbarSymbolWeight)
         if let image = NSImage(systemSymbolName: action.symbolName,
@@ -191,13 +194,32 @@ final class CaptureToolbarPanel: NSPanel {
             button.image = image
         }
 
-        // 本阶段未实现的动作置灰，不做假交互
         button.isEnabled = action.isImplementedInCurrentStage
+        button.refreshChrome()
+        buttons[action] = button
+        return button
+    }
+
+    private func makeMoreButton() -> NSButton {
+        let button = ToolbarButton()
+        button.isBordered = false
+        button.wantsLayer = true
+        button.target = self
+        button.action = #selector(showMoreMenu(_:))
+        button.toolTip = "更多"
+        button.setAccessibilityLabel("更多")
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: Theme.Metrics.toolbarButtonSize.width).isActive = true
+        button.heightAnchor.constraint(equalToConstant: Theme.Metrics.toolbarButtonSize.height).isActive = true
+        let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
+                                                 weight: .regular)
+        button.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "更多")?
+            .withSymbolConfiguration(config)
         button.refreshChrome()
         return button
     }
 
-    /// 分隔线：1pt 线 + 两侧留白，凑成 8pt 分组间隔（原来只有 1pt，四组糊成一片）
+    /// 分隔线：1pt 线 + 两侧留白
     private func makeSeparator() -> NSView {
         let holder = NSView()
         holder.translatesAutoresizingMaskIntoConstraints = false
@@ -212,21 +234,56 @@ final class CaptureToolbarPanel: NSPanel {
             line.centerXAnchor.constraint(equalTo: holder.centerXAnchor),
             line.centerYAnchor.constraint(equalTo: holder.centerYAnchor),
             line.widthAnchor.constraint(equalToConstant: 1),
-            line.heightAnchor.constraint(equalToConstant: 20)
+            line.heightAnchor.constraint(equalToConstant: 22)
         ])
         return holder
     }
+
+    // MARK: - 菜单
+
+    @objc private func selectToolTapped() {
+        onToolSelect?(.select)
+    }
+
+    @objc private func showMoreMenu(_ sender: NSButton) {
+        let menu = NSMenu()
+        for action in Self.moreActions {
+            let item = NSMenuItem(title: action.accessibilityLabel,
+                                  action: #selector(moreItemPicked(_:)),
+                                  keyEquivalent: "")
+            item.target = self
+            item.representedObject = action.rawValue
+            item.isEnabled = action.isImplementedInCurrentStage
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil,
+                   at: NSPoint(x: 0, y: sender.bounds.minY - 4),
+                   in: sender)
+    }
+
+    @objc private func moreItemPicked(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let action = ToolbarAction(rawValue: raw) else { return }
+        onToolSelect?(action)
+    }
+
+    // MARK: - 状态
+
+    private var currentToolAction: ToolbarAction?
 
     @objc private func buttonTapped(_ sender: NSButton) {
         guard sender.tag >= 0, sender.tag < ToolbarAction.allCases.count else { return }
         onAction?(ToolbarAction.allCases[sender.tag])
     }
 
-    /// 当前工具高亮（不用文字标签，只换底色与图标色）
+    /// 当前工具高亮：第一行只高亮 4 个内联工具；其它工具体现在左侧选择块上
     func updateActiveAction(_ action: ToolbarAction?) {
+        currentToolAction = action
+        // 选择块固定是「选择工具」，当前工具改为在内联图标上高亮
         for (item, button) in buttons {
             button.isActiveTool = (item == action)
         }
+        selector.isActive = (action == .select)
     }
 
     /// 按钮在屏幕坐标中的位置，供样式面板吸附
@@ -237,4 +294,96 @@ final class CaptureToolbarPanel: NSPanel {
     }
 }
 
-/// 1px 边框层，不吃鼠标事件
+/// 第一行最左的工具菜单按钮：只有一个下拉箭头，不再占一块蓝底。
+/// 点开是「选择 / 矩形 / 箭头 / 画笔 / 马赛克 / 文字」，其余工具仍然在第一行常驻。
+final class ToolSelectorButton: NSButton {
+
+    var isActive = false {
+        didSet { refreshChrome() }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        isBordered = false
+        wantsLayer = true
+        title = ""
+        imagePosition = .imageOnly
+        image = NSImage(systemSymbolName: "cursorarrow", accessibilityDescription: "切换工具")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+        contentTintColor = Theme.Palette.textPrimary
+        toolTip = "切换工具"
+        setAccessibilityLabel("切换工具")
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: Theme.Metrics.toolSelectorSize.width).isActive = true
+        heightAnchor.constraint(equalToConstant: Theme.Metrics.toolSelectorSize.height).isActive = true
+        (cell as? NSButtonCell)?.highlightsBy = []
+        refreshChrome()
+    }
+
+    func refreshChrome() {
+        layer?.cornerRadius = Theme.Metrics.barButtonRadius
+        layer?.backgroundColor = isActive
+            ? Theme.Palette.accent.withAlphaComponent(0.14).cgColor
+            : NSColor.clear.cgColor
+        contentTintColor = isActive ? Theme.Palette.accent : Theme.Palette.textPrimary
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
+/// 两行工具条共用的底：毛玻璃 + 语义色纱 + 细边
+enum ToolbarChrome {
+
+    static func addBackground(to container: NSView,
+                              size: CGSize,
+                              backdrop: CaptureToolbarPanel.Backdrop) {
+        switch backdrop {
+        case .hud, .popover:
+            let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
+            effect.material = backdrop == .hud ? .hudWindow : .popover
+            effect.blendingMode = .behindWindow
+            effect.state = .active
+            effect.autoresizingMask = [.width, .height]
+            container.addSubview(effect)
+
+            // 罩一层浅色纱：参考图是接近白的半透明，纯毛玻璃会偏灰
+            let tint = NSView(frame: CGRect(origin: .zero, size: size))
+            tint.wantsLayer = true
+            tint.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
+            tint.autoresizingMask = [.width, .height]
+            container.addSubview(tint)
+        case .elevated:
+            container.layer?.backgroundColor = Theme.Palette.elevated.cgColor
+            container.layer?.borderWidth = 0
+        }
+    }
+}
+
+
+/// 浅色工具条用的单层细边（已有 HairlineBorder 是深色 HUD 用的双色边，压在浅底上会发黑）
+final class SoftHairlineBorder: NSView {
+
+    private let radius: CGFloat
+
+    init(cornerRadius: CGFloat) {
+        self.radius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override var isOpaque: Bool { false }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        Theme.Palette.border.setStroke()
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                                xRadius: radius, yRadius: radius)
+        path.lineWidth = 1
+        path.stroke()
+    }
+}

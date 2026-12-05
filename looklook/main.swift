@@ -205,6 +205,11 @@ if let index = arguments.firstIndex(of: "--selftest-ui") {
     exit(MainActor.assumeIsolated { UISelfTest.run(directory: directory) })
 }
 
+if let index = arguments.firstIndex(of: "--selftest-preview-windows") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-ui"
+    exit(MainActor.assumeIsolated { UISelfTest.runPreviewWindows(directory: directory) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-ocr") {
     let fixtures = index + 1 < arguments.count ? arguments[index + 1] : "Tests/Fixtures/ocr"
     let report = index + 2 < arguments.count ? arguments[index + 2] : "/tmp/looklook-ocr-results.md"

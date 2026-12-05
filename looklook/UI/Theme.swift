@@ -22,9 +22,9 @@ enum Theme {
     static let toolbarCornerRadius: CGFloat = 8
     static let toolbarIconColor = NSColor.labelColor
     static let toolbarSymbolWeight = NSFont.Weight.regular
-    /// 符号点数 = 用户设置的图标尺寸 × 该比例。0.536 = 15/28：
-    /// 默认 28 时符号正好 15pt（D-089），设置页 22–36 的滑块仍等比例生效（11.8–19.3pt）
-    static let toolbarSymbolScale: CGFloat = 15.0 / 28.0
+    /// 符号点数 = 用户设置的图标尺寸 × 该比例。0.571 = 16/28：
+    /// 默认 28 时符号 16pt（D-115），设置页 22–36 的滑块仍等比例生效（12.6–20.6pt）
+    static let toolbarSymbolScale: CGFloat = 16.0 / 28.0
     static let toolbarItemSpacing: CGFloat = 2
     static let toolbarDisabledAlpha: CGFloat = 0.28
     static let toolbarActiveIcon = NSColor.white
@@ -165,17 +165,30 @@ extension Theme {
         static let shadowOffset = CGSize(width: 0, height: -2)
     }
 
-    /// 组件度量。只放已经拍板、且被验收卡住的数字（D-089 / D-090）。
+    /// 组件度量。D-115（2026-12-05）按参考图重定：两行等高 54、按钮 34 见方、圆角 14。
     enum Metrics {
-        /// 主工具条高度上限：40 → 44，不再往上加（D-089）
-        static let toolbarHeight: CGFloat = 44
-        /// 工具条图标 15pt、按钮 32×28
+        /// 两行工具条的统一高度
+        static let toolbarHeight: CGFloat = 54
+        /// 工具条图标 15pt、按钮 34×34（图标尺寸设置仍按比例缩放按钮）
         static let toolbarIconSize: CGFloat = 15
-        static let toolbarButtonSize = CGSize(width: 32, height: 28)
-        /// 分组之间的间距（原来 1pt，四组糊成一片）
+        static let toolbarButtonSize = CGSize(width: 34, height: 34)
+        /// 分组之间的间距
         static let toolbarGroupGap: CGFloat = 8
-        /// 样式面板目标高度：56 → 64（D-090）
-        static let stylePanelHeight: CGFloat = 64
+        /// 第二行（属性条）高度，与第一行等高
+        static let stylePanelHeight: CGFloat = 54
+        /// 两行工具条的统一圆角
+        static let barRadius: CGFloat = 14
+        /// 工具条内按钮的圆角
+        static let barButtonRadius: CGFloat = 9
+        /// 两行之间的间距
+        static let barRowGap: CGFloat = 6
+        /// 第一行最左的工具菜单按钮（只剩一个下拉箭头）
+        static let toolSelectorSize = CGSize(width: 24, height: 34)
+        /// 第二行最左的粗细块
+        static let thicknessBlockSize: CGFloat = 36
+        /// 色块尺寸与间距
+        static let swatchSize: CGFloat = 28
+        static let swatchSpacing: CGFloat = 10
         /// 小选区验收尺寸：200×200 时工具条与样式面板不许压住选区内容
         static let smallSelectionProbe = CGSize(width: 200, height: 200)
     }
