@@ -103,12 +103,43 @@ enum AnnotationRenderer {
 
         case .pen:
             guard object.points.count >= 1 else { return }
-            context.setStrokeColor(cgColor(color))
-            context.setLineWidth(lineWidth)
+            let path = penPath(object.points, scale: scale, canvasHeight: canvasHeight)
+            let base = object.style.color
+            let penStyle = object.style.penStyle
+
+            context.saveGState()
             context.setLineCap(.round)
             context.setLineJoin(.round)
-            context.addPath(penPath(object.points, scale: scale, canvasHeight: canvasHeight))
-            context.strokePath()
+            switch penStyle {
+            case .glow:
+                let underlay = AnnotationRenderSpec.glowUnderlay(width: Double(lineWidth))
+                context.setStrokeColor(cgColor(base, alphaMultiplier: underlay.alpha))
+                context.setLineWidth(CGFloat(underlay.width))
+                context.addPath(path)
+                context.strokePath()
+
+                context.setStrokeColor(cgColor(base))
+                context.setLineWidth(lineWidth)
+                context.addPath(path)
+                context.strokePath()
+
+            case .dashed:
+                context.setStrokeColor(cgColor(base))
+                context.setLineWidth(lineWidth)
+                context.setLineDash(phase: 0,
+                                    lengths: AnnotationRenderSpec.dashPattern(width: Double(lineWidth)))
+                context.addPath(path)
+                context.strokePath()
+                context.setLineDash(phase: 0, lengths: [])
+
+            case .standard, .highlighter:
+                context.setStrokeColor(cgColor(base,
+                                               alphaMultiplier: AnnotationRenderSpec.penOpacity(penStyle)))
+                context.setLineWidth(lineWidth * CGFloat(AnnotationRenderSpec.penWidthScale(penStyle)))
+                context.addPath(path)
+                context.strokePath()
+            }
+            context.restoreGState()
 
         case .mosaic:
             guard let base else { return }
@@ -133,8 +164,10 @@ enum AnnotationRenderer {
         let a = CGPoint(x: start.x * scale, y: canvasHeight - start.y * scale)
         let b = CGPoint(x: end.x * scale, y: canvasHeight - end.y * scale)
         let angle = atan2(b.y - a.y, b.x - a.x)
-        let headLength = max(14 * scale, lineWidth * 6)
-        let headWidth = headLength * 0.62
+        // 头部尺寸统一由 AnnotationRenderSpec 给出（点），这里乘 scale 换成像素
+        let headLength = CGFloat(AnnotationRenderSpec.headLength(lineWidth: style.lineWidth)) * scale
+        let headWidth = CGFloat(AnnotationRenderSpec.headWidth(lineWidth: style.lineWidth)) * scale
+        let normal = CGPoint(x: -sin(angle), y: cos(angle))
 
         func point(at distance: CGFloat, from origin: CGPoint, angle: CGFloat) -> CGPoint {
             CGPoint(x: origin.x + distance * cos(angle), y: origin.y + distance * sin(angle))
@@ -146,6 +179,17 @@ enum AnnotationRenderer {
                                 y: tip.y - headLength * sin(direction) + headWidth / 2 * cos(direction))
             return (left, right)
         }
+        func strokeLine(_ p1: CGPoint, _ p2: CGPoint, width: CGFloat, dash: [CGFloat]? = nil) {
+            context.saveGState()
+            context.setLineWidth(width)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            if let dash { context.setLineDash(phase: 0, lengths: dash) }
+            context.move(to: p1)
+            context.addLine(to: p2)
+            context.strokePath()
+            context.restoreGState()
+        }
 
         context.setStrokeColor(cgColor(style.color))
         context.setFillColor(cgColor(style.color))
@@ -154,25 +198,47 @@ enum AnnotationRenderer {
         context.setLineJoin(.round)
 
         let (left, right) = headPoints(tip: b, direction: angle)
+        // 杆的终点：实心头留出一点重叠，空心头停在头部底边
+        let shaftEnd = point(at: headLength * (style.arrowHead == .hollow ? 1 : 0.85),
+                             from: b, angle: angle + .pi)
+
+        switch style.shaftStyle {
+        case .solid:
+            strokeLine(a, shaftEnd, width: lineWidth)
+
+        case .dashed:
+            strokeLine(a, shaftEnd, width: lineWidth,
+                       dash: AnnotationRenderSpec.dashPattern(width: Double(lineWidth)))
+
+        case .double:
+            let (offset, thinWidth) = AnnotationRenderSpec.doubleShaft(width: Double(lineWidth))
+            for sign in [-1.0, 1.0] {
+                let shift = CGPoint(x: normal.x * CGFloat(offset) * CGFloat(sign),
+                                    y: normal.y * CGFloat(offset) * CGFloat(sign))
+                strokeLine(CGPoint(x: a.x + shift.x, y: a.y + shift.y),
+                           CGPoint(x: shaftEnd.x + shift.x, y: shaftEnd.y + shift.y),
+                           width: CGFloat(thinWidth))
+            }
+        }
 
         switch style.arrowHead {
         case .solid:
-            let shaftEnd = point(at: headLength * 0.85, from: b, angle: angle + .pi)
-            context.move(to: a)
-            context.addLine(to: shaftEnd)
-            context.strokePath()
-
-            context.move(to: b)
-            context.addLine(to: left)
-            context.addLine(to: right)
-            context.closePath()
+            // 先填再描同一条边：填充的三角尖角很硬，描一圈圆角连接把尖和两翼磨圆
+            func headPath() {
+                context.move(to: b)
+                context.addLine(to: left)
+                context.addLine(to: right)
+                context.closePath()
+            }
+            headPath()
             context.fillPath()
+            headPath()
+            context.setLineJoin(.round)
+            context.setLineCap(.round)
+            context.setLineWidth(max(1, lineWidth * 0.5))
+            context.strokePath()
 
         case .hollow:
-            context.move(to: a)
-            context.addLine(to: point(at: headLength, from: b, angle: angle + .pi))
-            context.strokePath()
-
             context.move(to: b)
             context.addLine(to: left)
             context.addLine(to: right)
@@ -180,9 +246,7 @@ enum AnnotationRenderer {
             context.strokePath()
 
         case .line:
-            context.move(to: a)
-            context.addLine(to: b)
-            context.strokePath()
+            break
         }
     }
 
@@ -317,10 +381,10 @@ enum AnnotationRenderer {
         context.restoreGState()
     }
 
-    private static func cgColor(_ color: RGBAColor) -> CGColor {
+    private static func cgColor(_ color: RGBAColor, alphaMultiplier: Double = 1) -> CGColor {
         CGColor(srgbRed: CGFloat(color.red),
                 green: CGFloat(color.green),
                 blue: CGFloat(color.blue),
-                alpha: CGFloat(color.alpha))
+                alpha: CGFloat(color.alpha * alphaMultiplier))
     }
 }

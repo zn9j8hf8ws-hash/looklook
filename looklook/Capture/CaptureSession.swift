@@ -93,9 +93,31 @@ final class CaptureSession {
         self.settings = settings
         self.document = AnnotationDocument(canvasSize: .zero)
         document.onChange = { [weak self] in self?.refresh() }
+        // 画笔/箭头从设置里的「全局默认样式」起步；其余工具沿用各工具的出厂默认。
+        // 这里只读默认值，截图内改样式仍然只落在本次会话的 styles 里，不回写设置。
+        let defaults = settings.annotation
         for tool in AnnotationTool.allCases {
-            styles[tool] = .default(for: tool)
+            var style = AnnotationStyle.default(for: tool)
+            switch tool {
+            case .pen:
+                style.penStyle = PenStyle(rawValue: defaults.penStyle) ?? .standard
+                style.color = defaults.penColor
+                style.lineWidth = Self.clampWidth(defaults.penWidth)
+            case .arrow:
+                let preset = ArrowPreset.from(defaults.arrowPreset)
+                style.arrowHead = preset.head
+                style.shaftStyle = preset.shaft
+                style.color = defaults.arrowColor
+                style.lineWidth = Self.clampWidth(defaults.arrowWidth)
+            default:
+                break
+            }
+            styles[tool] = style
         }
+    }
+
+    private static func clampWidth(_ width: Double) -> Double {
+        min(AnnotationStyle.maxLineWidth, max(AnnotationStyle.minLineWidth, width))
     }
 
     var geometry: ScreenGeometry { result.geometry }
@@ -233,9 +255,9 @@ final class CaptureSession {
             return
         }
 
-        // 双击选区 = 完成截图（复制并关闭）。任何工具下都生效，但仍优先让文字对象进入编辑。
+        // 双击选区 = 完成截图。任何工具下都生效，但仍优先让文字对象进入编辑。
         if clickCount >= 2, selection.contains(point) {
-            performCopy()
+            completeCapture()
             return
         }
 
@@ -1087,6 +1109,17 @@ final class CaptureSession {
                                          scale: scale)
     }
 
+    /// 双击选区完成截图：按设置分流到 复制 / 保存 / 贴图 / 什么都不做。
+    /// 工具条上的复制、保存按钮是明确指令，不走这里。
+    private func completeCapture() {
+        switch settings.capture.effectiveAfterCaptureAction {
+        case "save": saveImage()
+        case "pin": pinImage()
+        case "none": finish()
+        default: performCopy()
+        }
+    }
+
     private func performCopy() {
         guard selection != nil else { return }
         guard let image = composeFinalImage() else {
@@ -1099,9 +1132,21 @@ final class CaptureSession {
             if settings.capture.playSoundOnCopy { NSSound(named: "Tink")?.play() }
             Log.output.info("image copied to clipboard: \(image.width)x\(image.height)")
             finish()
+            saveCopyIfNeeded(image)
         } catch {
             Log.output.error("clipboard write failed: \(ErrorCode.clipboardWriteFailed, privacy: .public)")
             onError?("复制到剪贴板失败，截图内容已保留，可重试。")
+        }
+    }
+
+    /// 「同时存一份」：剪贴板已经成功了，这里失败只记日志，不打断用户——
+    /// 复制本身是主操作，不能因为磁盘权限问题把已经拿到的图变成一次报错。
+    private func saveCopyIfNeeded(_ image: CGImage) {
+        guard settings.capture.saveCopyAlongside else { return }
+        writeImage(image) { result in
+            if case .failure(let error) = result {
+                Log.output.error("sidecar save failed: \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
@@ -1116,6 +1161,7 @@ final class CaptureSession {
         let center = result.geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
         PinManager.shared.pin(image: image, pointSize: selection.size, at: center)
         finish()
+        saveCopyIfNeeded(image)
     }
 
     /// 拖框/移框/调框开始时撤掉文字层画面，但**不丢识别结果**：
@@ -1742,6 +1788,20 @@ final class CaptureSession {
             onError?("无法生成截图图像，请重试。")
             return
         }
+        writeImage(image) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success:
+                self.finish()
+            case .failure(let error):
+                self.onError?("保存失败：\(error.localizedDescription)\n内容已保留，可重试或换目录。")
+            }
+        }
+    }
+
+    /// 编码并写盘，整段放后台队列：全屏 PNG 编码实测 200ms+，放主线程就是「点保存卡一下」。
+    /// 只回报结果，报不报错、要不要关窗由调用方决定（「同时存一份」失败只记日志）。
+    private func writeImage(_ image: CGImage, completion: @escaping (Result<Void, Error>) -> Void) {
         let output = settings.output
         let directory: URL
         if let custom = output.quickSaveDirectory, !custom.isEmpty {
@@ -1763,18 +1823,14 @@ final class CaptureSession {
             index += 1
         } while FileManager.default.fileExists(atPath: url.path) && index < 1000
 
-        // 编码与写盘整段放后台：全屏 PNG 编码实测 200ms+，放主线程就是「点保存卡一下」
-        let errorHandler = onError
-        Self.outputQueue.async { [self] in
+        Self.outputQueue.async {
             do {
                 try ImageEncoder.write(image, to: url, format: format, quality: output.jpegQuality)
                 Log.output.info("image saved: \(url.lastPathComponent, privacy: .public)")
-                Task { @MainActor in self.finish() }
+                Task { @MainActor in completion(.success(())) }
             } catch {
                 Log.output.error("save failed: \(ErrorCode.saveFailed, privacy: .public)")
-                Task { @MainActor in
-                    errorHandler?("保存失败：\(error.localizedDescription)\n内容已保留，可重试或换目录。")
-                }
+                Task { @MainActor in completion(.failure(error)) }
             }
         }
     }

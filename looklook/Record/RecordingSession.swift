@@ -16,6 +16,8 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
     struct Options: Equatable {
         var showCursor = true
         var clickHighlight = true
+        /// 采集帧率 15 / 30 / 60，默认 30（与改版前一致）
+        var frameRate: Int = 30
     }
 
     struct AudioSetup: Equatable {
@@ -163,7 +165,7 @@ final class RecordingSession: NSObject, SCStreamOutput, SCStreamDelegate {
         // 整屏采集再自己裁：sourceRect 的点/像素单位在不同系统上不一致，会让录到的区域偏位
         configuration.width = Int((display.frame.width * scale).rounded())
         configuration.height = Int((display.frame.height * scale).rounded())
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(max(1, options.frameRate)))
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.queueDepth = 5
         configuration.showsCursor = options.showCursor

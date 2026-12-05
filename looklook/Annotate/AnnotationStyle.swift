@@ -27,6 +27,124 @@ enum ArrowHead: String, Codable, CaseIterable {
     case line       // 直线（无箭头）
 }
 
+/// 画笔外观。只控制「怎么画」，不碰颜色和粗细（用户要求三者独立）
+enum PenStyle: String, Codable, CaseIterable {
+    case standard
+    case highlighter
+    case dashed
+    case glow
+
+    var title: String {
+        switch self {
+        case .standard: return "标准画笔"
+        case .highlighter: return "荧光笔"
+        case .dashed: return "虚线画笔"
+        case .glow: return "柔光画笔"
+        }
+    }
+}
+
+/// 箭头杆型：箭头头部的填充方式仍由 `ArrowHead` 决定
+enum ShaftStyle: String, Codable, CaseIterable {
+    case solid
+    case dashed
+    case double
+}
+
+/// 设置页暴露的四个箭头预设：一个预设 = 一种头部 + 一种杆型
+enum ArrowPreset: String, Codable, CaseIterable {
+    case standardRounded
+    case solidRounded
+    case dashedRounded
+    case doubleRounded
+
+    var title: String {
+        switch self {
+        case .standardRounded: return "标准圆角"
+        case .solidRounded: return "实心圆角"
+        case .dashedRounded: return "虚线圆角"
+        case .doubleRounded: return "双线圆角"
+        }
+    }
+
+    var head: ArrowHead {
+        switch self {
+        case .standardRounded: return .hollow
+        default: return .solid
+        }
+    }
+
+    var shaft: ShaftStyle {
+        switch self {
+        case .standardRounded, .solidRounded: return .solid
+        case .dashedRounded: return .dashed
+        case .doubleRounded: return .double
+        }
+    }
+
+    /// 从配置里的字符串恢复，非法值回落到「实心圆角」（现状外观）
+    static func from(_ raw: String) -> ArrowPreset {
+        ArrowPreset(rawValue: raw) ?? .solidRounded
+    }
+
+    /// 由对象当前样式反推预设（编辑已有对象时面板要显示正确的那一项）
+    static func matching(head: ArrowHead, shaft: ShaftStyle) -> ArrowPreset? {
+        allCases.first { $0.head == head && $0.shaft == shaft }
+    }
+}
+
+/// 屏幕预览与导出共用的数值口径。
+///
+/// 两个渲染器（`AnnotationPreviewDrawer` 屏幕 / `AnnotationRenderer` 导出）坐标和缩放不同，
+/// 但「多粗、多透、虚线多长、双线间距多少」必须来自同一处，否则设置页看到的效果和导出的不一样。
+/// 这里的输入输出都是**点**，导出侧再乘 scale。
+enum AnnotationRenderSpec {
+
+    /// 荧光笔：半透明 + 加宽，画在字上不挡字
+    static func penOpacity(_ style: PenStyle) -> Double {
+        switch style {
+        case .standard: return 1
+        case .highlighter: return 0.38
+        case .dashed: return 1
+        case .glow: return 1
+        }
+    }
+
+    /// 实际落笔宽度相对设置粗细的倍率
+    static func penWidthScale(_ style: PenStyle) -> Double {
+        switch style {
+        case .standard, .dashed: return 1
+        case .highlighter: return 2.4
+        case .glow: return 1
+        }
+    }
+
+    /// 柔光：先画一层更宽更淡的底，再画实心芯，得到柔和边缘
+    static func glowUnderlay(width: Double) -> (width: Double, alpha: Double) {
+        (width * 2.1, 0.30)
+    }
+
+    /// 虚线：长划 + 短空，长度随粗细等比，细线不会退化成点
+    static func dashPattern(width: Double) -> [CGFloat] {
+        [CGFloat(max(2, width * 2.4)), CGFloat(max(2, width * 1.8))]
+    }
+
+    /// 双线箭头：两条平行细线，返回（垂直偏移, 单线宽度）
+    static func doubleShaft(width: Double) -> (offset: Double, lineWidth: Double) {
+        (offset: width * 0.55, lineWidth: max(1, width * 0.5))
+    }
+
+    /// 箭头头部长度（点）。屏幕和导出都用这一个值，导出时乘 scale
+    static func headLength(lineWidth: Double) -> Double {
+        max(14, lineWidth * 6)
+    }
+
+    static func headWidth(lineWidth: Double) -> Double {
+        headLength(lineWidth: lineWidth) * 0.62
+    }
+}
+
+
 enum MosaicMode: String, Codable, CaseIterable {
     case pixelate, blur, solid
 }
@@ -108,6 +226,11 @@ struct AnnotationStyle: Codable, Equatable {
 
     var color: RGBAColor = .red
     var lineWidth: Double = 3
+
+    /// 画笔外观（标准 / 荧光 / 虚线 / 柔光）。只影响笔触，不改颜色和粗细
+    var penStyle: PenStyle = .standard
+    /// 箭头杆型（实线 / 虚线 / 双线）；头部样式仍看 `arrowHead`
+    var shaftStyle: ShaftStyle = .solid
 
     var filled: Bool = false
     var cornerRadius: Double = 0

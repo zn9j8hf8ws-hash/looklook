@@ -3,24 +3,53 @@ import Foundation
 // MARK: - 配置模型（P1 只落当前阶段真正用到的字段；P8 再补全，未用字段不提前造）
 
 struct AppSettings: Codable, Equatable {
-    var schemaVersion: Int = 5
+    var schemaVersion: Int = 6
     var general: GeneralSettings = .init()
     var toolbar: ToolbarSettings = .init()
     var capture: CaptureSettings = .init()
     var output: OutputSettings = .init()
     var recording: RecordingSettings = .init()
+    var annotation: AnnotationDefaults = .init()
 
     init() {}
 
     /// 老配置文件没有 recording 字段，用 decodeIfPresent 补默认值，避免整份配置被当成损坏
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 5
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 6
         general = try container.decodeIfPresent(GeneralSettings.self, forKey: .general) ?? .init()
         toolbar = try container.decodeIfPresent(ToolbarSettings.self, forKey: .toolbar) ?? .init()
         capture = try container.decodeIfPresent(CaptureSettings.self, forKey: .capture) ?? .init()
         output = try container.decodeIfPresent(OutputSettings.self, forKey: .output) ?? .init()
         recording = try container.decodeIfPresent(RecordingSettings.self, forKey: .recording) ?? .init()
+        annotation = try container.decodeIfPresent(AnnotationDefaults.self, forKey: .annotation) ?? .init()
+    }
+}
+
+/// 标注的「全局默认值」：只放画笔和箭头两类，其余工具沿用 `AnnotationStyle.default(for:)`。
+/// 这是默认值（偏好），不是某次截图里的临时参数——三层状态见 P9 方案 4.4。
+struct AnnotationDefaults: Codable, Equatable {
+    /// 画笔样式：standard / highlighter / dashed / glow
+    var penStyle: String = "standard"
+    var penColor: RGBAColor = .red
+    var penWidth: Double = 5
+
+    /// 箭头预设：standardRounded / solidRounded / dashedRounded / doubleRounded
+    /// 默认 solidRounded = 现状外观（ArrowHead.solid），换成别的会让老用户升级后箭头全变样
+    var arrowPreset: String = "solidRounded"
+    var arrowColor: RGBAColor = .red
+    var arrowWidth: Double = 5
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        penStyle = try container.decodeIfPresent(String.self, forKey: .penStyle) ?? penStyle
+        penColor = try container.decodeIfPresent(RGBAColor.self, forKey: .penColor) ?? penColor
+        penWidth = try container.decodeIfPresent(Double.self, forKey: .penWidth) ?? penWidth
+        arrowPreset = try container.decodeIfPresent(String.self, forKey: .arrowPreset) ?? arrowPreset
+        arrowColor = try container.decodeIfPresent(RGBAColor.self, forKey: .arrowColor) ?? arrowColor
+        arrowWidth = try container.decodeIfPresent(Double.self, forKey: .arrowWidth) ?? arrowWidth
     }
 }
 
@@ -32,6 +61,12 @@ struct RecordingSettings: Codable, Equatable {
     var showCursor: Bool = true
     /// 点击高亮需要辅助功能授权；没授权时会自动跳过
     var clickHighlight: Bool = true
+    /// 采集帧率：15 / 30 / 60，默认 30（与改版前行为一致）
+    var frameRate: Int = 30
+    /// GIF 抽帧帧率：8 / 10 / 12
+    var gifFPS: Int = 10
+    /// GIF 最大宽度（像素）：480 / 720。1080 会撞 GIFExporter 的内存预算
+    var gifMaxWidth: Int = 720
     init() {}
 
     /// 老配置文件可能缺字段：逐项 decodeIfPresent，缺的走默认值，别整段当成损坏
@@ -41,7 +76,15 @@ struct RecordingSettings: Codable, Equatable {
         microphone = try container.decodeIfPresent(Bool.self, forKey: .microphone) ?? microphone
         showCursor = try container.decodeIfPresent(Bool.self, forKey: .showCursor) ?? showCursor
         clickHighlight = try container.decodeIfPresent(Bool.self, forKey: .clickHighlight) ?? clickHighlight
+        frameRate = try container.decodeIfPresent(Int.self, forKey: .frameRate) ?? frameRate
+        gifFPS = try container.decodeIfPresent(Int.self, forKey: .gifFPS) ?? gifFPS
+        gifMaxWidth = try container.decodeIfPresent(Int.self, forKey: .gifMaxWidth) ?? gifMaxWidth
     }
+
+    /// 只允许方案里开放的档位，防止手改配置写出 7fps / 1080 宽这种跑不动的值
+    var effectiveFrameRate: Int { [15, 30, 60].contains(frameRate) ? frameRate : 30 }
+    var effectiveGIFfps: Double { [8, 10, 12].contains(gifFPS) ? Double(gifFPS) : 10 }
+    var effectiveGIFWidth: CGFloat { [480, 720].contains(gifMaxWidth) ? CGFloat(gifMaxWidth) : 720 }
 }
 
 
@@ -83,6 +126,10 @@ struct CaptureSettings: Codable, Equatable {
     var rememberLastSelection: Bool = false
     var playSoundOnCopy: Bool = false
     var captureMouseCursor: Bool = false
+    /// 双击选区完成截图时做什么：copy / save / pin / none。默认复制，与改版前一致
+    var afterCaptureAction: String = "copy"
+    /// 复制/贴图的同时顺手存一份到默认目录。默认关
+    var saveCopyAlongside: Bool = false
     init() {}
 
     /// 老配置文件可能缺字段：逐项 decodeIfPresent，缺的走默认值，别整段当成损坏
@@ -96,6 +143,13 @@ struct CaptureSettings: Codable, Equatable {
         rememberLastSelection = try container.decodeIfPresent(Bool.self, forKey: .rememberLastSelection) ?? rememberLastSelection
         playSoundOnCopy = try container.decodeIfPresent(Bool.self, forKey: .playSoundOnCopy) ?? playSoundOnCopy
         captureMouseCursor = try container.decodeIfPresent(Bool.self, forKey: .captureMouseCursor) ?? captureMouseCursor
+        afterCaptureAction = try container.decodeIfPresent(String.self, forKey: .afterCaptureAction) ?? afterCaptureAction
+        saveCopyAlongside = try container.decodeIfPresent(Bool.self, forKey: .saveCopyAlongside) ?? saveCopyAlongside
+    }
+
+    /// 只认四个动作，手改配置写成别的值按「复制」处理，不让截图流程走进未知分支
+    var effectiveAfterCaptureAction: String {
+        ["copy", "save", "pin", "none"].contains(afterCaptureAction) ? afterCaptureAction : "copy"
     }
 }
 
@@ -129,7 +183,7 @@ final class SettingsStore {
 
     static let shared = SettingsStore()
     /// 当前配置版本；老文件读进来后按版本补齐字段并升到这个值
-    static let currentSchemaVersion = 5
+    static let currentSchemaVersion = 6
 
     private let fileURL: URL
     private let queue = DispatchQueue(label: "com.looklook.settings")

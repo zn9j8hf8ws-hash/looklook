@@ -27,8 +27,9 @@ enum SettingsSelfTest {
             controller.show(page: page)
             try? await Task.sleep(nanoseconds: 350_000_000)
             let name = "settings-\(page.title).png"
+            lines.append("- \(page.title)：窗口 \(Int(window.frame.width))×\(Int(window.frame.height))，内容自然高度 \(Int(window.contentHeightForTesting))")
             if let shot = await captureWindow(window, to: dir.appendingPathComponent(name)) {
-                lines.append("- \(page.title)：`\(name)`（\(shot.width)×\(shot.height)）")
+                lines.append("  - 截图：`\(name)`（\(shot.width)×\(shot.height)）")
             } else {
                 failures.append("\(page.title) 页没截成")
             }
@@ -60,26 +61,20 @@ enum SettingsSelfTest {
         return base.appendingPathComponent("looklook/settings.json")
     }
 
-    /// 抓整屏再按窗口位置裁：比 `screencapture -l` 稳（窗口 id 在自检里拿不稳）
+    /// 只抓设置窗口自己（`optionIncludingWindow`），不抓整屏。
+    ///
+    /// 之前的实现是整屏 `screencapture` 再裁窗口——那会把用户桌面上的其他内容也拍进去，
+    /// 既是隐私负担，窗口被挡住时还会拍到别人。只取本窗口既准确又没有这个问题。
     @MainActor private static func captureWindow(_ window: NSWindow, to url: URL) async -> CGImage? {
         try? FileManager.default.removeItem(at: url)
-        let shot = Process()
-        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        shot.arguments = ["-x", url.path]
-        try? shot.run()
-        shot.waitUntilExit()
-        guard shot.terminationStatus == 0, let full = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        let windowID = CGWindowID(window.windowNumber)
+        guard let full = CGWindowListCreateImage(.null,
+                                                 .optionIncludingWindow,
+                                                 windowID,
+                                                 [.boundsIgnoreFraming, .bestResolution]) else {
             return nil
         }
-
-        let screenHeight = NSScreen.screens.first?.frame.height ?? 0
-        let scale = NSScreen.screens.first.map { $0.backingScaleFactor } ?? 2
-        let rect = CGRect(x: window.frame.minX * scale,
-                          y: (screenHeight - window.frame.maxY) * scale,
-                          width: window.frame.width * scale,
-                          height: window.frame.height * scale).integral
-        guard let cropped = full.cropping(to: rect) else { return full }
-        try? ImageEncoder.write(cropped, to: url, format: .png)
-        return cropped
+        try? ImageEncoder.write(full, to: url, format: .png)
+        return full
     }
 }

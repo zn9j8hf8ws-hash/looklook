@@ -191,6 +191,7 @@ final class RecordingController {
         hud.show(text: "00:00", detail: "正在启动…")
         hud.showControls()
         hud.setMicrophoneOn(audioSetup.microphone)
+        hud.setFrameRate(SettingsStore.shared.settings.recording.effectiveFrameRate)
         let url = Self.tempURL()
         outputURL = url
         tempURL = url
@@ -209,7 +210,8 @@ final class RecordingController {
                 let screen = NSScreen.screens.first { $0.frame.contains(appKitPoint) }
                 let recording = SettingsStore.shared.settings.recording
                 let options = RecordingSession.Options(showCursor: recording.showCursor,
-                                                       clickHighlight: recording.clickHighlight)
+                                                       clickHighlight: recording.clickHighlight,
+                                                       frameRate: recording.effectiveFrameRate)
                 let session = RecordingSession(region: self.region, display: display, outputURL: url,
                                                audio: self.audioSetup, options: options)
                 starting = session
@@ -416,7 +418,12 @@ final class RecordingController {
 
         Task { @MainActor in
             do {
-                let frames = try await GIFExporter.export(source: source, start: start, end: end, to: destination)
+                let gifSettings = SettingsStore.shared.settings.recording
+                let gifOptions = GIFExporter.Options(fps: gifSettings.effectiveGIFfps,
+                                                     maxWidth: gifSettings.effectiveGIFWidth,
+                                                     loopCount: 0)
+                let frames = try await GIFExporter.export(source: source, start: start, end: end,
+                                                          to: destination, options: gifOptions)
                 exportHUD?.hide()
                 exportHUD = nil
                 Log.capture.info("gif exported: \(destination.lastPathComponent, privacy: .public) frames=\(frames, privacy: .public)")

@@ -142,6 +142,47 @@
 
 ---
 
+## 4.3 AC-SET 设置页（P9）
+
+**AC-SET-01 七个分组，无独立「工具条」页**
+- 判据：侧栏恰好 7 页，顺序为 通用 / 快捷键 / 截图 / 标注 / 输出 / 录屏 / 权限与诊断；「显示选择工具」「图标大小」在标注页。
+- 证据：`SettingsWindowP9Tests.testPagesAreTheSevenAgreedGroups`。
+
+**AC-SET-02 每页都不是空壳**
+- 判据：逐页 `contentHeightForTesting > 120`；不截屏（避免带上用户桌面）。
+- 证据：`testEveryPageRendersContent`；`--selftest-settings` 输出各页「内容自然高度」。
+
+**AC-SET-03 设置真实生效（有消费点才算）**
+- 判据：`annotation.*` → `CaptureSession` 初始化各工具样式；`capture.afterCaptureAction` → 双击选区；`capture.saveCopyAlongside` → 复制/贴图后落盘；`recording.frameRate` → `minimumFrameInterval`；`recording.gif*` → `GIFExporter.Options`；`toolbar.*` 沿用原链路。
+- 判据：工具条上的复制/保存按钮**不受** `afterCaptureAction` 影响。
+
+**AC-SET-04 升级不丢配置**
+- 判据：v5 完整配置读入后，旧值全保留、版本升 6、新字段全走默认（尤其 `arrowPreset == solidRounded`）。
+- 判据：非法枚举值回落（帧率 7→30、GIF 宽 1080→720、动作 upload→copy）。
+- 证据：`SettingsMigrationTests` 四个用例；`--selftest-settings` 末尾「schemaVersion=6」。
+
+**AC-SET-05 样式与颜色/粗细独立**
+- 判据：遍历四种画笔、三种杆型，color 与 lineWidth 不变；滚轮调节逻辑未被改动。
+- 证据：`AnnotationStyleP9Tests`。
+
+**AC-SET-06 预览与导出同一口径**
+- 判据：宽度倍率、透明度、虚线节拍、双线间距、头部尺寸只由 `AnnotationRenderSpec` 给出；设置页缩略图直接调 `AnnotationPreviewDrawer`。
+- 判据：同一对象的预览墨迹包围盒与导出墨迹包围盒一致（现有自检项 `preview vs export ink`）。
+- 反面：设置页另写一套绘制；或导出侧单独写死一套常量。
+
+**AC-SET-07 恢复默认**
+- 判据：分组恢复只重置本页字段（通用页同时关掉登录项）；全部恢复回到 `AppSettings()` 并二次确认，快捷单一并回 ⌥L/⌥R。
+
+**AC-SET-08 快捷键重复校验**
+- 判据：两项填成同一组合时，后改的那项退回默认并提示占用方。
+- 说明：**不做**系统级占用检测，验收里不写这条（用户 2026-12-05 决定）。
+
+**未验证（不得写成通过）**
+- 60fps 的实际掉帧率与体积：未实测，代码允许选但结论待测。
+- 各设置项的人工点击验收：本轮只做了离屏渲染与单测，未在真机上逐项点。
+
+---
+
 ## 5. 变更 → 必须重跑的门禁
 
 | 改动范围 | 必跑 |
@@ -149,6 +190,7 @@
 | OCR 交互（命中、菜单、铺层） | G1 + `--selftest-ocr-ui` + AC-OCR 人工四项 |
 | 翻译与任何 `looklook/OCR/` 新代码 | G1 + G3 + `--selftest-translate` |
 | 截图采集 / 覆盖层绘制 | G1 + `--selftest-capture-perf` + `--selftest-ui` |
+| 设置页 / 配置字段 / 标注样式 | G1 + `--selftest-settings` + `--selftest-annotate` + `SettingsMigrationTests` |
 | 任何发布前 | G1 + G2 + G3 + G4 |
 
 ---
@@ -173,3 +215,14 @@
 - **AC-OCR 改版（2026-12-05）**：验收 183 项 0 失败（新增 `OptionTapDetectorTests` 4、`OCRModeSwitchTests` 4、布局 2）；`--selftest-ocr-ui` 输出 `hit-test line=pass blank=pass normal=pass`；回归 25/25；privacy PASS。
   根因：原实现把 ⌥ 当修饰键在 `hitTest` 里实时读取，天然无法“切换”；退出 OCR 靠摘层，导致结果和选择范围一起丢。
 - **AC-UI 改版（2026-12-05）**：工具条与二级条改为同侧；下方不够时整体上翻。自动覆盖 2 项，真实拖拽人工确认未做。
+
+### P9 设置页（2026-12-05，v0.3.0）
+
+- **G1**：`Executed 199 tests, with 0 failures`（P8 后为 183；新增 `AnnotationStyleP9Tests` 9 项、`SettingsWindowP9Tests` 4 项、`SettingsMigrationTests` 3 项）。
+- **`--selftest-settings`**：PASS。窗口 720×728；七页逐页渲染并抓图，`settings-*.png` 存 `build/evidence/`；末尾「改一项 → 重读文件 → 值一致，schemaVersion=6」。
+  抓图方式已从「整屏 screencapture 再裁窗」改为 `CGWindowListCreateImage(.optionIncludingWindow)`——只取本窗口，不把桌面上的其他内容拍进去。
+- **`--selftest-annotate`**：PASS，含 `preview vs export ink (332,305,488,329) vs (331,305,488,329) -> ok`（预览与导出的墨迹包围盒同口径）。
+- **G3**：`privacy-check: PASS 无网络调用 / 日志无内容 / 翻译只传选中 / 无隐式落盘`。
+- **G4 / AC-DEPLOY**：Release 构建通过；装包后 `looklook 0.3.0 (3) | /Applications/looklook.app/Contents/MacOS/looklook | built 2026-12-05 13:08:16`；安装包与 Release 产物 SHA-256 一致（`f3e4b7bd…`）。
+- **尺寸修正**：680 宽时标注页最小内容宽约 528pt，窗口会被顶到 715 并在切页时跳变；已固定 720（D-114）。
+- **本轮未跑**：`scripts/regression.py` 全量 25 项（其中多项要真实抓屏，会把用户桌面拍进证据图）；60fps 实测；真机逐项点击。

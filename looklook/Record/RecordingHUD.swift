@@ -187,6 +187,15 @@ final class RecordingHUD: NSPanel {
         micLeading?.isActive = !on
     }
 
+    /// 当前采集帧率：状态位一眼可辨，避免「设了 60 但实际还是 30」的错觉
+    private var frameRate: Int = 30
+    func setFrameRate(_ fps: Int) {
+        frameRate = fps
+        if statusLabel.stringValue == "录制中" || statusLabel.stringValue.hasSuffix("fps") {
+            statusLabel.stringValue = "录制中 · \(fps) fps"
+        }
+    }
+
     /// 放到录制区域上方居中；上方放不下就压到区域顶部内侧
     func place(near region: CGRect, visible: CGRect) {
         var origin = CGPoint(x: region.midX - frame.width / 2, y: region.maxY + 10)
@@ -201,7 +210,7 @@ final class RecordingHUD: NSPanel {
     func update(elapsed: TimeInterval, paused: Bool) {
         let total = max(0, Int(elapsed))
         timeLabel.stringValue = String(format: "%02d:%02d", total / 60, total % 60)
-        statusLabel.stringValue = paused ? "已暂停" : "录制中"
+        statusLabel.stringValue = paused ? "已暂停" : "录制中 · \(frameRate) fps"
         pauseButton.setSymbol(paused ? "play.fill" : "pause.fill")
         dot.layer?.backgroundColor = (paused ? NSColor.systemOrange : NSColor.systemRed).cgColor
         dot.layer?.opacity = paused ? 0.6 : 1

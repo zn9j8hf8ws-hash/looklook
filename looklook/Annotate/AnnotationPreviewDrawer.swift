@@ -49,7 +49,6 @@ enum AnnotationPreviewDrawer {
         case .pen:
             guard object.points.count >= 1 else { return }
             let path = NSBezierPath()
-            path.lineWidth = lineWidth
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
             let points = object.points.map { viewPoint($0, canvasOrigin: canvasOrigin) }
@@ -64,8 +63,33 @@ enum AnnotationPreviewDrawer {
                 }
             }
             path.line(to: points[points.count - 1])
-            color.setStroke()
-            path.stroke()
+
+            // 与 AnnotationRenderer 共用 AnnotationRenderSpec，保证「设置里看到的就是画出来的」
+            let penStyle = object.style.penStyle
+            let base = nsColor(object.style.color)
+            switch penStyle {
+            case .glow:
+                let underlay = AnnotationRenderSpec.glowUnderlay(width: Double(lineWidth))
+                base.withAlphaComponent(base.alphaComponent * CGFloat(underlay.alpha)).setStroke()
+                path.lineWidth = CGFloat(underlay.width)
+                path.stroke()
+
+                base.setStroke()
+                path.lineWidth = lineWidth
+                path.stroke()
+
+            case .dashed:
+                base.setStroke()
+                path.lineWidth = lineWidth
+                applyDash(path, AnnotationRenderSpec.dashPattern(width: Double(lineWidth)))
+                path.stroke()
+
+            case .standard, .highlighter:
+                base.withAlphaComponent(base.alphaComponent
+                                        * CGFloat(AnnotationRenderSpec.penOpacity(penStyle))).setStroke()
+                path.lineWidth = lineWidth * CGFloat(AnnotationRenderSpec.penWidthScale(penStyle))
+                path.stroke()
+            }
 
         case .mosaic:
             context.saveGState()
@@ -106,8 +130,9 @@ enum AnnotationPreviewDrawer {
     private static func drawArrow(from a: CGPoint, to b: CGPoint, style: AnnotationStyle, lineWidth: CGFloat) {
         let color = nsColor(style.color)
         let angle = atan2(b.y - a.y, b.x - a.x)
-        let headLength = max(12, lineWidth * 6)
-        let headWidth = headLength * 0.62
+        let headLength = CGFloat(AnnotationRenderSpec.headLength(lineWidth: style.lineWidth))
+        let headWidth = CGFloat(AnnotationRenderSpec.headWidth(lineWidth: style.lineWidth))
+        let normal = CGPoint(x: -sin(angle), y: cos(angle))
 
         func point(at distance: CGFloat, from origin: CGPoint, angle: CGFloat) -> CGPoint {
             CGPoint(x: origin.x + distance * cos(angle), y: origin.y + distance * sin(angle))
@@ -125,34 +150,73 @@ enum AnnotationPreviewDrawer {
 
         let (left, right) = headPoints(tip: b, direction: angle)
 
-        func stroke(_ points: [CGPoint], width: CGFloat = lineWidth, close: Bool = false) {
-            guard let first = points.first else { return }
+        func strokeLine(_ p1: CGPoint, _ p2: CGPoint, width: CGFloat, dash: [CGFloat]? = nil) {
             let path = NSBezierPath()
             path.lineWidth = width
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
-            path.move(to: first)
-            for point in points.dropFirst() { path.line(to: point) }
-            if close { path.close() }
+            path.move(to: p1)
+            path.line(to: p2)
+            if let dash { applyDash(path, dash) }
             path.stroke()
+        }
+
+        let shaftEnd = point(at: headLength * (style.arrowHead == .hollow ? 1 : 0.85),
+                             from: b, angle: angle + .pi)
+
+        switch style.shaftStyle {
+        case .solid:
+            strokeLine(a, shaftEnd, width: lineWidth)
+
+        case .dashed:
+            strokeLine(a, shaftEnd, width: lineWidth,
+                       dash: AnnotationRenderSpec.dashPattern(width: Double(lineWidth)))
+
+        case .double:
+            let (offset, thinWidth) = AnnotationRenderSpec.doubleShaft(width: Double(lineWidth))
+            for sign in [-1.0, 1.0] {
+                let shift = CGPoint(x: normal.x * CGFloat(offset) * CGFloat(sign),
+                                    y: normal.y * CGFloat(offset) * CGFloat(sign))
+                strokeLine(CGPoint(x: a.x + shift.x, y: a.y + shift.y),
+                           CGPoint(x: shaftEnd.x + shift.x, y: shaftEnd.y + shift.y),
+                           width: CGFloat(thinWidth))
+            }
         }
 
         switch style.arrowHead {
         case .solid:
-            stroke([a, point(at: headLength * 0.85, from: b, angle: angle + .pi)])
+            // 填充 + 同一条边描圆角，磨掉硬三角的尖
             let head = NSBezierPath()
+            head.lineJoinStyle = .round
+            head.lineCapStyle = .round
             head.move(to: b)
             head.line(to: left)
             head.line(to: right)
             head.close()
             head.fill()
+            head.lineWidth = max(1, lineWidth * 0.5)
+            head.stroke()
 
         case .hollow:
-            stroke([a, point(at: headLength, from: b, angle: angle + .pi)])
-            stroke([b, left, right], close: true)
+            let head = NSBezierPath()
+            head.lineWidth = lineWidth
+            head.lineCapStyle = .round
+            head.lineJoinStyle = .round
+            head.move(to: b)
+            head.line(to: left)
+            head.line(to: right)
+            head.close()
+            head.stroke()
 
         case .line:
-            stroke([a, b])
+            break
+        }
+    }
+
+    /// NSBezierPath 的虚线接口要裸指针，包一层省得每处都写 withUnsafeBufferPointer
+    private static func applyDash(_ path: NSBezierPath, _ pattern: [CGFloat]) {
+        pattern.withUnsafeBufferPointer { buffer in
+            path.setLineDash(buffer.baseAddress, count: buffer.count, phase: 0)
         }
     }
 
