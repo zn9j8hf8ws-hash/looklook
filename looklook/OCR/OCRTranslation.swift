@@ -32,9 +32,9 @@ enum OCRTranslationError: LocalizedError {
         case .unsupportedPair(let pair):
             return "系统翻译不支持 \(pair) 这组语言"
         case .languagePackMissing(let pair):
-            return "还没有 \(pair) 的语言包。到「系统设置 › 通用 › 语言与地区 › 翻译语言」下载后重试。"
+            return "还没有 \(pair) 的语言包。到「系统设置 › 通用 › 语言与地区 › 翻译语言」下载；下完还提示缺包就重启电脑。"
         case .timedOut:
-            return "翻译超时，请重试"
+            return "翻译超时：系统翻译服务可能卡住了，重启电脑后再试"
         case .failed(let message):
             return "翻译失败：\(message)"
         }
@@ -117,7 +117,12 @@ final class SystemTranslationHost {
                    pair: String) async throws -> String? {
         #if canImport(Translation)
         let availability = LanguageAvailability()
-        let status = await availability.status(from: source, to: target)
+        var status = await availability.status(from: source, to: target)
+        // 语言包刚下载完、或翻译服务刚重启时，第一问常拿不到最新状态；等一拍再问一次，避免误报缺包
+        if status == .supported {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            status = await availability.status(from: source, to: target)
+        }
         switch status {
         case .installed:
             break
@@ -129,9 +134,10 @@ final class SystemTranslationHost {
             throw OCRTranslationError.unsupportedPair(pair)
         }
 
-        // 12 秒兜底：宿主窗口万一没拿到会话，也不能让界面一直转
+        // 25 秒兜底：翻译引擎冷启动要十几秒，太短会把正常翻译掐掉；
+        // 但宿主窗口万一没拿到会话，也不能让界面一直转
         let watchdog = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            try? await Task.sleep(nanoseconds: 25_000_000_000)
             self?.abortPending()
         }
         defer { watchdog.cancel() }

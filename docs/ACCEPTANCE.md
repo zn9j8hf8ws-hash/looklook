@@ -86,12 +86,13 @@
 
 **AC-TR-04 浮层行为**
 - 判据：显示原文 + 译文 + 「复制译文」+「关闭」；贴选区、避让屏幕边缘；失败态只给原因和一个动作，**不许给假译文**。
-- 证据：`--selftest-ocr-ui` 出 `ocr-translation-panel.png`（372×190）；失败态人工一次（当前机器缺语言包，天然可测）。
+- 证据：`--selftest-ocr-ui` 出 `ocr-translation-panel.png`（372×190）；失败态人工一次（当时机器缺语言包，天然可测）。语言包装好之后，失败态需构造（如拔网/换未装语言对）才能复现。
 
 **AC-TR-05 成功链路**
 - 判据：语言包已装时 `--selftest-translate "<英文句子>"` 返回 `translate: … -> ok`。
 - 未装包时的合格表现：返回明确语言对与下载路径，并给出「打开设置」入口。
-- 事实：本机缺 en→zh 语言包，**成功分支尚未实测**，不得在变更说明里写成“翻译已可用”。
+- 证据（2026-12-05 实测，机器语言包 en↔zh 已装）：`--selftest-translate "Please open the settings window now."` → `translate: English -> Chinese chars=10 -> ok`；长句 `… lazy dog, and the settings page is ready.` → `chars=24 -> ok`；杀掉 `translationd` 冷启动后同样 3s 内成功。
+- 已知坑（已修）：① 语言包刚下完或翻译服务刚重启时，`LanguageAvailability` 会短暂返回 `.supported`，界面误报“缺包”——现在 `.supported` 会等 1.5s 复查一次；② 翻译引擎冷启动可能超过 12s，看门狗由 12s 放宽到 25s；③ `translationd` 一旦在语言包安装过程中卡住，只有杀进程（`kill -9`）或重启才能恢复，超时文案已提示“重启电脑后再试”。
 
 ---
 
@@ -210,7 +211,7 @@
 - **CR 修正 2（AC-CAP/长截图）**：静止画面两帧差 0.0000 但非逐位相等，偏移估计的「打平取大位移」把 0 判成 ±2。已加 `meanDifference < 1.5 灰阶即判静止`，并补单测 `testNearStaticFrameReportsZero`。
 - **AC-DEPLOY-01/02**：`--version` → `looklook 0.2.0 (2) | /Applications/looklook.app/Contents/MacOS/looklook | built 2026-12-05 11:41:24`；运行进程 pid 9973 路径同上。安装包与 `build/DerivedData/Build/Products/Release` 可执行文件 SHA-256 一致（`d6ac4f3f…` 为换版前旧包，换版后重新比对一致）。
   期间 `strings`/`grep` 对中文串返回 0，属工具假阴性——改用 Python 按 UTF-8 字节检索，确认包内存在「先选中要翻译的文字」。**据此不得再用 `strings` 判定包的新旧。**
-- **未验证项（不得写成已验证）**：① 翻译成功链路（本机无 en→zh 语言包）；② macOS 14 真机运行（只做了 14.0 编译期把关，无 14 设备）。
+- **未验证项（不得写成已验证）**：① macOS 14 真机运行（只做了 14.0 编译期把关，无 14 设备）；② 翻译面板端到端 UI 点击（只验了 `--selftest-translate` 的链路，未在真实浮层里点一次）。
 - **CR 修正 3（AC-OCR-02 第 4 条）**：工具条点「矩形/箭头/画笔/马赛克/文字」原先直接 `exitOCRMode()` 摘掉文字层，点回「选择」不会恢复，只能重跑识别——与「退出工具后自动恢复且不重识别」不符（键盘切工具走的是 `isTextLayerActive` 让位，两条路径行为不一致）。已改为标注工具只让位不摘层，工具切换时重算光标区，`resetCursorRects` 在文字层不活跃时不再铺 iBeam。验证：XCTest 174/174、`--selftest-ocr-ui` PASS（`hit-test line/blank/tool`）、回归 25/25；「点矩形再点选择仍可直接选字」需人工一次确认。
 - **AC-OCR 改版（2026-12-05）**：验收 183 项 0 失败（新增 `OptionTapDetectorTests` 4、`OCRModeSwitchTests` 4、布局 2）；`--selftest-ocr-ui` 输出 `hit-test line=pass blank=pass normal=pass`；回归 25/25；privacy PASS。
   根因：原实现把 ⌥ 当修饰键在 `hitTest` 里实时读取，天然无法“切换”；退出 OCR 靠摘层，导致结果和选择范围一起丢。
@@ -226,3 +227,12 @@
 - **G4 / AC-DEPLOY**：Release 构建通过；装包后 `looklook 0.3.0 (3) | /Applications/looklook.app/Contents/MacOS/looklook | built 2026-12-05 13:08:16`；安装包与 Release 产物 SHA-256 一致（`f3e4b7bd…`）。
 - **尺寸修正**：680 宽时标注页最小内容宽约 528pt，窗口会被顶到 715 并在切页时跳变；已固定 720（D-114）。
 - **本轮未跑**：`scripts/regression.py` 全量 25 项（其中多项要真实抓屏，会把用户桌面拍进证据图）；60fps 实测；真机逐项点击。
+
+### 翻译链路（2026-12-05，v0.3.0 第 5 版）
+
+- **语言包**：用户已在「翻译语言」里装好 en↔zh（`/System/Library/AssetsV2/…SpeechTranslationAssets7` 共 867MB，`~/Library/Translation/AssetsV3/en_US-zh_CN` 符号链接齐全，`com.apple.translationd` 偏好里 `InstalledLocales = zh_CN, en_US`）。
+- **卡住的真因**：`translationd` 在语言包下载过程中进入坏状态，`LanguageAvailability` 一直回 `.supported`、翻译请求发出去但永不返回。`kill -9 translationd` 后立刻恢复。
+- **AC-TR-05 成功链路已实测**：`translate: English -> Chinese chars=10 -> ok`、长句 `chars=24 -> ok`；杀掉守护进程冷启动后 3s 内成功。
+- **代码调整**：`.supported` 等 1.5s 复查一次（避免刚装完包误报）；看门狗 12s → 25s（冷启动十几秒）；缺包/超时文案改为提示“重启电脑”。
+- **AC-DEPLOY**：`looklook 0.3.0 (5)`，built 2026-12-05 13:27:49，安装包与 Release 产物 SHA-256 一致（`974a38b2…`）。
+- **仍未验证**：翻译浮层里真实点击一次（只验了命令行链路）。
