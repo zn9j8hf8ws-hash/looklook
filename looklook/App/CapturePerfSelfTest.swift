@@ -33,8 +33,9 @@ enum CapturePerfSelfTest {
         let overlayStart = CACurrentMediaTime()
         session.start()
         let overlayMs = (CACurrentMediaTime() - overlayStart) * 1000
-        print(String(format: "startup: capture=%.1fms overlay=%.1fms total=%.1fms",
-                     captureMs, overlayMs, captureMs + overlayMs))
+        print(String(format: "startup: capture=%.1fms (enum=%.1fms shot=%.1fms windows=%.1fms) overlay=%.1fms total=%.1fms",
+                     captureMs, ScreenCapturer.lastEnumerationMs, ScreenCapturer.lastCaptureMs,
+                     ScreenCapturer.lastWindowScanMs, overlayMs, captureMs + overlayMs))
 
         // 第二次抓屏（热路径）：热键连按时能否少等
         var warm: CaptureResult?

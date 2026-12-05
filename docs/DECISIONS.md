@@ -920,3 +920,10 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
 - **右键**：文字层接管时给完整 7 项菜单（复制选中 / 复制全部 / **翻译** / 贴为文字 / 表格模式 / 文字列表 / 退出）；空白处右键由 `SelectionOverlayView` 转发给文字层，所以菜单不再只出现在字上；按 ⌥ 右键仍走原来的「结束本次操作」。
 - **翻译**：`OCRTranslator` 只发**选中的字符串**，不传图。系统 `Translation`（macOS 15+）：15 的 SDK 没有 `TranslationSession(installedSource:)`（要 26），改用 SwiftUI `translationTask` + 1×1 透明宿主窗口拿会话；12s 看门狗兜底。语言包缺失先用 `LanguageAvailability` 判出来，面板给路径 + 「打开设置」，不让系统在看不见的窗口里弹下载框。14 上明确报「需要 macOS 15」。不接任何在线 API、不加依赖。
 - **验收**：XCTest **173 项 0 失败**（新增 10 项：命中 6 + 翻译 4）；`--selftest-ocr-ui` 通过，含 `hit-test line=pass blank=pass tool=pass` 与翻译浮层 372×190 离屏图；`--selftest-translate` 实测链路：语言判定 `English → Chinese` 正确，本机缺 en→zh 语言包时给出下载路径（未装包，成功分支未实测）。
+
+## D-105 抓屏 220ms 拆段：枚举 30 / 取图 118 / 调度 57（2026-12-05）
+
+- **拆段结果**（`--selftest-capture-perf`，三次，2056×1329@2x 单屏）：`capture=192–205ms`，其中 `SCShareableContent` 枚举 **28–32ms**、`SCScreenshotManager.captureImage` **116–121ms**、建覆盖层 **19–26ms**；剩余的 **~55ms** 花在 TaskGroup 调度与 ScreenCaptureKit 回调切换上（不是读像素）。
+- **已做的改动**：逐屏取图改并行（TaskGroup，按原顺序回收），多显示器用户从「相加」变「取最大」；单屏用户收益在噪声内（231–241ms → 218–225ms），不算优化，只算不退化。
+- **没做的**：没换 `CGDisplayCreateImage`（已废弃、且要拿实测换收益才动）；没降 `captureResolution`（等于降精度，2.txt/11.txt 明令禁止）；没做「先出灰底再换图」（会闪一下，用户会认为是 bug）。
+- **口径**：11.txt 说的「不跟手」在实测里不成立——悬停 0.01ms、拖动重绘 0.12ms。真实体感是「按了 0.2 秒才出现」，属于抓屏 API 的下限，要再快只能换 API，需另立验证。

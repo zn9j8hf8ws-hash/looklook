@@ -35,6 +35,11 @@ enum CaptureError: Error {
 
 enum ScreenCapturer {
 
+    /// 最近一次抓屏的两段耗时（毫秒）：枚举窗口/显示器 与 逐屏取图。自检与日志共用。
+    private(set) static var lastEnumerationMs: Double = 0
+    private(set) static var lastCaptureMs: Double = 0
+    private(set) static var lastWindowScanMs: Double = 0
+
     /// 主显示器高度（AppKit 世界），用于两套坐标互转。
     static func currentGeometry() -> ScreenGeometry {
         let height = NSScreen.screens.first?.frame.height ?? 0
@@ -49,6 +54,7 @@ enum ScreenCapturer {
     /// 保证 Retina 下按物理像素取图，避免「截图模糊」。
     static func captureAllDisplays(includeCursor: Bool = false) async throws -> CaptureResult {
         let geometry = currentGeometry()
+        let enumerateStart = CACurrentMediaTime()
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -56,40 +62,63 @@ enum ScreenCapturer {
             throw CaptureError.underlying("shareableContent: \(error.localizedDescription)")
         }
         guard !content.displays.isEmpty else { throw CaptureError.noDisplay }
+        lastEnumerationMs = (CACurrentMediaTime() - enumerateStart) * 1000
+        let captureStart = CACurrentMediaTime()
 
         let ownBundleID = Bundle.main.bundleIdentifier
         let ownApps = content.applications.filter { $0.bundleIdentifier == ownBundleID }
 
-        var captured: [CapturedDisplay] = []
-        for display in content.displays {
-            let filter = SCContentFilter(display: display,
-                                         excludingApplications: ownApps,
-                                         exceptingWindows: [])
-            let scale = scaleFactor(for: display.displayID)
-            let pixelSize = CGSize(width: (display.frame.width * scale).rounded(),
-                                   height: (display.frame.height * scale).rounded())
-
-            let config = SCStreamConfiguration()
-            config.width = Int(max(1, pixelSize.width))
-            config.height = Int(max(1, pixelSize.height))
-            config.showsCursor = includeCursor
-            config.scalesToFit = false
-            config.captureResolution = .best
-
-            do {
-                let image = try await SCScreenshotManager.captureImage(contentFilter: filter,
-                                                                       configuration: config)
-                captured.append(CapturedDisplay(displayID: display.displayID,
-                                                quartzFrame: display.frame,
-                                                pixelSize: CGSize(width: image.width, height: image.height),
-                                                image: image))
-            } catch {
-                throw CaptureError.underlying("screenshot display \(display.displayID): \(error.localizedDescription)")
+        // 多屏并行取图：各显示器互不依赖，串行等于把 N 屏的耗时相加
+        let displays = content.displays
+        let shots = try await withThrowingTaskGroup(of: (Int, CapturedDisplay).self) { group in
+            for (index, display) in displays.enumerated() {
+                group.addTask {
+                    (index, try await captureOne(display: display,
+                                                 ownApps: ownApps,
+                                                 includeCursor: includeCursor))
+                }
             }
+            var ordered: [(Int, CapturedDisplay)] = []
+            for try await shot in group { ordered.append(shot) }
+            return ordered.sorted { $0.0 < $1.0 }.map(\.1)
         }
+        let captured = shots
+        lastCaptureMs = (CACurrentMediaTime() - captureStart) * 1000
 
+        let windowStart = CACurrentMediaTime()
         let windows = detectedWindows(from: content, geometry: geometry)
+        lastWindowScanMs = (CACurrentMediaTime() - windowStart) * 1000
         return CaptureResult(displays: captured, windows: windows, geometry: geometry)
+    }
+
+    /// 单块屏取图：配置 + 一次全分辨率截图（Retina 按物理像素，不缩放）
+    private static func captureOne(display: SCDisplay,
+                                   ownApps: [SCRunningApplication],
+                                   includeCursor: Bool) async throws -> CapturedDisplay {
+        let filter = SCContentFilter(display: display,
+                                     excludingApplications: ownApps,
+                                     exceptingWindows: [])
+        let scale = scaleFactor(for: display.displayID)
+        let pixelSize = CGSize(width: (display.frame.width * scale).rounded(),
+                               height: (display.frame.height * scale).rounded())
+
+        let config = SCStreamConfiguration()
+        config.width = Int(max(1, pixelSize.width))
+        config.height = Int(max(1, pixelSize.height))
+        config.showsCursor = includeCursor
+        config.scalesToFit = false
+        config.captureResolution = .best
+
+        do {
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter,
+                                                                   configuration: config)
+            return CapturedDisplay(displayID: display.displayID,
+                                   quartzFrame: display.frame,
+                                   pixelSize: CGSize(width: image.width, height: image.height),
+                                   image: image)
+        } catch {
+            throw CaptureError.underlying("screenshot display \(display.displayID): \(error.localizedDescription)")
+        }
     }
 
     private static func scaleFactor(for displayID: CGDirectDisplayID) -> CGFloat {
