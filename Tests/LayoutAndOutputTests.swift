@@ -56,6 +56,36 @@ final class ToolbarLayoutTests: XCTestCase {
         XCTAssertEqual(target, right)
     }
 
+    /// 用户 2026-12-05：工具条与二级条必须同侧；下方装不下两层时整体翻到上方
+    func testToolbarFlipsAboveWhenStylePanelDoesNotFitBelow() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        // 选区底边离屏幕底部只剩 40pt，工具条自身放得下，加上二级条就不够
+        let selection = CGRect(x: 600, y: 820, width: 200, height: 30)
+        let size = CGSize(width: 420, height: 34)
+        let below = ToolbarLayout.frame(selection: selection, size: size, screens: [screen])
+        XCTAssertGreaterThan(below.minY, selection.maxY)      // 单放工具条：在下方
+
+        let flipped = ToolbarLayout.frame(selection: selection, size: size, screens: [screen],
+                                          reserveBelow: 60)
+        XCTAssertLessThanOrEqual(flipped.maxY, selection.minY) // 留出二级条：整体到上方
+    }
+
+    func testStylePanelStaysOnSameSideAsToolbar() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let selection = CGRect(x: 600, y: 300, width: 200, height: 100)
+        let toolbar = CGRect(x: 600, y: 250, width: 420, height: 34)
+        let size = CGSize(width: 320, height: 40)
+
+        let below = StylePanelLayout.origin(size: size, anchor: toolbar, reference: toolbar,
+                                            screen: screen, side: .below)
+        XCTAssertLessThanOrEqual(below.y + size.height, toolbar.minY)   // 压在工具条下方，不重叠
+
+        let aboveToolbar = CGRect(x: 600, y: 460, width: 420, height: 34)
+        let above = StylePanelLayout.origin(size: size, anchor: aboveToolbar, reference: aboveToolbar,
+                                            screen: screen, side: .above)
+        XCTAssertGreaterThanOrEqual(above.y, aboveToolbar.maxY)         // 压在工具条上方
+    }
+
     func testToolbarSizeCountsSeparatorsOnce() {
         let actions = ToolbarAction.defaultActions
         let computed = CaptureToolbarPanel.size(for: actions, iconSize: 28)

@@ -12,18 +12,20 @@ final class StylePanelLayoutTests: XCTestCase {
     /// 复刻运行时链路：quartz 选区 → 工具条 quartz 落位 → AppKit 矩形 → 面板落位
     private func layout(selection quartz: CGRect, panelSize: CGSize? = nil) -> (toolbar: CGRect, panel: CGRect) {
         let geometry = ScreenGeometry(primaryHeight: screen.height)
+        let panelSize = panelSize ?? self.panelSize
+        // 与运行时一致：工具条先预留二级条高度，再让二级条贴同侧
         let toolbarQuartz = ToolbarLayout.frame(selection: quartz,
                                                 size: toolbarSize,
-                                                screens: [screen])
+                                                screens: [screen],
+                                                reserveBelow: StylePanelLayout.gap + panelSize.height)
         let toolbar = geometry.appKitRect(fromQuartz: toolbarQuartz)
         let selection = geometry.appKitRect(fromQuartz: quartz)
-        // 按钮是工具条内的第一个按钮，锚点取工具条左侧
-        let anchor = CGRect(x: toolbar.minX, y: toolbar.minY, width: toolbar.width, height: toolbar.height)
-        let origin = StylePanelLayout.origin(size: panelSize ?? self.panelSize,
-                                            anchor: anchor,
-                                            selection: selection,
-                                            toolbar: toolbar,
-                                            screen: screen)
+        let side: PanelSide = toolbar.maxY > selection.minY + 1 ? .above : .below
+        let origin = StylePanelLayout.origin(size: panelSize,
+                                            anchor: toolbar,
+                                            reference: toolbar,
+                                            screen: screen,
+                                            side: side)
         return (toolbar, CGRect(origin: origin, size: panelSize ?? self.panelSize))
     }
 

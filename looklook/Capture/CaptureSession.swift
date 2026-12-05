@@ -73,6 +73,11 @@ final class CaptureSession {
     private var ocrPrefetching = false
     private var ocrPrefetchToken = 0
     private var ocrPrefetched: OCRPrefetched?
+    /// 唯一的交互模式源：视图、命中判定、键盘路由都读它，不各自猜
+    private(set) var ocrMode: OCRInteractionMode = .normal
+    /// ocrResult 对应的选区；选区一变就作废，绝不能把旧结果套到新区域上
+    private var ocrResultRect: CGRect?
+    var isOCRTextMode: Bool { ocrMode == .text }
     var isOCRMode: Bool { ocrOverlay != nil || tableOverlay != nil }
     var isTableMode: Bool { tableOverlay != nil }
     private var drawingObject: AnnotationObject?
@@ -187,6 +192,8 @@ final class CaptureSession {
     // MARK: - 鼠标
 
     func handleMouseDown(at point: CGPoint, clickCount: Int) {
+        // OCR 文字选择模式：鼠标只归文字层，空白处什么都不做（不允许移框/调框）
+        if ocrMode == .text { return }
         guard let selection else {
             ocrAutoSuppressed = false
             exitOCRMode()
@@ -683,8 +690,8 @@ final class CaptureSession {
     func handleKeyDown(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
 
-        // OCR 选字模式优先吃这三个键，退出后一切照旧
-        if isOCRMode {
+        // OCR 文字选择模式优先吃这三个键；Esc 只退模式，不关截图窗口
+        if ocrMode == .text {
             if isTableMode {
                 // 表格模式：Esc 退回文字选字；⌘C 复制整表 TSV，都不关截图
                 if event.keyCode == 53 {
@@ -703,7 +710,7 @@ final class CaptureSession {
             }
             switch event.keyCode {
             case 53:                    // Esc
-                exitOCRMode()
+                leaveOCRTextMode()
                 return true
             case 8 where flags.contains(.command):      // ⌘C
                 copyOCRSelection()
@@ -840,10 +847,13 @@ final class CaptureSession {
     }
 
     private func handle(action: ToolbarAction) {
-        // 标注工具只让文字层「暂停接鼠标」，不摘层——切回选择工具要立刻能选字，且不重新识别。
-        // 复制/保存/贴图/关闭/录屏/长截图才真正退出选字模式。
-        let keepsTextLayer: Set<ToolbarAction> = [.select, .rect, .arrow, .pen, .mosaic, .text]
-        if action != .ocr, !keepsTextLayer.contains(action), ocrOverlay != nil {
+        // OCR 文字模式下点任何非「选择」工具，先进回普通模式；文字层本身留着，下次 ⌥ 秒开
+        let annotationTools: Set<ToolbarAction> = [.rect, .arrow, .pen, .mosaic, .text]
+        if ocrMode == .text, action != .select, action != .ocr {
+            leaveOCRTextMode()
+        }
+        // 复制/保存/贴图/关闭/录屏/长截图才真正退出选字模式
+        if action != .ocr, !annotationTools.contains(action), action != .select, ocrOverlay != nil {
             exitOCRMode()
         }
         switch action {
@@ -923,15 +933,46 @@ final class CaptureSession {
             }
         }
         let size = panel.frame.size
-        let screen = NSScreen.screens.first { $0.frame.intersects(anchorFrame) }?.frame ?? anchorFrame
-        let origin = StylePanelLayout.origin(size: size,
-                                             anchor: anchorFrame,
-                                             selection: geometry.appKitRect(fromQuartz: selection),
-                                             toolbar: toolbar.map { $0.frame },
-                                             screen: screen)
-        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        placeStylePanel(panel, size: size, anchor: anchorFrame)
         panel.orderFrontRegardless()
         stylePanel = panel
+    }
+
+    /// 统一摆放：先按「工具条 + 二级条」的总高度决定放下面还是上面，再让二级条贴工具条同侧。
+    /// 用户 2026-12-05：不许出现一个在框上一个在框下的混合状态。
+    private func placeStylePanel(_ panel: StylePanel, size: CGSize, anchor: CGRect) {
+        guard let selection else { return }
+        let appKitSelection = geometry.appKitRect(fromQuartz: selection)
+
+        if let toolbar {
+            let screens = result.displays.map(\.quartzFrame)
+            let quartzFrame = ToolbarLayout.frame(selection: selection,
+                                                  size: toolbar.frame.size,
+                                                  screens: screens,
+                                                  reserveBelow: StylePanelLayout.gap + size.height)
+            let appKitFrame = geometry.appKitRect(fromQuartz: quartzFrame)
+            if appKitFrame != toolbar.frame { toolbar.setFrame(appKitFrame, display: true) }
+        }
+
+        // 工具条上沿高于选区下沿 = 它已经被翻到上方，二级条必须跟着上去
+        let side: PanelSide = (toolbar?.frame.maxY ?? 0) > appKitSelection.minY + 1 ? .above : .below
+        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) }?.frame ?? appKitSelection
+        let reference = toolbar?.frame ?? appKitSelection
+        let origin = StylePanelLayout.origin(size: size,
+                                             anchor: anchor,
+                                             reference: reference,
+                                             screen: screen,
+                                             side: side)
+        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+    }
+
+    /// 二级条收起后，工具条按自身高度重算一次，回到默认的「选区下方」
+    private func restoreToolbarPlacement() {
+        guard let selection, let toolbar else { return }
+        let screens = result.displays.map(\.quartzFrame)
+        let frame = ToolbarLayout.frame(selection: selection, size: toolbar.frame.size, screens: screens)
+        let appKitFrame = geometry.appKitRect(fromQuartz: frame)
+        if appKitFrame != toolbar.frame { toolbar.setFrame(appKitFrame, display: true) }
     }
 
     /// 文字输入时按实际文字尺寸改对象矩形（不压撤销栈）
@@ -1023,9 +1064,11 @@ final class CaptureSession {
     }
 
     private func hideStylePanel() {
+        let wasVisible = stylePanel != nil
         stylePanel?.orderOut(nil)
         stylePanel?.close()
         stylePanel = nil
+        if wasVisible { restoreToolbarPlacement() }
     }
 
     // MARK: - 结果输出
@@ -1073,12 +1116,83 @@ final class CaptureSession {
         finish()
     }
 
+    // MARK: - 模式切换（⌥ 切换，不是长按）
+
+    /// ⌥ 按一下：普通截图模式 ⇄ OCR 文字选择模式。返回是否真的切了。
+    @discardableResult
+    func toggleOCRTextMode() -> Bool {
+        guard OCRModeSwitch.canToggle(toolIsSelect: currentTool == .select,
+                                      isIdle: isIdleForModeSwitch,
+                                      hasSelection: selection.map { $0.width >= 2 && $0.height >= 2 } ?? false) else {
+            return false
+        }
+        if ocrMode == .text {
+            leaveOCRTextMode()
+        } else {
+            enterOCRTextMode()
+        }
+        return true
+    }
+
+    private var isIdleForModeSwitch: Bool {
+        if case .idle = mode { return true }
+        return false
+    }
+
+    private func enterOCRTextMode() {
+        guard let selection else { return }
+        ocrMode = .text
+        refreshOCRCursorRects()
+
+        // 已有文字层：直接可交互，不再跑识别
+        if ocrOverlay != nil { return }
+
+        // 缓存命中（本次选区已算过）：直接铺，不重新识别
+        if let result = ocrResult, ocrResultRect == selection {
+            presentOCR(result, automatic: true)
+            return
+        }
+        if let cached = ocrPrefetched, cached.rect == selection, cached.token == ocrPrefetchToken {
+            ocrPrefetched = nil
+            guard !cached.result.text.isEmpty else {
+                let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+                statusHUD().show("没有识别到文字", near: anchor, autoHide: 2.4)
+                return
+            }
+            presentOCR(cached.result, automatic: true)
+            return
+        }
+
+        // 还在算：明确告诉用户，算完自动进入可选状态
+        if ocrPrefetching || ocrTask != nil {
+            let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
+            statusHUD().show("正在识别…", near: anchor)
+            return
+        }
+
+        // 没缓存也没在跑（例如上次识别为空）：当场识别一次
+        startRecognition(presentWhenDone: true)
+    }
+
+    private func leaveOCRTextMode() {
+        ocrMode = .normal
+        // 结果、文字选择范围都留着，下次 ⌥ 立刻恢复，不重新识别；只是不再接鼠标、不再绘制
+        refreshOCRCursorRects()
+    }
+
+    private func refreshOCRCursorRects() {
+        for window in overlayWindows {
+            if let view = window.contentView { window.invalidateCursorRects(for: view) }
+            if let overlay = ocrOverlay { window.invalidateCursorRects(for: overlay) }
+        }
+    }
+
     // MARK: - OCR（原截图选字）
 
-    /// 「文字识别」：识别当前选区（含标注），识别完**不关截图**，在选区上铺一层可选文字。
+    /// 「文字识别」入口（工具条图标已按用户要求移除，此路径保留给自检/快捷键扩展）
     private func runOCR() {
         guard ocrTask == nil else { return }
-        guard let selection, let image = composeFinalImage() else {
+        guard let selection, composeFinalImage() != nil else {
             onError?("无法生成识别用图像，请重试。")
             return
         }
@@ -1093,6 +1207,16 @@ final class CaptureSession {
         }
 
         exitOCRMode()
+        startRecognition(presentWhenDone: true)
+    }
+
+    /// 跑一次识别；presentWhenDone 为真时成功后直接铺层，否则只留在缓存里
+    private func startRecognition(presentWhenDone: Bool) {
+        guard ocrTask == nil else { return }
+        guard let selection, let image = composeFinalImage() else {
+            onError?("无法生成识别用图像，请重试。")
+            return
+        }
 
         let pointSize = selection.size
         let hud = statusHUD()
@@ -1111,7 +1235,9 @@ final class CaptureSession {
                         return
                     }
                     hud.hideNow()
-                    self.presentOCR(result)
+                    if presentWhenDone {
+                        self.presentOCR(result)
+                    }
                 }
             } catch {
                 await MainActor.run {
@@ -1125,14 +1251,20 @@ final class CaptureSession {
         }
     }
 
-    /// 预识别一回来就铺层：默认就能选字，不用先点工具条上的「文字」
+    /// 预识别回来只做缓存；只有已经处在 OCR 文字选择模式时才自动铺层（普通模式绝不抢鼠标）
     private func autoPresentOCRIfReady(_ result: OCRResult, rect: CGRect) {
-        guard !ocrAutoSuppressed,
+        guard ocrMode == .text,
+              ocrAutoSuppressed == false,
               ocrOverlay == nil, tableOverlay == nil,
               currentTool == .select,
               selection == rect,
-              !result.text.isEmpty,
               case .idle = mode else { return }
+        ocrStatus?.hideNow()
+        guard !result.text.isEmpty else {
+            let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: rect.minX, y: rect.maxY))
+            statusHUD().show("没有识别到文字", near: anchor, autoHide: 2.4)
+            return
+        }
         presentOCR(result, automatic: true)
     }
 
@@ -1267,6 +1399,7 @@ final class CaptureSession {
         guard let selection else { return }
         let model = OCRSelectionModel(result: result)
         ocrResult = result
+        ocrResultRect = selection
 
         guard let target = overlayWindows.first(where: { geometry.quartzRect(fromAppKit: $0.frame).intersects(selection) })
                 ?? overlayWindows.first,
@@ -1280,8 +1413,8 @@ final class CaptureSession {
         overlay.onShowTable = { [weak self] in self?.showTableMode() }
         overlay.onExit = { [weak self] in self?.exitOCRMode() }
         overlay.onTranslate = { [weak self] in self?.requestTranslation() }
-        // 只有选择工具下文字层才吃鼠标；标注工具激活时它整体让位，退出工具后自动恢复
-        overlay.isTextLayerActive = { [weak self] in self?.currentTool == .select }
+        // 只有 OCR 文字选择模式才让文字层接鼠标；普通模式一律不接
+        overlay.isTextLayerActive = { [weak self] in self?.isOCRTextMode ?? false }
         view.installOCROverlay(overlay, selection: selection)
         ocrOverlay = overlay
         target.makeKey()
@@ -1422,6 +1555,8 @@ final class CaptureSession {
     /// Esc / 切工具 / 结束截图时摘掉选择层；原截图与标注原样保留
     func exitOCRMode() {
         ocrAutoSuppressed = true
+        ocrMode = .normal
+        // 结果留着：选区没变时再按 ⌥ 直接恢复，不重新识别；选区一变 ocrResultRect 就对不上，自然作废
         translationTask?.cancel()
         translationTask = nil
         if let panel = translationPanel {

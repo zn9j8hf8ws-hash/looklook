@@ -116,17 +116,18 @@ enum OCRSelfTest {
             }
             chip.orderOut(nil)
 
-            // 默认选字的命中规则：文字行接、空白让、工具态让（D-104）
+            // 命中规则：OCR 模式下文字行接、空白让；普通模式下一律不接（2026-12-05 ⌥ 切换模式）
             if let line = model.lineBoxes.first {
                 let host = NSView(frame: NSRect(origin: .zero, size: NSSize(width: image.width, height: image.height)))
                 let overlay = OCROverlayView(frame: host.bounds, model: model)
+                overlay.isTextLayerActive = { true }        // OCR 文字选择模式
                 host.addSubview(overlay)
                 let inside = CGPoint(x: line.midX * CGFloat(image.width), y: line.midY * CGFloat(image.height))
                 let lineAccepts = overlay.hitTest(inside) != nil
                 let blankYields = overlay.hitTest(CGPoint(x: 2, y: 2)) == nil
-                overlay.isTextLayerActive = { false }
-                let toolYields = overlay.hitTest(inside) == nil
-                print("ocr-ui-selftest: hit-test line=\(lineAccepts ? "pass" : "FAIL") blank=\(blankYields ? "pass" : "FAIL") tool=\(toolYields ? "pass" : "FAIL")")
+                overlay.isTextLayerActive = { false }       // 普通截图模式
+                let normalYields = overlay.hitTest(inside) == nil
+                print("ocr-ui-selftest: hit-test line=\(lineAccepts ? "pass" : "FAIL") blank=\(blankYields ? "pass" : "FAIL") normal=\(normalYields ? "pass" : "FAIL")")
             }
 
             // 翻译浮层：离屏出图，验证排版不塌、按钮在位

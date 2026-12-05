@@ -21,10 +21,11 @@ enum ToolbarAction: String, CaseIterable, Codable {
     case copy
 
     /// 默认工具条，顺序与 Snipaste 实机一致（2026-12-04 照片）：
-    /// 矩形 → 箭头 → 画笔 → 荧光笔 → 马赛克 → 文字 → 橡皮 | 长截图/OCR/录屏 | 撤销 重做 | 关闭 贴图 保存 复制
+    /// 矩形 → 箭头 → 画笔 → 荧光笔 → 马赛克 → 文字 → 橡皮 | 长截图/录屏 | 撤销 重做 | 关闭 贴图 保存 复制
+    /// OCR 不设按钮：框选完就在选区内默认可选字（用户 2026-12-05 明确要求去掉图标）
     static let defaultActions: [ToolbarAction] = [
         .rect, .arrow, .pen, .mosaic, .text,
-        .scrollCapture, .ocr, .record,
+        .scrollCapture, .record,
         .undo, .redo,
         .close, .pin, .save, .copy
     ]

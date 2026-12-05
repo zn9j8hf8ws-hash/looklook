@@ -33,20 +33,23 @@ enum ToolbarOcclusionSelfTest {
         let toolbar = CaptureToolbarPanel(actions: ToolbarAction.defaultActions, iconSize: 28)
         toolbar.updateActiveAction(.pen)
         let size = toolbar.frame.size
+        let stylePanel = StylePanel(tool: .pen, style: .default(for: .pen))
+        let panelSize = stylePanel.frame.size
         let quartzSelection = geometry.quartzRect(fromAppKit: selectionAppKit)
+        // 与运行时一致：先按「工具条 + 二级条」总高度决定上下，二级条再贴同侧
         let quartzToolbar = ToolbarLayout.frame(selection: quartzSelection,
                                                 size: size,
-                                                screens: [geometry.quartzRect(fromAppKit: screen.frame)])
+                                                screens: [geometry.quartzRect(fromAppKit: screen.frame)],
+                                                reserveBelow: StylePanelLayout.gap + panelSize.height)
         toolbar.setFrame(geometry.appKitRect(fromQuartz: quartzToolbar), display: true)
         toolbar.orderFrontRegardless()
 
-        let stylePanel = StylePanel(tool: .pen, style: .default(for: .pen))
-        let panelSize = stylePanel.frame.size
+        let side: PanelSide = toolbar.frame.maxY > selectionAppKit.minY + 1 ? .above : .below
         let origin = StylePanelLayout.origin(size: panelSize,
                                              anchor: toolbar.frame,
-                                             selection: selectionAppKit,
-                                             toolbar: toolbar.frame,
-                                             screen: screen.frame)
+                                             reference: toolbar.frame,
+                                             screen: screen.frame,
+                                             side: side)
         stylePanel.setFrame(CGRect(origin: origin, size: panelSize), display: true)
         stylePanel.orderFrontRegardless()
 

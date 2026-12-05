@@ -6,3 +6,6 @@ DerivedData/
 *.xcuserstate
 .swiftpm/
 Package.resolved.bak
+
+# OCR 源码阅读快照（拷贝，不是构建产物）
+ocr-extract/

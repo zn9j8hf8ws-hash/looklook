@@ -18,6 +18,8 @@ final class SelectionOverlayView: NSView {
     private var scrollStepConsumed = false
     private var scrollGate = ScrollStepGate()
     private var editingObjectID: UUID?
+    /// ⌥ 是切换键：按下只记一笔，松开时才切一次，且中途按了别的键就作废（不能吃掉 ⌥+其他快捷键）
+    private var optionTap = OptionTapDetector()
 
     init(frame: NSRect, captured: CapturedDisplay, session: CaptureSession) {
         self.captured = captured
@@ -119,8 +121,12 @@ final class SelectionOverlayView: NSView {
         return session.currentTool == .select && session.document.selectedID != nil ? .arrow : .crosshair
     }
 
-    /// ⌥ 一按下/松开就重算光标：文字层让位要有看得见的反馈
+    /// ⌥ 是「切换键」不是「长按键」：按一下切一次，按住不放不会反复切。
+    /// 按下时只记账，松开时才真正切换——这样 ⌥ 参与的组合键（⌥+数字、⌥+字母、⌥+点击）不会误触发。
     override func flagsChanged(with event: NSEvent) {
+        if optionTap.optionChanged(isDown: event.modifierFlags.contains(.option)) {
+            session?.toggleOCRTextMode()
+        }
         window?.invalidateCursorRects(for: self)
         if let ocr = installedOCROverlay { window?.invalidateCursorRects(for: ocr) }
         super.flagsChanged(with: event)
@@ -606,6 +612,10 @@ final class SelectionOverlayView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // ⌥+点击属于组合操作，不能顺带切换模式
+        optionTap.cancelPending()
+        // OCR 文字选择模式：只有文字行归文字层，空白区什么都不做——绝不允许在这里拖动截图框
+        if session?.isOCRTextMode == true { return }
         let pointInView = convert(event.locationInWindow, from: nil)
         if textEditor != nil {
             // 编辑中点到四角/旋转柄：先提交，再把这次点击交给会话去拖动手柄
@@ -622,15 +632,16 @@ final class SelectionOverlayView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        optionTap.cancelPending()
         if textEditor != nil {
             endTextEditing(commit: true)
             return
         }
-        // 文字层在、选择工具下：右键给它的完整菜单（含翻译）；按 ⌥ 仍走原来的“结束本次操作”
-        if let ocr = installedOCROverlay as? OCROverlayView,
-           session?.currentTool == .select,
-           !NSEvent.modifierFlags.contains(.option) {
+        // OCR 文字选择模式下右键一律给文字层菜单（含翻译）；普通模式走原来的截图菜单
+        if let ocr = installedOCROverlay as? OCROverlayView, session?.isOCRTextMode == true {
             let local = convert(event.locationInWindow, from: nil)
+            guard let selection = session?.selection,
+                  localRect(selection).contains(local) else { return }
             ocr.popUpMenu(at: ocr.convert(local, from: self))
             return
         }
@@ -677,6 +688,8 @@ final class SelectionOverlayView: NSView {
     }
 
     override func keyDown(with event: NSEvent) {
+        // 任何实体按键都说明 ⌥ 不是单独按下的，取消这次待切换
+        optionTap.cancelPending()
         guard let session, session.handleKeyDown(event) else {
             super.keyDown(with: event)
             return

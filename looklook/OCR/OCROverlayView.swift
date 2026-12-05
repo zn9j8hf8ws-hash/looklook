@@ -50,14 +50,13 @@ final class OCROverlayView: NSView {
         }
     }
 
-    /// 命中判定：只有落在文字行上才接鼠标，其余交给下面的框选层
+    /// 命中判定：只有「OCR 文字选择模式」下、且落在文字行上才接鼠标，其余一律交给下面的框选层
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let superview else { return nil }
         let local = convert(point, from: superview)
         guard OCRHitPolicy.acceptsMouse(lineBoxes: model.lineBoxes,
                                         normalizedPoint: normalized(local),
-                                        textLayerActive: isTextLayerActive?() ?? true,
-                                        optionDown: NSEvent.modifierFlags.contains(.option)) else { return nil }
+                                        textLayerActive: isTextLayerActive?() ?? false) else { return nil }
         return super.hitTest(point)
     }
 
@@ -130,6 +129,8 @@ final class OCROverlayView: NSView {
     // MARK: - 绘制
 
     override func draw(_ dirtyRect: NSRect) {
+        // 普通截图模式：数据留着但不画，避免看着像还处于选字状态
+        guard isTextLayerActive?() ?? false else { return }
         // 悬停：轻量反馈，只给一个字大小的淡蓝底，不描边不闪
         if let hoverIndex, model.chars.indices.contains(hoverIndex) {
             let char = model.chars[hoverIndex]

@@ -1,10 +1,8 @@
 import CoreGraphics
 
-/// 样式面板的落位。和 ToolbarLayout 一样是纯几何，可被单元测试覆盖。
-///
-/// 存在的理由：工具条在选区下方时，面板挂在按钮下方天经地义；
-/// 但选区贴着屏幕底部时工具条会翻到选区上方，面板再"挂按钮下方"就压在选区里了。
-/// 200×200 这种小选区被压掉一半，等于没法看自己画的东西。
+/// 二级样式条的位置：只负责「贴着同一侧放」。
+/// 翻不翻到上方由 ToolbarLayout 统一决定（含二级条高度），二级条自己不再翻边——
+/// 否则会出现「工具条在下面、二级条跑到上面」的错位。
 enum StylePanelLayout {
 
     static let gap: CGFloat = 6
@@ -12,42 +10,25 @@ enum StylePanelLayout {
 
     /// - Parameters:
     ///   - size: 面板尺寸
-    ///   - anchor: 工具条按钮在屏幕上的矩形（AppKit 坐标）
-    ///   - selection: 选区（AppKit 坐标）；传 nil 表示不需要避让
+    ///   - anchor: 工具条按钮在屏幕上的矩形（AppKit 坐标），只用来对齐 x
+    ///   - reference: 贴着谁——工具条优先，没有工具条就贴选区
     ///   - screen: 可用屏幕（AppKit 坐标）
+    ///   - side: 上层统一决定，二级条永远跟工具条同侧
     static func origin(size: CGSize,
                        anchor: CGRect,
-                       selection: CGRect?,
-                       toolbar: CGRect? = nil,
-                       screen: CGRect) -> CGPoint {
-        // 顺序即优先级：先贴选区下沿，再贴工具条下沿，再考虑上方；
-        // 每一档都要同时避开选区和工具条，否则小选区会被面板压掉半边
-        var candidates: [CGPoint] = []
-        if let selection {
-            candidates.append(CGPoint(x: selection.minX, y: selection.minY - gap - size.height))
+                       reference: CGRect,
+                       screen: CGRect,
+                       side: PanelSide) -> CGPoint {
+        var x = anchor.minX
+        let y: CGFloat
+        switch side {
+        case .below: y = reference.minY - gap - size.height
+        case .above: y = reference.maxY + gap
         }
-        candidates.append(CGPoint(x: anchor.minX, y: anchor.minY - gap - size.height))
-        if let selection {
-            candidates.append(CGPoint(x: selection.minX, y: selection.maxY + gap))
-        }
-        candidates.append(CGPoint(x: anchor.minX, y: anchor.maxY + gap))
+        if x + size.width > screen.maxX - margin { x = screen.maxX - margin - size.width }
+        if x < screen.minX + margin { x = screen.minX + margin }
 
-        for candidate in candidates {
-            let rect = clamp(CGRect(origin: candidate, size: size), screen: screen)
-            if let selection, rect.intersects(selection) { continue }
-            if let toolbar, rect.intersects(toolbar) { continue }
-            return rect.origin
-        }
-
-        // 都不行：取和选区重叠面积最小的那个，再夹回屏幕
-        guard let selection else { return clamp(CGRect(origin: candidates[0], size: size), screen: screen).origin }
-
-        var best = clamp(CGRect(origin: candidates[0], size: size), screen: screen)
-        for candidate in candidates.dropFirst() {
-            let rect = clamp(CGRect(origin: candidate, size: size), screen: screen)
-            if overlap(rect, selection) < overlap(best, selection) { best = rect }
-        }
-        return best.origin
+        return clamp(CGRect(x: x, y: y, width: size.width, height: size.height), screen: screen).origin
     }
 
     static func clamp(_ rect: CGRect, screen: CGRect) -> CGRect {
@@ -57,10 +38,5 @@ enum StylePanelLayout {
         if rect.maxY > screen.maxY - margin { rect.origin.y = screen.maxY - margin - rect.height }
         if rect.minY < screen.minY + margin { rect.origin.y = screen.minY + margin }
         return rect
-    }
-
-    private static func overlap(_ lhs: CGRect, _ rhs: CGRect) -> CGFloat {
-        let hit = lhs.intersection(rhs)
-        return hit.isNull ? 0 : hit.width * hit.height
     }
 }

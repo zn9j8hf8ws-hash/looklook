@@ -1,6 +1,12 @@
 import CoreGraphics
 
 /// 工具条在屏幕上的落位。纯几何计算，真机不可测，因此全部走单元测试。
+/// 工具条与二级条放在选区哪一侧——两者必须同侧，不能一个上一个下
+enum PanelSide {
+    case below
+    case above
+}
+
 enum ToolbarLayout {
 
     static let gap: CGFloat = 8
@@ -10,10 +16,12 @@ enum ToolbarLayout {
     ///   - selection: 选区（quartz 全局点坐标）
     ///   - size: 工具条尺寸（点）
     ///   - screens: 各屏幕的可用区域（quartz 全局点坐标）
+    /// - Parameter reserveBelow: 工具条下方还要给二级条留的高度；留不够就整体翻到上方
     static func frame(selection: CGRect,
                       size: CGSize,
                       screens: [CGRect],
-                      gap: CGFloat = ToolbarLayout.gap) -> CGRect {
+                      gap: CGFloat = ToolbarLayout.gap,
+                      reserveBelow: CGFloat = 0) -> CGRect {
         guard let screen = targetScreen(for: selection, screens: screens) else {
             return CGRect(x: selection.minX, y: selection.maxY + gap, width: size.width, height: size.height)
         }
@@ -22,8 +30,8 @@ enum ToolbarLayout {
         var x = selection.minX
         var y = selection.maxY + gap
 
-        // 下方放不下 → 翻到上方
-        if y + size.height > screen.maxY - margin {
+        // 下方放不下（含二级条要占的高度）→ 翻到上方
+        if y + size.height + reserveBelow > screen.maxY - margin {
             y = selection.minY - gap - size.height
         }
         // 上方也放不下 → 贴选区底部内侧
