@@ -15,6 +15,7 @@ enum CapturePerfSelfTest {
 
         var captured: CaptureResult?
         let sem = DispatchSemaphore(value: 0)
+        let coldStart = CACurrentMediaTime()
         Task { @MainActor in
             captured = try? await ScreenCapturer.captureAllDisplays(includeCursor: false)
             sem.signal()
@@ -26,9 +27,28 @@ enum CapturePerfSelfTest {
             print("FAIL: 没有抓到画面")
             return 1
         }
+        let captureMs = (CACurrentMediaTime() - coldStart) * 1000
 
         let session = CaptureSession(result: result, settings: SettingsStore.shared.settings)
+        let overlayStart = CACurrentMediaTime()
         session.start()
+        let overlayMs = (CACurrentMediaTime() - overlayStart) * 1000
+        print(String(format: "startup: capture=%.1fms overlay=%.1fms total=%.1fms",
+                     captureMs, overlayMs, captureMs + overlayMs))
+
+        // 第二次抓屏（热路径）：热键连按时能否少等
+        var warm: CaptureResult?
+        let warmSem = DispatchSemaphore(value: 0)
+        let warmStart = CACurrentMediaTime()
+        Task { @MainActor in
+            warm = try? await ScreenCapturer.captureAllDisplays(includeCursor: false)
+            warmSem.signal()
+        }
+        while warmSem.wait(timeout: .now()) == .timedOut {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        print(String(format: "startup: warm capture=%.1fms windows=%d",
+                     (CACurrentMediaTime() - warmStart) * 1000, warm?.windows.count ?? 0))
         guard let window = (NSApp.windows.first { $0 is SelectionOverlayWindow && $0.isVisible }
             ?? NSApp.windows.first { $0 is SelectionOverlayWindow }) else {
             print("FAIL: 覆盖层窗口没出现")
@@ -37,6 +57,22 @@ enum CapturePerfSelfTest {
         window.contentView?.display()
 
         let start = display.quartzFrame.origin
+
+        // 悬停高亮：框选前横扫窗口，量「检测 + 重绘」的每步耗时
+        var hoverTimes: [Double] = []
+        let hoverView = window.contentView as? SelectionOverlayView
+        for index in 0..<frames {
+            let point = CGPoint(x: start.x + 120 + CGFloat(index % 40) * 37,
+                                y: start.y + 140 + CGFloat(index / 40) * 29)
+            let hoverStart = CACurrentMediaTime()
+            session.handleMouseMoved(at: point)
+            hoverView?.displayIfNeeded()
+            hoverTimes.append((CACurrentMediaTime() - hoverStart) * 1000)
+        }
+        let hoverAverage = hoverTimes.reduce(0, +) / Double(max(hoverTimes.count, 1))
+        print(String(format: "hover: avg=%.2fms worst=%.2fms windows=%d",
+                     hoverAverage, hoverTimes.max() ?? 0, result.windows.count))
+
         session.handleMouseDown(at: CGPoint(x: start.x + 200, y: start.y + 200), clickCount: 1)
 
         var drawTimes: [Double] = []
