@@ -644,6 +644,10 @@ final class CaptureSession {
         }
         refreshToolbarState()
         refresh()
+        // 文字层接不接鼠标由 currentTool 决定，工具一变光标区就得重算
+        if let overlay = ocrOverlay {
+            overlay.window?.invalidateCursorRects(for: overlay)
+        }
     }
 
     func style(for tool: AnnotationTool) -> AnnotationStyle {
@@ -836,8 +840,10 @@ final class CaptureSession {
     }
 
     private func handle(action: ToolbarAction) {
-        // 切工具/复制/保存之前先退出选字模式：像素和标注都不动，只是摘掉选择层
-        if action != .ocr, ocrOverlay != nil {
+        // 标注工具只让文字层「暂停接鼠标」，不摘层——切回选择工具要立刻能选字，且不重新识别。
+        // 复制/保存/贴图/关闭/录屏/长截图才真正退出选字模式。
+        let keepsTextLayer: Set<ToolbarAction> = [.select, .rect, .arrow, .pen, .mosaic, .text]
+        if action != .ocr, !keepsTextLayer.contains(action), ocrOverlay != nil {
             exitOCRMode()
         }
         switch action {
