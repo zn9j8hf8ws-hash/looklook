@@ -52,12 +52,13 @@ enum BeautifyRenderer {
                              y: (canvas.height - content.height) / 2)
         let frame = CGRect(origin: origin, size: content)
         let shortSide = min(content.width, content.height)
-        let radius = shortSide * CGFloat(style.cornerRadius)
+        let radius = clampedRadius(content: content, style: style)
         let rounded = CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil)
 
         // 阴影：先铺一层同形状的黑色底，再叠截图，阴影只从边缘露出
         let shadow = shortSide * CGFloat(style.shadow)
-        if shadow > 0.5 {
+        // 小截图（图标、小按钮）撑不起阴影：短边不到 40 px 时阴影半径比图还大，糊成一圈黑边
+        if shadow > 0.5, shortSide >= 40 {
             context.saveGState()
             context.setShadow(offset: CGSize(width: 0, height: -shadow * 0.35),
                               blur: shadow * 1.6,
@@ -76,6 +77,14 @@ enum BeautifyRenderer {
 
         guard let image = context.makeImage() else { return nil }
         return Output(image: image, contentRect: frame)
+    }
+
+    /// 圆角上限：短边的 20%。比例是按短边算的，小图会撞上"半径比图还大"，
+    /// 圆角直接把整张吃成一个圆点，所以这里再夹一道绝对上限。
+    static func clampedRadius(content: CGSize, style: BeautifyStyle) -> CGFloat {
+        let shortSide = min(content.width, content.height)
+        guard shortSide > 0 else { return 0 }
+        return min(shortSide * CGFloat(style.cornerRadius), shortSide * 0.2, shortSide / 2)
     }
 
     private static func drawBackground(_ background: BeautifyStyle.Background,

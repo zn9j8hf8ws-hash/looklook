@@ -6,11 +6,15 @@ import UniformTypeIdentifiers
 final class BeautifyWindowController: NSWindowController {
 
     private let base: CGImage
-    private var style = BeautifyStyle()
+    private var style = BeautifyStyleStore.load()
     private var rendered: CGImage?
 
     private let preview = NSImageView()
+    private let checkerboard = BeautifyCheckerboardView()
+    private let customColorButton = NSButton()
+    private var colorPicker: BeautifyColorPickerView?
     private let backgroundRow = NSStackView()
+    private var swatchButtons: [NSButton] = []
     private var aspectPopup = NSPopUpButton()
     private var paddingSlider = NSSlider()
     private var cornerSlider = NSSlider()
@@ -61,8 +65,13 @@ final class BeautifyWindowController: NSWindowController {
         preview.setContentCompressionResistancePriority(.init(1), for: .vertical)
         preview.wantsLayer = true
         preview.layer?.cornerRadius = 10
-        preview.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1).cgColor
+        preview.layer?.backgroundColor = NSColor.clear.cgColor
         preview.translatesAutoresizingMaskIntoConstraints = false
+
+        checkerboard.wantsLayer = true
+        checkerboard.layer?.cornerRadius = 10
+        checkerboard.layer?.masksToBounds = true
+        checkerboard.translatesAutoresizingMaskIntoConstraints = false
 
         let controls = NSStackView()
         controls.orientation = .vertical
@@ -71,8 +80,11 @@ final class BeautifyWindowController: NSWindowController {
         controls.translatesAutoresizingMaskIntoConstraints = false
 
         controls.addArrangedSubview(label("背景", size: 13, weight: .semibold))
-        backgroundRow.orientation = .horizontal
+        backgroundRow.orientation = .vertical
+        backgroundRow.alignment = .leading
         backgroundRow.spacing = 8
+        var row = makeSwatchRow()
+        var rowCount = 0
         for (index, preset) in BeautifyStyle.presets.enumerated() {
             let button = NSButton()
             button.title = ""
@@ -89,9 +101,36 @@ final class BeautifyWindowController: NSWindowController {
             button.translatesAutoresizingMaskIntoConstraints = false
             button.widthAnchor.constraint(equalToConstant: 34).isActive = true
             button.heightAnchor.constraint(equalToConstant: 34).isActive = true
-            backgroundRow.addArrangedSubview(button)
+            swatchButtons.append(button)
+            // 每行 4 个：右栏 200 宽，4×34 + 3×8 = 160，第 5 个就会被挤出可视区
+            if rowCount == 4 {
+                backgroundRow.addArrangedSubview(row)
+                row = makeSwatchRow()
+                rowCount = 0
+            }
+            row.addArrangedSubview(button)
+            rowCount += 1
         }
+        customColorButton.title = ""
+        customColorButton.isBordered = false
+        customColorButton.wantsLayer = true
+        customColorButton.layer?.cornerRadius = 8
+        customColorButton.layer?.borderWidth = 2
+        customColorButton.layer?.borderColor = NSColor.clear.cgColor
+        customColorButton.layer?.backgroundColor = NSColor(srgbRed: 0.36, green: 0.42, blue: 0.95, alpha: 1).cgColor
+        customColorButton.image = NSImage(systemSymbolName: "eyedropper", accessibilityDescription: "自定义底色")
+        customColorButton.imagePosition = .imageOnly
+        customColorButton.contentTintColor = .white
+        customColorButton.toolTip = "自定义底色·吸管"
+        customColorButton.target = self
+        customColorButton.action = #selector(customColorPicked(_:))
+        customColorButton.translatesAutoresizingMaskIntoConstraints = false
+        customColorButton.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        customColorButton.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        row.addArrangedSubview(customColorButton)
+        backgroundRow.addArrangedSubview(row)
         controls.addArrangedSubview(backgroundRow)
+
 
         controls.addArrangedSubview(label("比例", size: 13, weight: .semibold))
         aspectPopup.addItems(withTitles: BeautifyStyle.Aspect.allCases.map(\.title))
@@ -127,8 +166,15 @@ final class BeautifyWindowController: NSWindowController {
         buttons.addArrangedSubview(makeButton("保存…", action: #selector(saveImage), emphasized: true))
         controls.addArrangedSubview(buttons)
 
+        root.addSubview(checkerboard)
         root.addSubview(preview)
         root.addSubview(controls)
+        NSLayoutConstraint.activate([
+            checkerboard.leadingAnchor.constraint(equalTo: preview.leadingAnchor),
+            checkerboard.trailingAnchor.constraint(equalTo: preview.trailingAnchor),
+            checkerboard.topAnchor.constraint(equalTo: preview.topAnchor),
+            checkerboard.bottomAnchor.constraint(equalTo: preview.bottomAnchor)
+        ])
         NSLayoutConstraint.activate([
             preview.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
             preview.topAnchor.constraint(equalTo: root.topAnchor, constant: 20),
@@ -141,7 +187,34 @@ final class BeautifyWindowController: NSWindowController {
             controls.widthAnchor.constraint(equalToConstant: 200)
         ])
         window.contentView = root
+        syncControlsToStyle()
         updateSwatchSelection()
+    }
+
+    /// 读回来的 params 要落到控件上，否则"上次调的样子"和"界面显示的样子"对不上
+    private func syncControlsToStyle() {
+        aspectPopup.selectItem(at: BeautifyStyle.Aspect.allCases.firstIndex(of: style.aspect) ?? 0)
+        paddingSlider.doubleValue = style.padding
+        cornerSlider.doubleValue = style.cornerRadius
+        shadowSlider.doubleValue = style.shadow
+        switch style.background {
+        case .solid(let color):
+            customColorButton.layer?.backgroundColor = NSColor(srgbRed: color.red, green: color.green,
+                                                              blue: color.blue, alpha: 1).cgColor
+        case .gradient(let start, _):
+            customColorButton.layer?.backgroundColor = NSColor(srgbRed: start.red, green: start.green,
+                                                              blue: start.blue, alpha: 1).cgColor
+        case .transparent:
+            customColorButton.layer?.backgroundColor = NSColor(white: 0.98, alpha: 0.12).cgColor
+        }
+    }
+
+    private func makeSwatchRow() -> NSStackView {
+        let row = NSStackView()
+        row.orientation = .horizontal
+        row.spacing = 8
+        row.alignment = .centerY
+        return row
     }
 
     private func label(_ text: String, size: CGFloat, weight: NSFont.Weight) -> NSTextField {
@@ -185,10 +258,10 @@ final class BeautifyWindowController: NSWindowController {
     }
 
     private func updateSwatchSelection() {
-        for (index, view) in backgroundRow.arrangedSubviews.enumerated() {
-            view.layer?.borderColor = (index == currentPresetIndex
-                                       ? NSColor.controlAccentColor
-                                       : NSColor.clear).cgColor
+        for (index, button) in swatchButtons.enumerated() {
+            button.layer?.borderColor = (index == currentPresetIndex
+                                         ? NSColor.controlAccentColor
+                                         : NSColor.clear).cgColor
         }
     }
 
@@ -202,28 +275,66 @@ final class BeautifyWindowController: NSWindowController {
         guard sender.tag >= 0, sender.tag < BeautifyStyle.presets.count else { return }
         style.background = BeautifyStyle.presets[sender.tag].1
         updateSwatchSelection()
-        renderPreview()
+        remember()
+    }
+
+    /// 点自定义方块进吸管模式：光标在预览上移动出放大镜，单击取色
+    @objc private func customColorPicked(_ sender: NSButton) {
+        endColorPick()
+        guard let rendered else { return }
+        let picker = BeautifyColorPickerView(image: rendered)
+        picker.translatesAutoresizingMaskIntoConstraints = false
+        picker.onPick = { [weak self] color in
+            guard let self else { return }
+            self.style.background = .solid(color)
+            // 吸管取到的不是任何预设，选择框全部让开
+            self.updateSwatchSelection()
+            self.endColorPick()
+            self.remember()
+        }
+        picker.onCancel = { [weak self] in self?.endColorPick() }
+        guard let root = window?.contentView else { return }
+        root.addSubview(picker)
+        NSLayoutConstraint.activate([
+            picker.leadingAnchor.constraint(equalTo: preview.leadingAnchor),
+            picker.trailingAnchor.constraint(equalTo: preview.trailingAnchor),
+            picker.topAnchor.constraint(equalTo: preview.topAnchor),
+            picker.bottomAnchor.constraint(equalTo: preview.bottomAnchor)
+        ])
+        colorPicker = picker
+        window?.makeFirstResponder(picker)
+        picker.window?.invalidateCursorRects(for: picker)
+    }
+
+    private func endColorPick() {
+        colorPicker?.removeFromSuperview()
+        colorPicker = nil
     }
 
     @objc private func aspectChanged(_ sender: NSPopUpButton) {
         let all = BeautifyStyle.Aspect.allCases
         guard sender.indexOfSelectedItem >= 0, sender.indexOfSelectedItem < all.count else { return }
         style.aspect = all[sender.indexOfSelectedItem]
-        renderPreview()
+        remember()
     }
 
     @objc private func paddingChanged(_ sender: NSSlider) {
         style.padding = sender.doubleValue
-        renderPreview()
+        remember()
     }
 
     @objc private func cornerChanged(_ sender: NSSlider) {
         style.cornerRadius = sender.doubleValue
-        renderPreview()
+        remember()
     }
 
     @objc private func shadowChanged(_ sender: NSSlider) {
         style.shadow = sender.doubleValue
+        remember()
+    }
+
+    private func remember() {
+        BeautifyStyleStore.save(style)
         renderPreview()
     }
 
