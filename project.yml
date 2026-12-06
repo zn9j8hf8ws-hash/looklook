@@ -8,6 +8,13 @@ options:
   groupSortPosition: top
   generateEmptyDirectories: true
 
+# SelfTest：与 Release 同优化等级，但编进自检代码，专供回归与性能取证；
+# 正式包只认 Release，Release 里既没有自检文件，也没有自检入口。
+configs:
+  Debug: debug
+  Release: release
+  SelfTest: release
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -61,6 +68,22 @@ targets:
         Release:
           ARCHS: arm64
           ONLY_ACTIVE_ARCH: NO
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: ""
+          SWIFT_COMPILATION_MODE: wholemodule
+          # 剥离符号：新增 SelfTest 配置后 Release 不再自动继承这组设置，显式写死
+          COPY_PHASE_STRIP: YES
+          DEAD_CODE_STRIPPING: YES
+          DEPLOYMENT_POSTPROCESSING: YES
+          STRIP_INSTALLED_PRODUCT: YES
+          STRIP_STYLE: "non-global"
+          # 自检代码不进正式包：文件不编译 + 入口被 #if SELFTEST 摘掉
+          EXCLUDED_SOURCE_FILE_NAMES: "*SelfTest*.swift"
+        Debug:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "DEBUG SELFTEST"
+        SelfTest:
+          ARCHS: arm64
+          ONLY_ACTIVE_ARCH: NO
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "SELFTEST"
           DEPLOYMENT_POSTPROCESSING: YES
           # strip -x：只留全局符号，调试符号在 dSYM 里（实测再省 1.2MB）
           STRIP_INSTALLED_PRODUCT: YES

@@ -22,6 +22,8 @@ if arguments.contains("--version") {
     exit(0)
 }
 
+// 自检入口只在 Debug / SelfTest 构建里存在；正式包连这段代码都没有。
+#if SELFTEST
 if let index = arguments.firstIndex(of: "--selftest-capture") {
     let outputPath = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-selftest.png"
     exit(CaptureSelfTest.run(outputPath: outputPath))
@@ -262,6 +264,8 @@ if let index = arguments.firstIndex(of: "--selftest-soak") {
     let stages = index + 3 < arguments.count ? Set(arguments[index + 3].split(separator: ",").map(String.init)) : ["all"]
     exit(SoakSelfTest.run(directory: directory, minutes: minutes, stages: stages))
 }
+
+#endif
 
 if arguments.contains("--print-shortcut") {
     MainActor.assumeIsolated {
