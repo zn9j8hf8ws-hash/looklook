@@ -194,6 +194,7 @@
 		F1D509BC817D5AFCFD947132 /* SettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720EA49C76119FE90A2BEAD1 /* SettingsWindow.swift */; };
 		F28EE70BD0368DE3FDCC43A1 /* AnnotationStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3597C02401B2B5B8E30A8297 /* AnnotationStyle.swift */; };
 		F3D19F066CCDCABE4CFC288B /* ToolbarOcclusionSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6114C37DDDDC2AFAD48D2B9 /* ToolbarOcclusionSelfTest.swift */; };
+		F8B3E156BBF662F6322CCE0C /* ToolbarGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBFB42FB2610A503EEAF14A9 /* ToolbarGlass.swift */; };
 		F9D9E11C85057BE3BED15BFE /* LongShotExitPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CBDB16728BE35EB5CD636D4 /* LongShotExitPanel.swift */; };
 		FA676773F6EA5D33B72DBF89 /* OCROverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54BAB2A9A448FF5E0A44C26F /* OCROverlayView.swift */; };
 		FA9F1C2A184700FF6B6F368D /* AnnotationSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E086184C4B1F795F062EA4 /* AnnotationSelfTest.swift */; };
@@ -358,6 +359,7 @@
 		BA76BD39D94479745385B0DB /* ToolbarActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarActionTests.swift; sourceTree = "<group>"; };
 		BBD00E6F09797FC5D8AEA348 /* Log.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Log.swift; sourceTree = "<group>"; };
 		BBE2C06C4E35BD6339C4BA49 /* HotkeyCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotkeyCenter.swift; sourceTree = "<group>"; };
+		BBFB42FB2610A503EEAF14A9 /* ToolbarGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarGlass.swift; sourceTree = "<group>"; };
 		BD02252766D821307157EFE4 /* looklookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = looklookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BEC03706D44D9662BEBC4D63 /* VideoTrimmerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimmerTests.swift; sourceTree = "<group>"; };
 		C1E086184C4B1F795F062EA4 /* AnnotationSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationSelfTest.swift; sourceTree = "<group>"; };
@@ -686,6 +688,7 @@
 				27EDAF42A48CCE77AD009308 /* StylePanelLayout.swift */,
 				D3AD3FE0E5B44E8113C0C932 /* ToolbarAction.swift */,
 				002FAF704F7290A1451ACFD9 /* ToolbarButton.swift */,
+				BBFB42FB2610A503EEAF14A9 /* ToolbarGlass.swift */,
 				1F91E95ACDB85BCA7D3E4BB8 /* ToolbarGlyph.swift */,
 				05E4C60D8B1C2CDF2CE9F172 /* ToolbarLayout.swift */,
 			);
@@ -1091,6 +1094,7 @@
 				49EE98B24995A91529FE2079 /* ToolbarAction.swift in Sources */,
 				109FACE1CD1E293184674E97 /* ToolbarButton.swift in Sources */,
 				26CD4B6363B219B5A67F2F4F /* ToolbarContrastSelfTest.swift in Sources */,
+				F8B3E156BBF662F6322CCE0C /* ToolbarGlass.swift in Sources */,
 				86B2C161C28AFDA06D1EA119 /* ToolbarGlyph.swift in Sources */,
 				6D680BD134369AFE688A76F6 /* ToolbarLayout.swift in Sources */,
 				F3D19F066CCDCABE4CFC288B /* ToolbarOcclusionSelfTest.swift in Sources */,

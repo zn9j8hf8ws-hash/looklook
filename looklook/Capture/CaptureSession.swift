@@ -1166,7 +1166,21 @@ final class CaptureSession {
         }
         let size = panel.frame.size
         placeStylePanel(panel, size: size, anchor: anchorFrame)
+
+        // 进场：从工具条一侧轻轻滑出 + 渐显，别硬生生"啪"地出现
+        let finalFrame = panel.frame
+        let towardToolbar: CGFloat = (toolbar?.frame.midY ?? finalFrame.midY) > finalFrame.midY ? 8 : -8
+        var startFrame = finalFrame
+        startFrame.origin.y += towardToolbar
+        panel.setFrame(startFrame, display: false)
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.18
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(finalFrame, display: true)
+        }
         stylePanel = panel
     }
 

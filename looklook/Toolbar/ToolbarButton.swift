@@ -62,9 +62,8 @@ final class ToolbarButton: NSButton {
         alphaValue = 1
 
         if isActiveTool {
-            // 选中项用浅灰底 + 墨色图标（2026-12-06 参考图）：蓝色只留给选区与主按钮，
-            // 工具条上再出现一块蓝会和画面内容抢注意力
-            layer.backgroundColor = Theme.Palette.toolbarActiveFill.cgColor
+            // 选中底由工具条上那块滑动的胶囊负责，按钮本身保持透明，避免两层灰叠出色差
+            layer.backgroundColor = NSColor.clear.cgColor
             contentTintColor = Theme.Palette.textPrimary
         } else if pressing {
             layer.backgroundColor = Theme.Palette.textPrimary

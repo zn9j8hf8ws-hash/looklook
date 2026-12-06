@@ -55,4 +55,29 @@ final class ToolbarActionTests: XCTestCase {
         XCTAssertEqual(Theme.toolbarSymbolWeight, .medium)
         XCTAssertEqual(Theme.toolbarSymbolScale, 19.0 / 28.0, accuracy: 0.0001)
     }
+
+    @MainActor
+    func testGlassChromeUsesOneRoundedVisualEffect() {
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 54))
+        container.wantsLayer = true
+        ToolbarChrome.addBackground(to: container, size: container.frame.size, backdrop: .popover)
+        let glass = container.subviews.compactMap { $0 as? ToolbarGlassView }
+        XCTAssertEqual(glass.count, 1, "背景只该有一层玻璃，叠两层会发灰")
+        XCTAssertEqual(glass.first?.layer?.cornerRadius, Theme.Metrics.barRadius)
+        XCTAssertEqual(glass.first?.layer?.masksToBounds, true)
+        let effects = glass.first?.subviews.compactMap { $0 as? NSVisualEffectView } ?? []
+        XCTAssertEqual(effects.count, 1)
+        XCTAssertEqual(effects.first?.blendingMode, .behindWindow)
+    }
+
+    @MainActor
+    func testActiveButtonLeavesFillToSlidingHighlight() {
+        // 按钮自己再填一层灰，会和滑动胶囊叠出深一块浅一块
+        let button = ToolbarButton()
+        button.wantsLayer = true
+        button.isActiveTool = true
+        XCTAssertEqual(button.layer?.backgroundColor, NSColor.clear.cgColor)
+        button.isActiveTool = false
+        XCTAssertEqual(button.layer?.backgroundColor, NSColor.clear.cgColor)
+    }
 }

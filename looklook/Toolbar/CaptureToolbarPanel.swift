@@ -44,6 +44,8 @@ final class CaptureToolbarPanel: NSPanel {
     private var buttons: [ToolbarAction: ToolbarButton] = [:]
     private let selector = ToolSelectorButton()
     private let stack = NSStackView()
+    /// 当前工具的浅灰底：整块一个视图，切换时在按钮之间滑动，而不是每个按钮各闪一下
+    private let highlight = NSView()
     private var container: NSView?
 
     var onAction: ((ToolbarAction) -> Void)?
@@ -107,6 +109,12 @@ final class CaptureToolbarPanel: NSPanel {
         stack.spacing = Self.itemSpacing
         stack.edgeInsets = NSEdgeInsets(top: 0, left: Self.padding, bottom: 0, right: Self.padding)
         stack.translatesAutoresizingMaskIntoConstraints = false
+
+        highlight.wantsLayer = true
+        highlight.layer?.cornerRadius = Theme.Metrics.barButtonRadius
+        highlight.layer?.backgroundColor = Theme.Palette.toolbarActiveFill.cgColor
+        highlight.alphaValue = 0
+        container.addSubview(highlight)
 
         stack.addArrangedSubview(selector)
         selector.target = self
@@ -284,12 +292,70 @@ final class CaptureToolbarPanel: NSPanel {
     /// 当前工具高亮：第一行只高亮 4 个内联工具；其它工具体现在左侧选择块上
     func updateActiveAction(_ action: ToolbarAction?) {
         currentToolAction = action
-        // 选择块固定是「选择工具」，当前工具改为在内联图标上高亮
+        // 高亮由整块胶囊表达，按钮自己不再填色，否则会看到"两块灰"错位
         for (item, button) in buttons {
             // 长截图/录屏/贴图/保存是一次性动作：点完就执行，不能留成"正在使用"
             button.isActiveTool = item.isToolLike && item == action
         }
-        selector.isActive = (action == .select)
+        selector.isActive = false
+        container?.layoutSubtreeIfNeeded()
+        if !positionHighlight(animated: true) {
+            // 面板刚建、还没布局时拿不到 frame：下一轮主线程再摆一次
+            DispatchQueue.main.async { [weak self] in
+                self?.container?.layoutSubtreeIfNeeded()
+                _ = self?.positionHighlight(animated: false)
+            }
+        }
+    }
+
+    /// 把胶囊移到当前工具下面。返回 false 表示这一轮拿不到有效 frame。
+    @discardableResult
+    private func positionHighlight(animated: Bool) -> Bool {
+        guard let container else { return false }
+        var target: NSView?
+        if let action = currentToolAction {
+            target = action == .select ? selector : buttons[action]
+        }
+        guard let target, !target.frame.isEmpty else {
+            if highlight.alphaValue != 0 {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.16
+                    highlight.animator().alphaValue = 0
+                }
+            }
+            return false
+        }
+
+        let rect = container.convert(target.bounds, from: target)
+        if rect.width < 1 || rect.height < 1 { return false }
+        highlight.isHidden = false
+        if highlight.alphaValue < 1 {
+            highlight.frame = rect
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                highlight.animator().alphaValue = 1
+            }
+            return true
+        }
+        if abs(highlight.frame.minX - rect.minX) < 0.5,
+           abs(highlight.frame.width - rect.width) < 0.5 { return true }
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.26
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                highlight.animator().frame = rect
+            }
+            // 落位时轻轻"吸"一下：只有 6% 的缩放，不弹跳，多了就成玩具
+            let pulse = CABasicAnimation(keyPath: "transform.scale")
+            pulse.fromValue = 0.94
+            pulse.toValue = 1
+            pulse.duration = 0.26
+            pulse.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+            highlight.layer?.add(pulse, forKey: "pulse")
+        } else {
+            highlight.frame = rect
+        }
+        return true
     }
 
     /// 按钮在屏幕坐标中的位置，供样式面板吸附
@@ -327,10 +393,9 @@ final class ToolSelectorButton: NSButton {
     }
 
     func refreshChrome() {
+        // 选中底交给工具条上的滑动胶囊，这里永远透明
         layer?.cornerRadius = Theme.Metrics.barButtonRadius
-        layer?.backgroundColor = isActive
-            ? Theme.Palette.toolbarActiveFill.cgColor
-            : NSColor.clear.cgColor
+        layer?.backgroundColor = NSColor.clear.cgColor
         contentTintColor = Theme.Palette.textPrimary
     }
 
@@ -346,19 +411,11 @@ enum ToolbarChrome {
                               backdrop: CaptureToolbarPanel.Backdrop) {
         switch backdrop {
         case .hud, .popover:
-            let effect = NSVisualEffectView(frame: CGRect(origin: .zero, size: size))
-            effect.material = backdrop == .hud ? .hudWindow : .popover
-            effect.blendingMode = .behindWindow
-            effect.state = .active
-            effect.autoresizingMask = [.width, .height]
-            container.addSubview(effect)
-
-            // 罩一层浅色纱：参考图是接近白的半透明，纯毛玻璃会偏灰
-            let tint = NSView(frame: CGRect(origin: .zero, size: size))
-            tint.wantsLayer = true
-            tint.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
-            tint.autoresizingMask = [.width, .height]
-            container.addSubview(tint)
+            let glass = ToolbarGlassView(frame: CGRect(origin: .zero, size: size),
+                                         radius: Theme.Metrics.barRadius,
+                                         material: backdrop == .hud ? .hudWindow : .popover)
+            glass.autoresizingMask = [.width, .height]
+            container.addSubview(glass)
         case .elevated:
             container.layer?.backgroundColor = Theme.Palette.elevated.cgColor
             container.layer?.borderWidth = 0
