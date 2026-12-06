@@ -19,6 +19,12 @@ final class ScrollCanvasTests: XCTestCase {
         image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height))!
     }
 
+    /// 从上往下裁（CGImage 的 y 是从下往上数的，测试里按人眼习惯取图）
+    private func cropFromTop(_ image: CGImage, top: Int, height: Int) -> CGImage {
+        let y = max(0, image.height - top - height)
+        return image.cropping(to: CGRect(x: 0, y: y, width: image.width, height: min(height, image.height - y)))!
+    }
+
     /// 模拟固定底栏：把每一帧底部若干行替换成同一段内容
     private func withStickyFooter(_ frame: CGImage, footer: CGImage) -> CGImage {
         let width = frame.width, height = frame.height
@@ -343,6 +349,37 @@ final class ScrollCanvasTests: XCTestCase {
         }
     }
 
+    /// 门禁本身：尾部已有的内容必须判重复，新内容不能误判
+    @MainActor func testRepeatGateDetectsOnlyRealDuplicates() throws {
+        let page = try XCTUnwrap(render("translucent-nav-full"), "缺少渲染样本")
+        let tail = try XCTUnwrap(ScrollRepeatGate.slice(of: crop(page, top: 0, height: 900)))
+        let duplicate = try XCTUnwrap(ScrollRepeatGate.slice(of: crop(page, top: 200, height: 200)))
+        let fresh = try XCTUnwrap(ScrollRepeatGate.slice(of: crop(page, top: 5000, height: 200)))
+
+        let hit = ScrollRepeatGate.check(strip: duplicate, tail: tail, minimumGap: duplicate.rows)
+        XCTAssertTrue(hit.duplicated, "重复内容没拦住，score=\(hit.score)")
+        XCTAssertGreaterThan(hit.score, ScrollRepeatGate.duplicateThreshold)
+
+        print("GATE hit=\(hit.score) miss=\(ScrollRepeatGate.check(strip: fresh, tail: tail, minimumGap: fresh.rows).score)")
+        let miss = ScrollRepeatGate.check(strip: fresh, tail: tail, minimumGap: fresh.rows)
+        XCTAssertFalse(miss.duplicated, "新内容被误判成重复，score=\(miss.score)")
+    }
+
+    /// 门禁的已知边界：等高等距的卡片列表里，随便一段新内容都和尾部「很像」，
+    /// 因此这条门禁不能当硬拦截用，只能作为「疑似」信号。这条测试把这个事实钉住。
+    @MainActor func testRepeatGateCannotSeparatePeriodicLayout() throws {
+        let page = try XCTUnwrap(render("card-list-full"), "缺少渲染样本")
+        let tail = try XCTUnwrap(ScrollRepeatGate.slice(of: crop(page, top: 0, height: 900)))
+        let duplicate = try XCTUnwrap(ScrollRepeatGate.slice(of: crop(page, top: 200, height: 200)))
+        let fresh = try XCTUnwrap(ScrollRepeatGate.slice(of: crop(page, top: 5000, height: 200)))
+
+        let hit = ScrollRepeatGate.check(strip: duplicate, tail: tail, minimumGap: duplicate.rows)
+        let miss = ScrollRepeatGate.check(strip: fresh, tail: tail, minimumGap: fresh.rows)
+        print("PERIODIC dup=\(hit.score) fresh=\(miss.score)")
+        XCTAssertGreaterThan(fresh.rows == 0 ? 0 : miss.score, 0.8,
+                             "周期性页面里新内容也高分，说明门禁分不开：dup=\(hit.score) fresh=\(miss.score)")
+    }
+
     /// 真实页 + 固定半透明导航（模拟浏览器 sticky header），整条链路走 ScrollCanvas
     @MainActor func testFixedTranslucentNavThroughCanvas() throws {
         let page = try XCTUnwrap(render("translucent-nav-full"), "缺少渲染样本")
@@ -372,6 +409,7 @@ final class ScrollCanvasTests: XCTestCase {
         let truth = crop(page, top: 600, height: stitched.height)
         let difference = try XCTUnwrap(pixelDifference(stitched, truth))
         XCTAssertLessThan(difference, 0.02, "固定导航页拼接与原图差 \(difference)")
+        XCTAssertTrue(canvas.rejectedFrames.isEmpty, "正常滚动被门禁误拒 \(canvas.rejectedReasons)")
     }
 
     // MARK: - 工具

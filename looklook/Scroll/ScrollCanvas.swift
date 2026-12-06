@@ -45,6 +45,13 @@ final class ScrollCanvas {
     private(set) var hasUnmatchedFrame = false
     /// 上一帧认可的偏移，用于周期性内容下的运动连续性判断
     private var lastOffset: Int?
+    /// 被重复段门禁拒掉的原始帧（最多留 4 张，方便事后分析；不参与拼接）
+    /// 重复段门禁开关，见 ScrollRepeatGate 里的实测数据
+    static var repeatGateEnabled = false
+
+    private(set) var rejectedFrames: [CGImage] = []
+    /// 每次拒绝的原因摘要：候选位移、追加高度、当前拼接位置
+    private(set) var rejectedReasons: [String] = []
 
     private var previous: CGImage?
     private var position = 0
@@ -173,6 +180,19 @@ final class ScrollCanvas {
         // 上次追加的尾巴在视口上半部分时，允许重画（异步内容可能刚画好）
         let refresh = growth >= 0 && lastAppendHeight + growth <= visibleHeight / 2 ? lastAppendHeight : 0
 
+        // 重复段门禁：追加之前先查这条新内容是不是尾部已经有。
+        // 默认关闭：实测等距卡片页里「新内容」同样拿到 0.818，任何阈值都会把正常滚动拦掉，
+        // 取舍待定，先只保留实现和记录。
+        if Self.repeatGateEnabled, growth > 0, duplicateOfTail(frame: frame, growth: growth) {
+            rejectedFrames.append(frame)
+            if rejectedFrames.count > 4 { rejectedFrames.removeFirst() }
+            rejectedReasons.append("duplicate strip offset=\(estimate.offset) growth=\(growth) pos=\(position)")
+            if rejectedReasons.count > 16 { rejectedReasons.removeFirst() }
+            Log.scroll.info("repeat gate rejected: offset=\(estimate.offset, privacy: .public) growth=\(growth, privacy: .public) pos=\(self.position, privacy: .public)")
+            hasUnmatchedFrame = true
+            return false
+        }
+
         if growth > 0 || refresh > 0 {
             guard appendSegment(from: frame, growth: growth, replacing: refresh) else {
                 hasUnmatchedFrame = true
@@ -261,7 +281,52 @@ final class ScrollCanvas {
         return context.makeImage()
     }
 
+    // MARK: - 重复段门禁
+
+    /// 把即将追加的条带（底部 `growth` 行）和已经拼好的尾部逐行比一遍。
+    /// 尾部取最近几段的缩略图；命中区域必须离接缝至少一个条带距离，避免把正常重叠当成重复。
+    private func duplicateOfTail(frame: CGImage, growth: Int) -> Bool {
+        let stripBottom = frame.height - footerTrim
+        guard growth > 0, growth < stripBottom,
+              let stripImage = frame.cropping(to: CGRect(x: 0, y: stripBottom - growth,
+                                                         width: frame.width, height: growth)),
+              let strip = ScrollRepeatGate.slice(of: stripImage),
+              let tail = tailSlice() else { return false }
+        let verdict = ScrollRepeatGate.check(strip: strip, tail: tail, minimumGap: strip.rows)
+        guard verdict.duplicated else { return false }
+        Log.scroll.info("repeat gate hit: score=\(verdict.score, privacy: .public) tailStart=\(verdict.tailStart, privacy: .public) rows=\(verdict.rows, privacy: .public)")
+        return true
+    }
+
+    /// 最近几段拼成一条 96 宽的灰度切片
+    private func tailSlice() -> ScrollRepeatGate.Slice? {
+        let recent: [(CGImage, Int)] = segments.suffix(6).compactMap { segment -> (CGImage, Int)? in
+            guard let preview = segment.preview ?? segment.image.flatMap(Self.preview(of:)) else { return nil }
+            return (preview, segment.height)
+        }
+        guard !recent.isEmpty else { return nil }
+        let width = Self.previewWidth
+        let rows = recent.reduce(0) { $0 + max(1, $1.1) }
+        guard rows > 8 else { return nil }
+        guard let context = CGContext(data: nil, width: width, height: rows, bitsPerComponent: 8,
+                                      bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        context.interpolationQuality = .low
+        var drawn = 0
+        for (preview, _) in recent.reversed() {
+            let h = max(1, Int((Double(preview.height) * Double(width) / Double(preview.width)).rounded()))
+            context.draw(preview, in: CGRect(x: 0, y: rows - drawn - h, width: width, height: h))
+            drawn += h
+            if drawn >= rows { break }
+        }
+        guard let data = context.data else { return nil }
+        let bytes = Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: width * rows))
+        return ScrollRepeatGate.Slice(bytes: bytes, rows: rows, width: width)
+    }
+
     // MARK: - 条带
+
+    private static var previewWidth: Int { 96 }
 
     private static func segment(image: CGImage) -> Segment {
         Segment(image: image, preview: preview(of: image), file: nil, width: image.width, top: 0,
