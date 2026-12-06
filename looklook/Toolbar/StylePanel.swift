@@ -5,6 +5,8 @@ import AppKit
 final class StylePanel: NSPanel {
 
     var onChange: ((AnnotationStyle) -> Void)?
+    /// 点吸管：交给会话进屏幕取色模式，取到的颜色回灌 applyPickedColor
+    var onPickColor: (() -> Void)?
 
     private let tool: AnnotationTool
     private var style: AnnotationStyle
@@ -159,6 +161,7 @@ final class StylePanel: NSPanel {
         root.addArrangedSubview(makePrimaryRow())
         root.addArrangedSubview(makeBarSeparator())
         root.addArrangedSubview(makeColorArea())
+        root.addArrangedSubview(makeEyedropperButton())
         root.addArrangedSubview(makeMoreButton())
 
         root.layoutSubtreeIfNeeded()
@@ -346,6 +349,39 @@ final class StylePanel: NSPanel {
         stack.addArrangedSubview(row)
         stack.setContentHuggingPriority(.init(1), for: .horizontal)
         return stack
+    }
+
+    /// 吸管：颜色区右边一个图标按钮，和「更多」同规格
+    private func makeEyedropperButton() -> NSButton {
+        let picker = NSButton()
+        picker.title = ""
+        picker.isBordered = false
+        picker.wantsLayer = true
+        picker.layer?.cornerRadius = Theme.Metrics.barButtonRadius
+        picker.layer?.borderWidth = 1
+        picker.layer?.borderColor = Theme.Palette.border.cgColor
+        picker.image = NSImage(systemSymbolName: "eyedropper.halffull", accessibilityDescription: "取色")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .medium))
+        picker.contentTintColor = Theme.Palette.textPrimary
+        picker.imagePosition = .imageOnly
+        picker.toolTip = "从屏幕取色（Esc 退出）"
+        picker.translatesAutoresizingMaskIntoConstraints = false
+        picker.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        picker.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        picker.target = self
+        picker.action = #selector(pickColorTapped(_:))
+        return picker
+    }
+
+    @objc private func pickColorTapped(_ sender: NSButton) {
+        onPickColor?()
+    }
+
+    /// 取色结果回灌：更新当前色、刷新选中环，并按正常改样式路径通知会话
+    func applyPickedColor(_ color: RGBAColor) {
+        style.color = color
+        updateSwatchSelection()
+        applyChange()
     }
 
     private func makeMoreButton() -> NSButton {

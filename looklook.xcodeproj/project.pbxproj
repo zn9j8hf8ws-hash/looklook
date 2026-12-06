@@ -44,7 +44,6 @@
 		3185419A16EE51E7F6DCCE6A /* card-list.png in Resources */ = {isa = PBXBuildFile; fileRef = 68F41FEF273E9D54B04DCA72 /* card-list.png */; };
 		33453FAC948476E6BA8F1E4A /* HairlineBorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79DCF02DE490BF9064CF6E21 /* HairlineBorder.swift */; };
 		335F6451910616FAF4A580C7 /* GIFExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 176AC15AF225EB674A94AB31 /* GIFExportService.swift */; };
-		3439E792953237EACBB0B374 /* ColorLoupePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3A1569685B11E357A413ECA /* ColorLoupePanel.swift */; };
 		37D5EE4C62D8C8F99C8870D8 /* toolbar.png in Resources */ = {isa = PBXBuildFile; fileRef = 732CDB3E5FEAB25E1E07B300 /* toolbar.png */; };
 		3BAEDAC9CA0D493969C7B31F /* ScrollCapturePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00995B58055A8D979141F552 /* ScrollCapturePreview.swift */; };
 		3F2AC2ED0A29B0B3B9A5D2E9 /* ScrollSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F50CFEFCA455E801C351EFB8 /* ScrollSelfTest.swift */; };
@@ -354,7 +353,6 @@
 		DDD25FABD129D4A55DD9A4A6 /* fixed-sidebar.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "fixed-sidebar.png"; sourceTree = "<group>"; };
 		E0ED205D75E23988D0E4B855 /* style-rect.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "style-rect.png"; sourceTree = "<group>"; };
 		E34D7C2613385960751CE37F /* SettingsSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSelfTest.swift; sourceTree = "<group>"; };
-		E3A1569685B11E357A413ECA /* ColorLoupePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorLoupePanel.swift; sourceTree = "<group>"; };
 		E4A2DD6A8CEA7010E9C5F9B1 /* LongShotPinFit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotPinFit.swift; sourceTree = "<group>"; };
 		E76A3E7DDB89315D5C658FD0 /* OCRReflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRReflowTests.swift; sourceTree = "<group>"; };
 		ED67F5DD43CD4638DDBF3F75 /* OCRProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRProvider.swift; sourceTree = "<group>"; };
@@ -560,7 +558,6 @@
 			children = (
 				F0B44401488FB46767B3CD8B /* CaptureController.swift */,
 				C8F91B86B7E3CBF65D924837 /* CaptureSession.swift */,
-				E3A1569685B11E357A413ECA /* ColorLoupePanel.swift */,
 				36DE37FE6437FDD60BCAB5DF /* CompositeComposer.swift */,
 				020BA6D8BBEA6638B39A19DB /* ScreenCapturer.swift */,
 				737D7753CD74F6350C30A6BE /* ScreenGeometry.swift */,
@@ -933,7 +930,6 @@
 				1F0BD8E9F674A3169C89E1F2 /* ClickHighlight.swift in Sources */,
 				63676EB32763D5719B3CEFE4 /* ClickMonitor.swift in Sources */,
 				B4D67D5CFDE78277281A6039 /* ClipboardService.swift in Sources */,
-				3439E792953237EACBB0B374 /* ColorLoupePanel.swift in Sources */,
 				22F2BE7CEC5900E607366881 /* ColorSampler.swift in Sources */,
 				FC2CC34A74F4A24B50C09F54 /* CompositeComposer.swift in Sources */,
 				2C041CF287FE919AFEBD4B3A /* ExportHUD.swift in Sources */,

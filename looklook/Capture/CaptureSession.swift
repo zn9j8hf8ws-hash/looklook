@@ -77,7 +77,6 @@ final class CaptureSession {
     private(set) var ocrMode: OCRInteractionMode = .normal
     /// 取色模式：只读画布像素、写剪贴板，不改任何标注对象
     private(set) var colorPickMode = false
-    private var colorLoupe: ColorLoupePanel?
     private let recentColors = RecentColors()
     /// ocrResult 对应的选区；选区一变就作废，绝不能把旧结果套到新区域上
     private var ocrResultRect: CGRect?
@@ -192,8 +191,6 @@ final class CaptureSession {
         hideStylePanel()
         hideToolbar()
         colorPickMode = false
-        colorLoupe?.orderOut(nil)
-        colorLoupe = nil
         for window in overlayWindows {
             window.orderOut(nil)
             window.contentView = nil
@@ -700,16 +697,16 @@ final class CaptureSession {
     // MARK: - 取色
 
     private func toggleColorPick() {
-        if colorPickMode { leaveColorPick() } else { enterColorPick() }
+        if colorPickMode { leaveColorPick() } else { beginColorPick() }
     }
 
-    private func enterColorPick() {
+    /// 从工具条或样式面板的吸管进来。面板不关：取完色还要接着调粗细
+    func beginColorPick() {
         guard selection != nil else { return }
         colorPickMode = true
         toolbar?.updateActiveAction(.colorPick)
-        hideStylePanel()
         for window in overlayWindows {
-            if let view = window.contentView { window.invalidateCursorRects(for: view) }
+            if let view = window.contentView as? SelectionOverlayView { view.clearColorPick() }
         }
         let mouse = geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation)
         updateColorLoupe(at: mouse)
@@ -718,10 +715,8 @@ final class CaptureSession {
     private func leaveColorPick() {
         guard colorPickMode else { return }
         colorPickMode = false
-        colorLoupe?.orderOut(nil)
-        colorLoupe = nil
         for window in overlayWindows {
-            if let view = window.contentView { window.invalidateCursorRects(for: view) }
+            if let view = window.contentView as? SelectionOverlayView { view.clearColorPick() }
         }
         refreshToolbarState()
     }
@@ -733,29 +728,32 @@ final class CaptureSession {
         return nil
     }
 
+    /// 放大镜画在遮罩视图自己身上（同一层，不会被蒙层盖住）
     private func updateColorLoupe(at quartz: CGPoint) {
         guard colorPickMode else { return }
         let appKit = geometry.appKitPoint(fromQuartz: quartz)
-        guard let view = overlayView(containingAppKit: appKit),
-              let sample = view.colorPickSample(atScreen: appKit, size: ColorLoupePanel.patchSide) else {
-            colorLoupe?.orderOut(nil)
-            return
+        for window in overlayWindows {
+            guard let view = window.contentView as? SelectionOverlayView else { continue }
+            if window.frame.contains(appKit) {
+                view.updateColorPick(atScreen: appKit)
+            } else {
+                view.clearColorPick()
+            }
         }
-        let panel = colorLoupe ?? ColorLoupePanel()
-        colorLoupe = panel
-        panel.update(patch: sample.patch, color: sample.color, near: appKit)
     }
 
-    /// 一次取色：写剪贴板 + 进"最近使用"，当前是标注工具就顺手换成这个颜色（取完能直接画）
+    /// 一次取色：写剪贴板 + 进"最近使用"，并作为当前工具的颜色（面板开着就回灌面板）
     private func pickColor(at quartz: CGPoint) {
         let appKit = geometry.appKitPoint(fromQuartz: quartz)
         guard let view = overlayView(containingAppKit: appKit),
-              let sample = view.colorPickSample(atScreen: appKit, size: ColorLoupePanel.patchSide) else { return }
+              let sample = view.colorPickSample(atScreen: appKit, size: SelectionOverlayView.loupePatchSide) else { return }
         let hex = sample.color.hexString
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(hex, forType: .string)
         recentColors.remember(sample.color)
-        if currentTool != .select {
+        if let panel = stylePanel {
+            panel.applyPickedColor(sample.color)
+        } else if currentTool != .select {
             var style = self.style(for: currentTool)
             style.color = sample.color
             updateStyle(style, for: currentTool)
@@ -1055,6 +1053,7 @@ final class CaptureSession {
         }
         unified = max(toolbar?.frame.width ?? 0, panel.nativeWidth)
         toolbar?.setBarWidth(unified)
+        panel.onPickColor = { [weak self] in self?.beginColorPick() }
         panel.onChange = { [weak self] newStyle in
             guard let self else { return }
             if let id = targetObjectID {

@@ -14,6 +14,11 @@ final class SelectionOverlayView: NSView {
     /// 当前铺着的文字选择层（右键菜单要转发给它）
     private(set) weak var installedOCROverlay: NSView?
     private var cachedBackground: NSImage?
+    /// 取色放大镜的状态：像素块 + 中心色 + 光标在视图里的位置。
+    /// 画在本视图里而不是另开窗口——遮罩也是本视图画的，同一个视图不存在谁压谁的问题。
+    private var colorPickState: (patch: ColorSampler.Patch, color: RGBAColor, point: CGPoint)?
+    static let loupeMagnification: CGFloat = 8
+    static let loupePatchSide = 15
     private var textEditor: AnnotationTextView?
     private var scrollStepConsumed = false
     private var scrollGate = ScrollStepGate()
@@ -285,6 +290,93 @@ final class SelectionOverlayView: NSView {
            !(object.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             drawEditingFrame(object)
         }
+
+        if let state = colorPickState {
+            drawColorLoupe(state)
+        }
+    }
+
+    /// 8× 放大镜：像素块 + 网格 + 中心像素描边 + HEX/RGB，跟随光标、贴边自动翻向
+    private func drawColorLoupe(_ state: (patch: ColorSampler.Patch, color: RGBAColor, point: CGPoint)) {
+        let side = CGFloat(Self.loupePatchSide) * Self.loupeMagnification
+        let width = side + 16
+        let height = side + 50
+        var origin = CGPoint(x: state.point.x + 18, y: state.point.y + 18)
+        if origin.x + width > bounds.maxX { origin.x = state.point.x - width - 18 }
+        if origin.y + height > bounds.maxY { origin.y = state.point.y - height - 18 }
+        origin.x = min(max(origin.x, bounds.minX + 4), bounds.maxX - width - 4)
+        origin.y = min(max(origin.y, bounds.minY + 4), bounds.maxY - height - 4)
+        let panelRect = CGRect(origin: origin, size: CGSize(width: width, height: height))
+        let clipRect = panelRect.intersection(bounds)
+        guard !clipRect.isEmpty else { return }
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(roundedRect: clipRect, xRadius: 10, yRadius: 10).addClip()
+        NSColor(white: 0.08, alpha: 0.96).setFill()
+        clipRect.fill()
+
+        let patchRect = CGRect(x: panelRect.minX + 8, y: panelRect.maxY - 8 - side, width: side, height: side)
+        let cell = side / CGFloat(Self.loupePatchSide)
+        for row in 0..<state.patch.height {
+            for column in 0..<state.patch.width {
+                guard let color = state.patch.color(dx: column, dy: row) else { continue }
+                NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1).setFill()
+                // 图像第 0 行在最上面，视图坐标 y 向上，所以从顶往下排
+                CGRect(x: patchRect.minX + CGFloat(column) * cell,
+                       y: patchRect.maxY - CGFloat(row + 1) * cell,
+                       width: cell, height: cell).fill()
+            }
+        }
+
+        NSColor(white: 0, alpha: 0.20).setStroke()
+        let grid = NSBezierPath()
+        for index in 0...Self.loupePatchSide {
+            let x = patchRect.minX + CGFloat(index) * cell
+            grid.move(to: CGPoint(x: x, y: patchRect.minY))
+            grid.line(to: CGPoint(x: x, y: patchRect.maxY))
+            let y = patchRect.minY + CGFloat(index) * cell
+            grid.move(to: CGPoint(x: patchRect.minX, y: y))
+            grid.line(to: CGPoint(x: patchRect.maxX, y: y))
+        }
+        grid.lineWidth = 0.5
+        grid.stroke()
+
+        let centerRow = 1 + (state.patch.height - 1) / 2
+        let centerColumn = 1 + (state.patch.width - 1) / 2
+        let centerRect = CGRect(x: patchRect.minX + CGFloat(centerColumn - 1) * cell,
+                                y: patchRect.maxY - CGFloat(centerRow) * cell,
+                                width: cell, height: cell).insetBy(dx: 0.75, dy: 0.75)
+        NSColor.black.setStroke()
+        let outer = NSBezierPath(rect: centerRect.insetBy(dx: -1, dy: -1))
+        outer.lineWidth = 2
+        outer.stroke()
+        NSColor.white.setStroke()
+        let inner = NSBezierPath(rect: centerRect)
+        inner.lineWidth = 1.5
+        inner.stroke()
+
+        // 读数区在像素块下方
+        let color = state.color
+        let swatch = CGRect(x: patchRect.minX, y: panelRect.minY + 8, width: 16, height: 16)
+        NSColor(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1).setFill()
+        NSBezierPath(roundedRect: swatch, xRadius: 3, yRadius: 3).fill()
+        NSColor(white: 1, alpha: 0.3).setStroke()
+        let border = NSBezierPath(roundedRect: swatch, xRadius: 3, yRadius: 3)
+        border.lineWidth = 1
+        border.stroke()
+
+        let hexRect = CGRect(x: swatch.maxX + 6, y: swatch.maxY - 14, width: width - 34, height: 16)
+        (color.hexString as NSString).draw(in: hexRect, withAttributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ])
+        let rgbText = "R\(Int((color.red * 255).rounded())) G\(Int((color.green * 255).rounded())) B\(Int((color.blue * 255).rounded()))"
+        (rgbText as NSString).draw(in: CGRect(x: swatch.maxX + 6, y: swatch.maxY - 30, width: width - 34, height: 14),
+                                   withAttributes: [
+                                       .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular),
+                                       .foregroundColor: NSColor(white: 1, alpha: 0.65)
+                                   ])
     }
 
     /// 编辑中的文字：细蓝框 + 四角小方点 + 旋转柄，框子随文字尺寸走
@@ -602,7 +694,7 @@ final class SelectionOverlayView: NSView {
 
     /// 把屏幕坐标（AppKit 底左原点）映射回这一屏截图的像素，取一块邻域。
     /// 像素坐标唯一真值就在这张图里，不经过选区、不经过 Retina 倍率推算。
-    func colorPickSample(atScreen point: CGPoint, size: Int) -> (patch: ColorSampler.Patch, color: RGBAColor)? {
+    func colorPickSample(atScreen point: CGPoint, size: Int) -> (patch: ColorSampler.Patch, color: RGBAColor, local: CGPoint)? {
         guard let window,
               let image = cachedBackground?.cgImage(forProposedRect: nil, context: nil, hints: nil),
               bounds.width > 0, bounds.height > 0 else { return nil }
@@ -613,7 +705,23 @@ final class SelectionOverlayView: NSView {
         let py = Int(((bounds.maxY - local.y) * scale).rounded(.down))
         guard let patch = ColorSampler.patch(image, centerX: px, centerY: py, size: size),
               let color = patch.color(dx: px - patch.originX, dy: py - patch.originY) else { return nil }
-        return (patch, color)
+        return (patch, color, local)
+    }
+
+    /// 光标移动时刷新放大镜（会话在取色模式下每帧调）
+    func updateColorPick(atScreen point: CGPoint) {
+        guard let sample = colorPickSample(atScreen: point, size: Self.loupePatchSide) else {
+            clearColorPick()
+            return
+        }
+        colorPickState = (sample.patch, sample.color, sample.local)
+        setNeedsDisplay(bounds)
+    }
+
+    func clearColorPick() {
+        guard colorPickState != nil else { return }
+        colorPickState = nil
+        setNeedsDisplay(bounds)
     }
 
     // MARK: - 事件
