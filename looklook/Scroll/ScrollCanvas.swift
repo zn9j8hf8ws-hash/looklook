@@ -78,6 +78,7 @@ final class ScrollCanvas {
     private(set) var rightFixedColumns = 0
     /// 静态边带只量一次：固定栏特征在一次会话里基本不变，不必每帧都算
     private var bandAttempts = 0
+    private var frameIndex = 0
     /// 画布底部那条固定栏是否已经裁掉（只能裁一次，否则会一路往上啃内容）
     private var footerSettled = false
     /// 上一次的「内容区」帧：估算是拿它和当前帧的内容区比的
@@ -146,9 +147,16 @@ final class ScrollCanvas {
             start(with: frame, scale: scale)
             return true
         }
+        dumpIfRequested(frame)
+        // 页面到底还在滚（惯性、触控板回弹）：前后两帧基本一模一样，再贴就是复制最后一段。
+        // 实测就是这么坏的——底栏和它的上方留白被一遍遍拼进长图。
+        if let diff = Self.meanLumaDiff(anchor, frame), diff < 0.8 {
+            return true
+        }
         // 静态边带：先量再估。顺序反过来会死锁——半屏大的固定表头会把偏移直接拽成 0（甚至判不出置信），
-        // 于是永远走不到「量边带」这一步。没有边带时最多试 3 帧（约 0.2 秒）就停止测量。
-        if leadingTrim == 0, footerTrim == 0, bandAttempts < 3 {
+        // 于是永远走不到「量边带」这一步。没有边带时最多试 12 帧（约 0.8 秒）就停止测量：
+        // 只试 3 帧时，恰好压着底栏的临时浮层（悬停提示、工具条）会让整条底栏量不出来。
+        if leadingTrim == 0, footerTrim == 0, bandAttempts < 12 {
             bandAttempts += 1
             let insets = ScrollEdgeBands.insets(previous: anchor, next: frame)
             if insets.trailing >= 8, insets.trailing < frame.height / 3 {
@@ -424,6 +432,42 @@ final class ScrollCanvas {
         composedCache = nil
         spillIfNeeded()
         return true
+    }
+
+    /// 调试用：`LOOKLOOK_SCROLL_DUMP=<目录>` 启动时把每一帧落盘，出问题可以离线回放。
+    private func dumpIfRequested(_ frame: CGImage) {
+        guard let dir = ProcessInfo.processInfo.environment["LOOKLOOK_SCROLL_DUMP"], !dir.isEmpty else { return }
+        frameIndex += 1
+        let url = URL(fileURLWithPath: dir).appendingPathComponent(String(format: "frame-%03d.png", frameIndex))
+        let rep = NSBitmapImageRep(cgImage: frame)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try? data.write(to: url)
+    }
+
+    /// 两帧缩到 64×64 灰度后的平均亮度差；用来判「这一帧其实没动」
+    private static func meanLumaDiff(_ a: CGImage, _ b: CGImage) -> Double? {
+        guard a.width == b.width, a.height == b.height else { return nil }
+        let side = 64
+        let space = CGColorSpaceCreateDeviceGray()
+        func sample(_ image: CGImage) -> [UInt8]? {
+            var data = [UInt8](repeating: 0, count: side * side)
+            let ok = data.withUnsafeMutableBytes { buffer -> Bool in
+                guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                                              bitsPerComponent: 8, bytesPerRow: side, space: space,
+                                              bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+                context.interpolationQuality = .low
+                context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+                return true
+            }
+            return ok ? data : nil
+        }
+        guard let left = sample(a), let right = sample(b) else { return nil }
+        var sum = 0
+        for index in 0..<(side * side) {
+            sum += abs(Int(left[index]) - Int(right[index]))
+        }
+        return Double(sum) / Double(side * side)
     }
 
     /// 只保留内容区宽度（去掉左右固定侧栏的列带）。用于验证与估偏移，不用于落图。
