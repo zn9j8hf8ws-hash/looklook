@@ -114,6 +114,10 @@
 | 二进制内 selftest 字符串 | 16 处 | **0 处** | 清零 |
 | 单元测试 | — | 199 项 0 失败 | PASS |
 | SelfTest 构建自检 | — | `--selftest-annotate` PASS | PASS |
+| `.app` 体积 | — | 2.3 MB | — |
+| 启动到可执行入口（`--version`，5 次） | — | 0.01 s | 非首窗冷启动，仅作代理指标 |
+
+装机身份：`0.4.0 (109) @<头提交>`，构建时间见 `--version` 输出。
 
 实现方式：
 
@@ -194,6 +198,7 @@ python3 scripts/regression.py
 | 2026-12-06 | P0.5 | 新增 `SelfTest` 配置；Release 排除 `*SelfTest*.swift`；`--selftest-*` 入口包进 `#if SELFTEST` | 自检代码占 22%，不进正式包 | 否 |
 | 2026-12-06 | P0.5 | Release 显式写死剥离设置 | 新增配置后 Release 不再自动继承，体积反涨到 2.84MB | 否 |
 | 2026-12-06 | P0.5 | `scripts/build.sh` 增加 `--selftest` | 回归矩阵只能跑含自检的构建 | 否 |
+| 2026-12-06 | P0.5 | 构建并装机；确认装机包内 selftest 字符串为 0 | 交付可验证包 | 否（旧版已备份） |
 
 ---
 
