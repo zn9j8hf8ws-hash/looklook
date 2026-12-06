@@ -214,12 +214,12 @@ final class ScrollCanvas {
         let visibleHeight = frame.height - footerTrim
         let nextPosition = position + estimate.offset
         let growth = nextPosition + visibleHeight - height
-        // 重画尾巴只允许在"这一帧没有滚动"时做：异步内容（图片、懒加载）刚画好，
-        // 同一个位置重拍一张，把上次贴进去的那条换掉。
-        // 只要这一帧发生了位移，尾巴占的就不是当前帧底部那几行了——再按"帧底部"去重贴，
-        // 会把已有的内容又贴一遍（实测知乎页面上整段卡片重复就是这么来的）。
-        let refresh = estimate.offset == 0 && growth >= 0 && lastAppendHeight > 0
-            && lastAppendHeight + growth <= visibleHeight / 2 ? lastAppendHeight : 0
+        // 重画尾巴已停用（2026-12-06）。
+        // 它本来想解决"图片懒加载晚了，尾巴上是占位图"，但判定"这一帧没滚动"只能靠估算器，
+        // 估算器说 0、实际挪了几十像素时，它会把尾巴换成下一段内容，等后续帧再接上时同一段就出现两次
+        // （知乎 105 帧回放里，40 px 的行动条重复就是这么来的）。
+        // 代价是占位图不会被补画；比"整段重复"可接受。要恢复必须先有独立证据证明帧内容真的没动。
+        let refresh = 0
 
         // 重复段门禁：追加之前先查这条新内容是不是尾部已经有。
         // 默认关闭：实测等距卡片页里「新内容」同样拿到 0.818，任何阈值都会把正常滚动拦掉，
@@ -400,7 +400,9 @@ final class ScrollCanvas {
         if replacing > 0, !trimTail(rows: replacing) { return false }
         segments.append(Self.segment(image: copied))
         memoryBytes += Self.byteCount(copied)
-        height += growth
+        // 账目按"实际贴进去的行数"加：前面已裁掉 replacing 行，条带把 growth+replacing 行都贴了回来。
+        // 只加 growth 会每帧少算 replacing 行（实测重画尾巴时少 40 px，拼图里就多出一条重复带）。
+        height += stripHeight
         composedCache = nil
         spillIfNeeded()
         return true
