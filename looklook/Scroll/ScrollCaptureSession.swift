@@ -31,6 +31,8 @@ final class ScrollCaptureSession {
 
     /// 滚轮监听（长截图期间的先验来源）。全局监听需要"输入监控"授权，
     /// 拿不到权限时它只是不回调，拼接退化为纯图像判定，不会因此出错。
+    /// 收到过的滚轮事件数：为 0 说明全局监听没生效（多半是"输入监控"没授权）
+    private(set) var receivedScrollEvents = 0
     private var globalScrollMonitor: Any?
     private var localScrollMonitor: Any?
 
@@ -108,6 +110,7 @@ final class ScrollCaptureSession {
         // 向下滚内容上移，取负号让"预期位移"与画布的增长方向一致（正值 = 接在下方）
         let raw = -Double(event.scrollingDeltaY)
         let points = event.hasPreciseScrollingDeltas ? raw : raw * Self.lineScrollPoints
+        receivedScrollEvents += 1
         canvas.ingestWheel(points: points)
     }
 

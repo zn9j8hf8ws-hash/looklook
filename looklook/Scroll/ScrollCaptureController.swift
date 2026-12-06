@@ -52,9 +52,13 @@ final class ScrollCaptureController {
         session.onNotice = { [weak hud] message in hud?.show(text: message) }
         session.onStall = { [weak hud, weak session] stalled in
             guard stalled else { return }
-            hud?.flash(session?.hasScrolled == true
-                       ? "没接上：滚慢一点，别来回抖"
-                       : "页面好像没在滚 —— 把指针放到选区里再滚")
+            if session?.receivedScrollEvents == 0 {
+                hud?.flash("没收到滚轮事件：请到「系统设置 › 隐私与安全性 › 输入监控」勾选 LookLook")
+            } else {
+                hud?.flash(session?.hasScrolled == true
+                           ? "没接上：滚慢一点，别来回抖"
+                           : "页面好像没在滚 —— 把指针放到选区里再滚")
+            }
         }
         // 实时预览：贴在选区旁边，长图在这里一点点长出来
         let preview = ScrollCapturePreview()

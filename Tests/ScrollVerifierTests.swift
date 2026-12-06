@@ -55,6 +55,27 @@ final class ScrollVerifierTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(runs.count, 1)
     }
 
+    /// 从长图里取一屏，允许小数位移——模拟平滑滚动停在亚像素位置时的渲染
+    private func subpixelFrame(_ page: CGImage, top: Double, height: Int) -> CGImage {
+        let context = CGContext(data: nil, width: page.width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        context.interpolationQuality = .high
+        context.draw(page, in: CGRect(x: 0, y: CGFloat(height) + CGFloat(top) - CGFloat(page.height),
+                                      width: CGFloat(page.width), height: CGFloat(page.height)))
+        return context.makeImage()!
+    }
+
+    /// 亚像素帧：严格判据给不出位移，没有先验时必须拒判（不能靠模糊相似度硬拼）
+    func testSubpixelFrameNeedsPrior() throws {
+        let page = try render("translucent-nav-full")
+        let previous = subpixelFrame(page, top: 300, height: 700)
+        let current = subpixelFrame(page, top: 582.5, height: 700)
+        XCTAssertEqual(ScrollOffsetVerifier.resolve(current: current, previous: previous, expected: nil, maxOffset: 676), .none)
+        XCTAssertEqual(ScrollOffsetVerifier.resolve(current: current, previous: previous, expected: 283, maxOffset: 676),
+                       .verified(283), "有先验时应接受（亚像素取整到 283）")
+    }
+
     /// 性能：真机尺寸（2200×1964）单帧建计划 + 扫 300 个位移的耗时
     func testSweepCostAtRetinaSize() throws {
         let page = try render("translucent-nav-full")

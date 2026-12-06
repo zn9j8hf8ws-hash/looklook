@@ -23,6 +23,10 @@ enum ScrollOffsetVerifier {
     static let columnSamples = 64
     /// 判定残差：只统计"完全没动"的行时用的严格阈值
     static let unchangedSampleDifference = 6
+    /// 亚像素渲染时的放宽判据（仅用于先验候选位置）
+    static let relaxedSampleDifference = 128
+    static let relaxedMinimumInformativeRows = 8
+    static let relaxedMinimumMatchingRowFraction = 0.6
 
     /// 灰度平面。优先直接读 CGImage 的像素（屏幕截帧本来就是 32 位 BGRA），
     /// 逐点算灰度；只有格式不认识时才退回 CoreGraphics 灰度绘制。
@@ -189,6 +193,12 @@ enum ScrollOffsetVerifier {
 
     /// 在计划上查询某个位移（单位为平面像素）
     static func evidence(_ plan: Plan, offset: Int) -> Evidence? {
+        evidence(plan, offset: offset, sampleTolerance: maximumSampleDifference)
+    }
+
+    /// 放宽采样容差的证据统计。只用于"严格判据什么都没找到、但有滚轮先验"的那一档：
+    /// 页面在亚像素位置渲染时（平滑滚动中途抓帧）整行不再逐点相等，严格判据会全灭。
+    static func evidence(_ plan: Plan, offset: Int, sampleTolerance: Int) -> Evidence? {
         guard offset > 0 else { return nil }
         let upper = plan.contentBottom - offset
         guard upper - plan.contentTop >= minimumOverlapRows else { return nil }
@@ -203,7 +213,7 @@ enum ScrollOffsetVerifier {
             var agreeing = 0
             for index in row.columns.indices {
                 let previousValue = plan.previous.value(row.columns[index], row.y + offset)
-                if abs(row.values[index] - previousValue) <= maximumSampleDifference { agreeing += 1 }
+                if abs(row.values[index] - previousValue) <= sampleTolerance { agreeing += 1 }
             }
             if Double(agreeing) / Double(row.columns.count) >= minimumMatchingSampleFraction {
                 result.matchingRows += 1
@@ -275,7 +285,15 @@ enum ScrollOffsetVerifier {
 
         // 逐像素扫。成立位移常常只有 1 px 宽（282 成立、281/283 只有 0.2~0.43），粗步长会整段跳过。
         let runs = verifiedRuns(plan, range: 1...limit)
-        guard !runs.isEmpty else { return .none }
+        guard !runs.isEmpty else {
+            // 严格判据什么都没找到：常见原因是这一帧停在亚像素位置（平滑滚动中途），
+            // 整行不再逐点相等。此时只验先验给出的位置，图像只负责"不矛盾"。
+            guard let expected, expected > 0, expected <= limit,
+                  let relaxed = evidence(plan, offset: expected, sampleTolerance: relaxedSampleDifference),
+                  relaxed.informativeRows >= relaxedMinimumInformativeRows,
+                  relaxed.matchingFraction >= relaxedMinimumMatchingRowFraction else { return .none }
+            return .verified(expected)
+        }
 
         // 每段取"证据最多"的点当代表：匹配行数是绝对量，能区分"真位移"和"页面里恰好重复的一小段"
         func score(_ offset: Int) -> (rows: Int, fraction: Double) {
