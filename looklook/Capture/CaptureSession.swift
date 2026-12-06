@@ -742,24 +742,34 @@ final class CaptureSession {
         }
     }
 
-    /// 一次取色：写剪贴板 + 进"最近使用"，并作为当前工具的颜色（面板开着就回灌面板）
+    /// 一次取色：这一下就是"选中这个颜色"，不是复制色号。
+    /// 当前是标注工具就设成它的颜色；在选择工具下则设为所有绘制工具的默认色，取完直接能画。
     private func pickColor(at quartz: CGPoint) {
         let appKit = geometry.appKitPoint(fromQuartz: quartz)
         guard let view = overlayView(containingAppKit: appKit),
               let sample = view.colorPickSample(atScreen: appKit, size: SelectionOverlayView.loupePatchSide) else { return }
-        let hex = sample.color.hexString
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(hex, forType: .string)
         recentColors.remember(sample.color)
-        if let panel = stylePanel {
-            panel.applyPickedColor(sample.color)
-        } else if currentTool != .select {
-            var style = self.style(for: currentTool)
-            style.color = sample.color
-            updateStyle(style, for: currentTool)
+        applyPickedColor(sample.color)
+        leaveColorPick()
+        statusHUD().show("已取色 \(sample.color.hexString)", near: NSEvent.mouseLocation, autoHide: 1.0)
+        if settings.capture.playSoundOnCopy {
+            NSSound(named: "Tink")?.play()
         }
-        updateColorLoupe(at: quartz)
-        flashCopyFeedback(hex)
+    }
+
+    private func applyPickedColor(_ color: RGBAColor) {
+        if let panel = stylePanel {
+            panel.applyPickedColor(color)      // 面板开着：走面板的 onChange，样式和选中环一起更新
+            return
+        }
+        let tools: [AnnotationTool] = currentTool == .select
+            ? [.rect, .arrow, .pen, .mosaic, .text]
+            : [currentTool]
+        for tool in tools {
+            var style = self.style(for: tool)
+            style.color = color
+            updateStyle(style, for: tool)
+        }
     }
 
     func style(for tool: AnnotationTool) -> AnnotationStyle {
