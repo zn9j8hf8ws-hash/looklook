@@ -10,6 +10,8 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
     /// 画笔轨迹；箭头用首尾两点。
     var points: [CGPoint]
     var text: String?
+    /// 步骤编号的值（1 起连号）；只有 number 工具用
+    var numberValue: Int?
     var style: AnnotationStyle
     /// 绕 rect 中心的旋转角（弧度，顺时针为正，画布坐标）
     var rotation: CGFloat = 0
@@ -21,6 +23,7 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
          rect: CGRect,
          points: [CGPoint] = [],
          text: String? = nil,
+         numberValue: Int? = nil,
          style: AnnotationStyle,
          rotation: CGFloat = 0,
          layoutMode: TextLayoutMode = .autoWidth) {
@@ -29,6 +32,7 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
         self.rect = rect
         self.points = points
         self.text = text
+        self.numberValue = numberValue
         self.style = style
         self.rotation = rotation
         self.layoutMode = layoutMode
@@ -56,6 +60,8 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
             return points.count < 2 || hypot(points[0].x - points[1].x, points[0].y - points[1].y) < 3
         case .text:
             return (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case .number:
+            return numberValue == nil
         default:
             return rect.width < 2 || rect.height < 2
         }
@@ -64,7 +70,7 @@ struct AnnotationObject: Identifiable, Codable, Equatable {
     func hitTest(_ rawPoint: CGPoint, tolerance: CGFloat) -> Bool {
         let point = unrotated(rawPoint)
         switch tool {
-        case .rect, .mosaic, .text:
+        case .rect, .mosaic, .text, .number:
             if style.filled && tool == .rect { return rect.contains(point) }
             return rect.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
         case .arrow:

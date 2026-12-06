@@ -8,6 +8,7 @@ enum AnnotationTool: String, Codable, CaseIterable {
     case pen
     case mosaic
     case text
+    case number
 
     var toolbarAction: ToolbarAction? {
         switch self {
@@ -17,6 +18,7 @@ enum AnnotationTool: String, Codable, CaseIterable {
         case .pen: return .pen
         case .mosaic: return .mosaic
         case .text: return .text
+        case .number: return .number
         }
     }
 }
@@ -253,6 +255,9 @@ struct AnnotationStyle: Codable, Equatable {
     var monospaced: Bool = false
     var alignment: TextAlignmentOption = .left
     var textBackground: RGBAColor?
+    /// 步骤编号：形状与边长（点）
+    var numberShape: NumberShape = .circle
+    var numberSize: Double = NumberBadge.defaultSize
 
     /// 每种工具独立记忆一套默认样式（基线 §4.4）。
     static func `default`(for tool: AnnotationTool) -> AnnotationStyle {
@@ -274,6 +279,11 @@ struct AnnotationStyle: Codable, Equatable {
         case .text:
             style.lineWidth = 1
             style.fontSize = 16
+        case .number:
+            style.numberShape = .circle
+            style.numberSize = NumberBadge.defaultSize
+            style.lineWidth = 2
+            style.color = RGBAColor(red: 0.15, green: 0.47, blue: 0.95)
         }
         return style
     }

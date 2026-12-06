@@ -99,6 +99,14 @@ final class AnnotationDocument {
         onChange?()
     }
 
+    /// 不压栈的删除：调用方负责事务（删编号 + 重排要合成一步撤销）
+    func removeSilently(_ id: UUID) {
+        guard objects.contains(where: { $0.id == id }) else { return }
+        objects.removeAll { $0.id == id }
+        if selectedID == id { selectedID = nil; onSelectionChange?() }
+        onChange?()
+    }
+
     func remove(_ id: UUID) {
         guard objects.contains(where: { $0.id == id }) else { return }
         pushUndoSnapshot()

@@ -149,9 +149,64 @@ enum AnnotationRenderer {
         case .text:
             drawText(object, in: context, scale: scale, canvasHeight: canvasHeight)
 
+        case .number:
+            drawNumber(object, in: context, scale: scale, canvasHeight: canvasHeight, lineWidth: lineWidth)
+
         case .select:
             break
         }
+    }
+
+    /// 步骤编号：与预览同一套几何/配色，只换成像素坐标
+    private static func drawNumber(_ object: AnnotationObject,
+                                   in context: CGContext,
+                                   scale: CGFloat,
+                                   canvasHeight: CGFloat,
+                                   lineWidth: CGFloat) {
+        guard let value = object.numberValue else { return }
+        let frame = flipped(object.rect, scale: scale, canvasHeight: canvasHeight)
+        let radius = frame.height * CGFloat(NumberBadge.cornerRatio)
+        let path: CGPath
+        switch object.style.numberShape {
+        case .circle, .hollowCircle:
+            path = CGPath(ellipseIn: frame, transform: nil)
+        case .roundedRect:
+            path = CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        }
+        let fill = cgColor(object.style.color)
+        if object.style.numberShape == .hollowCircle {
+            context.setStrokeColor(fill)
+            context.setLineWidth(lineWidth)
+            context.addPath(path)
+            context.strokePath()
+        } else {
+            context.setFillColor(fill)
+            context.addPath(path)
+            context.fillPath()
+        }
+
+        let textColor = object.style.numberShape == .hollowCircle
+            ? object.style.color
+            : NumberBadge.textColor(on: object.style.color)
+        let fontSize = NumberBadge.fontSize(for: object.rect) * scale
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let attributed = NSAttributedString(string: "\(value)", attributes: [
+            .font: font,
+            .foregroundColor: NSColor(srgbRed: CGFloat(textColor.red),
+                                      green: CGFloat(textColor.green),
+                                      blue: CGFloat(textColor.blue), alpha: 1)
+        ])
+        let line = CTLineCreateWithAttributedString(attributed)
+        let textBounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
+
+        context.saveGState()
+        // 位图 y 向上：平移到徽章中心后局部翻成 y 向下，再把文字中心对到原点
+        context.translateBy(x: frame.midX, y: frame.midY)
+        context.scaleBy(x: 1, y: -1)
+        context.textPosition = CGPoint(x: -textBounds.width / 2 - textBounds.minX,
+                                       y: -textBounds.height / 2 - textBounds.minY)
+        CTLineDraw(line, context)
+        context.restoreGState()
     }
 
     private static func drawArrow(from start: CGPoint,

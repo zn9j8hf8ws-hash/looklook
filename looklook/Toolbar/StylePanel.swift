@@ -309,10 +309,56 @@ final class StylePanel: NSPanel {
             row.addArrangedSubview(fontPopup())
             row.addArrangedSubview(makeAlignments())
 
+        case .number:
+            row.addArrangedSubview(makeNumberShapes())
+
         case .select:
             break
         }
         return StyleCapsule.wrap(row)
+    }
+
+    /// 编号形状：圆形 / 圆角方形 / 空心圆，三选一
+    private func makeNumberShapes() -> NSView {
+        let stack = NSStackView()
+        stack.orientation = .horizontal
+        stack.spacing = 4
+        for shape in NumberShape.allCases {
+            let button = NSButton()
+            button.title = ""
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.cornerRadius = 6
+            button.layer?.borderWidth = 1
+            button.layer?.borderColor = (style.numberShape == shape
+                                         ? Theme.selectionBlue
+                                         : Theme.Palette.border).cgColor
+            let symbol: String
+            switch shape {
+            case .circle: symbol = "circle.fill"
+            case .roundedRect: symbol = "square.fill"
+            case .hollowCircle: symbol = "circle"
+            }
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .medium))
+            button.contentTintColor = style.numberShape == shape ? Theme.selectionBlue : Theme.Palette.textPrimary
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            button.target = self
+            button.action = #selector(numberShapeTapped(_:))
+            button.tag = NumberShape.allCases.firstIndex(of: shape) ?? 0
+            stack.addArrangedSubview(button)
+        }
+        return stack
+    }
+
+    @objc private func numberShapeTapped(_ sender: NSButton) {
+        let shapes = NumberShape.allCases
+        guard sender.tag >= 0, sender.tag < shapes.count else { return }
+        let shape = shapes[sender.tag]
+        style.numberShape = shape
+        applyChange()
     }
 
     /// 右：8 个常用色 + 「更多」。当前色靠蓝环选中，不放大色块（参考图规矩）

@@ -244,7 +244,7 @@ final class CaptureSession {
 
         // 删除按钮优先命中
         if isPointInDeleteButton(canvas) {
-            document.removeSelected()
+            deleteSelectedWithRenumber()
             hideStylePanel()
             refresh()
             return
@@ -413,6 +413,12 @@ final class CaptureSession {
             switch original.tool {
             case .rect, .mosaic:
                 resized.rect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+            case .number:
+                // 编号等比缩放：边长取缩放后高度的均值，保持方形
+                let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
+                let side = min(newRect.width, newRect.height)
+                resized.rect = NumberBadge.rect(center: CGPoint(x: newRect.midX, y: newRect.midY),
+                                                size: Double(side), canvas: canvasSize)
             case .text:
                 let newRect = SelectionMath.resized(original.rect, anchor: anchor, to: canvas, bounds: bounds)
                 var updated = original
@@ -543,6 +549,28 @@ final class CaptureSession {
         }
     }
 
+    // MARK: - 编号
+
+    /// 删编号时后续自动连号，删除与重排压在同一条撤销记录里
+    private func deleteSelectedWithRenumber() {
+        guard let selected = document.selectedObject else { return }
+        guard selected.tool == .number else {
+            document.removeSelected()
+            refresh()
+            return
+        }
+        document.beginMutation()
+        document.removeSilently(selected.id)
+        for (id, value) in NumberBadge.renumbered(document.objects) {
+            guard var object = document.objects.first(where: { $0.id == id }),
+                  object.numberValue != value else { continue }
+            object.numberValue = value
+            document.update(object)
+        }
+        document.select(nil)
+        refresh()
+    }
+
     // MARK: - 绘制对象
 
     private func beginDrawing(at canvas: CGPoint) {
@@ -567,6 +595,18 @@ final class CaptureSession {
                                       rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
                                       points: [canvas, canvas],
                                       style: style)
+        case .number:
+            // 编号是点一下就落一个，不拖拽
+            let rect = NumberBadge.rect(center: canvas,
+                                        size: style.numberSize,
+                                        canvas: CGSize(width: canvasSize.width, height: canvasSize.height))
+            let object = AnnotationObject(tool: .number,
+                                          rect: rect,
+                                          numberValue: NumberBadge.nextValue(in: document.objects),
+                                          style: style)
+            document.add(object)
+            refresh()
+            return
         default:
             object = AnnotationObject(tool: currentTool,
                                       rect: CGRect(x: canvas.x, y: canvas.y, width: 1, height: 1),
@@ -599,7 +639,7 @@ final class CaptureSession {
             object.points.append(canvas)
             object.rect = AnnotationObject.bounds(tool: object.tool, points: object.points, rect: object.rect)
             lastPenPoint = canvas
-        case .text, .select:
+        case .text, .select, .number:
             break
         }
         drawingObject = object
@@ -886,7 +926,7 @@ final class CaptureSession {
 
         case 51, 117: // Delete / Forward Delete
             if document.selectedID != nil {
-                document.removeSelected()
+                deleteSelectedWithRenumber()
                 return true
             }
             return true
@@ -936,7 +976,7 @@ final class CaptureSession {
 
     private func cancelCurrentDrawing() {
         if let object = drawingObject, document.selectedObject?.id == object.id {
-            document.removeSelected()
+            deleteSelectedWithRenumber()
         }
         drawingObject = nil
         lastPenPoint = nil
@@ -1166,6 +1206,15 @@ final class CaptureSession {
                 object.style.fontSize = AnnotationStyle.adjustedFontSize(from: object.style.fontSize, step: step)
             case .mosaic:
                 object.style.mosaicStrength = min(1, max(0.05, object.style.mosaicStrength + step * 0.05))
+            case .number:
+                var style = object.style
+                style.numberSize = min(NumberBadge.sizeRange.upperBound,
+                                       max(NumberBadge.sizeRange.lowerBound,
+                                           style.numberSize + step * 2))
+                object.style = style
+                let side = CGFloat(style.numberSize)
+                object.rect = NumberBadge.rect(center: object.center, size: style.numberSize, canvas: canvasSize)
+                _ = side
             case .select:
                 return
             }
@@ -1183,6 +1232,9 @@ final class CaptureSession {
             updated.fontSize = AnnotationStyle.adjustedFontSize(from: updated.fontSize, step: step)
         case .mosaic:
             updated.mosaicStrength = min(1, max(0.05, updated.mosaicStrength + step * 0.05))
+        case .number:
+            updated.numberSize = min(NumberBadge.sizeRange.upperBound,
+                                     max(NumberBadge.sizeRange.lowerBound, updated.numberSize + step * 2))
         case .select:
             return
         }

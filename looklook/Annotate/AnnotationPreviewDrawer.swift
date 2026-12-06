@@ -120,9 +120,51 @@ enum AnnotationPreviewDrawer {
         case .text:
             drawText(object, in: rect)
 
+        case .number:
+            drawNumber(object, in: rect, lineWidth: lineWidth)
+
         case .select:
             break
         }
+    }
+
+    /// 步骤编号：底色块 + 居中数字，数字黑白由底色亮度决定
+    private static func drawNumber(_ object: AnnotationObject, in rect: CGRect, lineWidth: CGFloat) {
+        guard let value = object.numberValue else { return }
+        let fill = nsColor(object.style.color)
+        let path: NSBezierPath
+        switch object.style.numberShape {
+        case .circle, .hollowCircle:
+            path = NSBezierPath(ovalIn: rect)
+        case .roundedRect:
+            let radius = rect.height * CGFloat(NumberBadge.cornerRatio)
+            path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        }
+        if object.style.numberShape == .hollowCircle {
+            fill.setStroke()
+            path.lineWidth = lineWidth
+            path.stroke()
+        } else {
+            fill.setFill()
+            path.fill()
+        }
+
+        let textColor = object.style.numberShape == .hollowCircle
+            ? object.style.color
+            : NumberBadge.textColor(on: object.style.color)
+        let fontSize = NumberBadge.fontSize(for: rect)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+            .foregroundColor: nsColor(textColor),
+            .paragraphStyle: paragraph
+        ]
+        let text = "\(value)"
+        let size = (text as NSString).size(withAttributes: attributes)
+        (text as NSString).draw(in: CGRect(x: rect.minX, y: rect.midY - size.height / 2,
+                                           width: rect.width, height: size.height),
+                                withAttributes: attributes)
     }
 
     // MARK: - 具体绘制
