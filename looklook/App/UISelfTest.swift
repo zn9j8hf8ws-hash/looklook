@@ -67,7 +67,7 @@ enum UISelfTest {
         }
         annotateHUD.orderOut(nil)
 
-        for tool in [AnnotationTool.rect, .arrow, .pen, .mosaic, .text] {
+        for tool in [AnnotationTool.rect, .arrow, .pen, .mosaic, .text, .number] {
             let panel = StylePanel(tool: tool, style: AnnotationStyle.default(for: tool))
             guard let view = panel.contentView else { failures += 1; continue }
             let name = "style-\(tool.rawValue).png"

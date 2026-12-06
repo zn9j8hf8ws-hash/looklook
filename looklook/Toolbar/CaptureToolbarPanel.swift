@@ -27,11 +27,11 @@ final class CaptureToolbarPanel: NSPanel {
     static let separatorWidth: CGFloat = 13
 
     /// 第一行固定的工具按钮：矩形加回常驻（用户 2026-12-05 要求原版功能不变）
-    static let inlineTools: [ToolbarAction] = [.rect, .arrow, .pen, .mosaic, .text]
+    static let inlineTools: [ToolbarAction] = [.rect, .arrow, .pen, .mosaic, .text, .number]
     /// 第一行固定的结果动作
     static let inlineResults: [ToolbarAction] = [.undo, .redo, .close, .pin, .save, .copy]
     /// 收进「更多」的动作
-    static let moreActions: [ToolbarAction] = [.scrollCapture, .record, .ocr]
+    static let moreActions: [ToolbarAction] = [.scrollCapture, .record, .ocr, .colorPick]
 
     private let iconSize: CGFloat
     private var buttons: [ToolbarAction: ToolbarButton] = [:]
@@ -78,8 +78,9 @@ final class CaptureToolbarPanel: NSPanel {
         let separators = CGFloat(3) * separatorWidth
         let items = selectorWidth + CGFloat(inlineTools.count) * button
             + CGFloat(inlineResults.count) * button + moreWidth
-        // 排列里共 17 个子视图（含 3 条分隔线、1 个弹性空隙、1 个更多）→ 16 段间距
-        let gaps = CGFloat(16) * itemSpacing
+        // 子视图 = 选择块 + 内联工具 + 3 条分隔线 + 6 个结果 + 弹性空隙 + 更多 → 间距数 = 子视图数 - 1
+        let subviews = 1 + inlineTools.count + 3 + inlineResults.count + 2
+        let gaps = CGFloat(subviews - 1) * itemSpacing
         let width = padding * 2 + items + separators + gaps
         return CGSize(width: ceil(width), height: height)
     }

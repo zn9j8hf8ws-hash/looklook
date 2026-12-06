@@ -19,5 +19,13 @@ final class ToolbarActionTests: XCTestCase {
 
     func testDefaultToolbarContainsRecord() {
         XCTAssertTrue(ToolbarAction.defaultActions.contains(.record))
+
+        // 工具条只画 inlineTools，defaultActions 里的动作必须三处都有落点，
+        // 否则新工具会像 2026-12-06 的编号一样"代码加了、界面没有"
+        let placed = Set(CaptureToolbarPanel.inlineTools + CaptureToolbarPanel.inlineResults + CaptureToolbarPanel.moreActions)
+        for action in ToolbarAction.defaultActions {
+            XCTAssertTrue(placed.contains(action), "\(action.rawValue) 没有出现在工具条任何位置")
+        }
+        XCTAssertTrue(CaptureToolbarPanel.inlineTools.contains(.number))
     }
 }

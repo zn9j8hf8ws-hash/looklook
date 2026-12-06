@@ -480,6 +480,8 @@ P4 取色器用户验收通过。踩过的两个坑记在这里：① 放大镜�
 - 预览与导出共用 `NumberBadge` 的几何与配色（尺寸、圆角比、对比色），两套画法只差坐标系。
 - 测试 223 → 229 全绿。
 
+**踩坑（2026-12-06，用户"哪有编号按钮"）**：工具条根本不读 `defaultActions`，只画 `CaptureToolbarPanel.inlineTools` / `inlineResults` / `moreActions` 三个静态列表，新工具只加进 defaultActions 就等于没加。补了防回归单测：defaultActions 里每个动作必须在这三处有落点。`--selftest-ui` 现在会渲染 `style-number.png` 和带编号按钮的 `toolbar.png`（627 px 宽），改工具条先跑它看图，不再让用户去找。
+
 **P5 未做**：起始编号可配置（现固定 1）、连续多次删除合并为一步撤销、复制编号生成新号（当前没有复制对象功能）、数字色单独可调（现为自动黑白）。
 
 ---
