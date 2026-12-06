@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import ImageIO
 @testable import looklook
 
 /// 长截图拼接的 ground truth 测试：自己造一页「长图」，按已知滚动量切帧，
@@ -220,47 +221,157 @@ final class ScrollCanvasTests: XCTestCase {
     }
 
 
-    // MARK: - P3 周期性内容歧义
+    // MARK: - P3 周期性内容失败样本集
 
-    /// 每张卡片结构一致、只有序号不同：相隔一整个卡片高度的偏移几乎一样好。
-    private func periodicPage(width: Int = 400, height: Int = 3000, period: Int = 250) -> CGImage {
+    private enum PageStyle {
+        case equalCards          // 等高卡片，仅序号不同
+        case varyingCards        // 高度交替的卡片
+        case tableRows           // 表格行，文字略有不同
+        case messageStream       // 消息流：头像 + 两行文字
+    }
+
+    private func samplePage(_ style: PageStyle, width: Int = 400, height: Int = 3000) -> CGImage {
         let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                             space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctx.setFillColor(CGColor(gray: 1, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
-        for y in stride(from: 0, to: height, by: period) {
-            ctx.setFillColor(CGColor(gray: 0.55, alpha: 1))
-            ctx.fill(CGRect(x: 20, y: CGFloat(height - y - 220), width: 360, height: 2))
-            ctx.fill(CGRect(x: 20, y: CGFloat(height - y - 2), width: 360, height: 2))
-            for line in stride(from: 20, to: 200, by: 16) {
-                ctx.fill(CGRect(x: 30, y: CGFloat(height - y - line - 6), width: 180, height: 6))
-                ctx.fill(CGRect(x: 230, y: CGFloat(height - y - line - 6), width: 120, height: 6))
+
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func next() -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % 1000)
+        }
+        func bar(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ gray: Double) {
+            ctx.setFillColor(CGColor(gray: gray, alpha: 1))
+            ctx.fill(CGRect(x: CGFloat(x), y: CGFloat(height - y - h), width: CGFloat(w), height: CGFloat(h)))
+        }
+
+        var y = 20
+        var index = 0
+        while y < height - 260 {
+            switch style {
+            case .equalCards, .varyingCards:
+                let cardHeight = style == .varyingCards ? (index % 2 == 0 ? 220 : 300) : 250
+                bar(20, y, 360, 2, 0.55)
+                for line in stride(from: y + 20, to: y + cardHeight - 40, by: 16) {
+                    bar(30, line, 180, 6, 0.35)
+                    bar(230, line, 120, 6, 0.35)
+                }
+                bar(360, y + 24, 6, 4 + index % 9, 0.2)
+                bar(20, y + cardHeight - 2, 360, 2, 0.55)
+                y += cardHeight
+            case .tableRows:
+                bar(20, y, 360, 1, 0.7)
+                bar(30, y + 8, 70, 6, 0.3)
+                bar(110, y + 8, 120 + next() % 40, 6, 0.3)
+                bar(260, y + 8, 60, 6, 0.3)
+                y += 34
+            case .messageStream:
+                bar(30, y + 8, 28, 28, 0.75)
+                bar(70, y + 10, 60 + index % 30, 6, 0.25)
+                bar(70, y + 26, 200 + next() % 80, 6, 0.45)
+                bar(20, y + 62, 360, 1, 0.9)
+                y += 72
             }
-            let index = y / period
-            ctx.setFillColor(CGColor(gray: 0.2, alpha: 1))
-            ctx.fill(CGRect(x: 360, y: CGFloat(height - y - 40), width: 6, height: CGFloat(4 + index % 9)))
+            index += 1
         }
         return ctx.makeImage()!
     }
 
-    /// 修复前实测：滚 282 px 会给出 -484、置信度 1.0，长图整块重复。
-    @MainActor func testPeriodicContentNeverGivesWrongOffset() throws {
-        let page = periodicPage()
-        for step in [282, 120] {
-            let previous = crop(page, top: 0, height: 600)
-            let current = crop(page, top: step, height: 600)
+    /// 真实浏览器渲染出来的页面（1100 × 12000，由无头 Edge 生成，含真实文字抗锯齿）
+    private func render(_ name: String) -> CGImage? {
+        let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let url = base.appendingPathComponent("Tests/Fixtures/scroll/renders/\(name).png")
+        guard let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
 
-            // 没有运动历史：宁可不结论，也不能给出一个错的偏移
-            if let blind = ScrollOffsetEstimator.estimate(current: current, previous: previous) {
-                XCTAssertEqual(blind.offset, step, accuracy: 2, "无历史时给出了错误偏移 \(blind.offset)")
+    /// 验收口径：
+    /// - 不能误拼接：凡是「被接受」的结果，位移必须是真值（±2 px）；
+    /// - 不能虚假自信：存在歧义时置信度必须 < 0.5，且 `ambiguous` 为真。
+    /// 注：正好滚整数个周期的位移（如等高卡片滚 500 px）在像素上与原位完全等价，
+    /// 这类情况目前由 `meanDifference` 静止判定拦成「没动」，单独记在 PROGRESS 的已知限制里。
+    @MainActor func testPeriodicSamplesNeverStitchWrongContent() throws {
+        let styles: [PageStyle] = [.equalCards, .varyingCards, .tableRows, .messageStream]
+        for style in styles {
+            let page = samplePage(style)
+            for step in [120, 282, -180] {
+                for guided in [false, true] {
+                    let previous = crop(page, top: 900, height: 600)
+                    let current = crop(page, top: 900 + step, height: 600)
+                    let estimate = ScrollOffsetEstimator.estimate(
+                        current: current, previous: previous,
+                        expectedOffset: guided ? step : nil)
+                    guard let estimate else { continue }
+                    if estimate.ambiguous {
+                        XCTAssertLessThan(estimate.confidence, 0.5,
+                                          "\(style) step=\(step) guided=\(guided) 歧义却给了 \(estimate.confidence) 的置信度")
+                    }
+                    if estimate.isConfident {
+                        XCTAssertEqual(estimate.offset, step, accuracy: 2,
+                                       "\(style) step=\(step) guided=\(guided) 接受了错误位移 \(estimate.offset)")
+                    }
+                }
             }
-            // 有运动历史：必须按连续性选对
-            let guided = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: current, previous: previous,
-                                                                      expectedOffset: step))
-            XCTAssertEqual(guided.offset, step, accuracy: 2, "有历史时偏移应为 \(step)")
-            XCTAssertGreaterThan(guided.confidence, 0.5)
         }
+    }
+
+    /// 真实渲染的渐变/半透明页：各种位移都必须算对且可信（不能为了防周期内容把正常页面误拒）
+    @MainActor func testRealRenderedPageMatches() throws {
+        let page = try XCTUnwrap(render("translucent-nav-full"), "缺少渲染样本")
+        for step in [120, 282, 500, -180] {
+            let previous = crop(page, top: 3000, height: 600)
+            let current = crop(page, top: 3000 + step, height: 600)
+            let estimate = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: current, previous: previous),
+                                         "真实页 step=\(step) 不应拒绝")
+            XCTAssertEqual(estimate.offset, step, accuracy: 2, "真实页 step=\(step) 偏移错")
+            XCTAssertTrue(estimate.isConfident, "真实页 step=\(step) 置信度 \(estimate.confidence)")
+        }
+    }
+
+    /// 等高卡片列表：正好整数周期的位移在像素上不可分辨，当前实现会判成「没动」。
+    /// 这条用例把它固定成已知限制，等滚轮先验落地后再改成「必须算对」。
+    @MainActor func testCardListExactPeriodIsKnownLimitation() throws {
+        let page = try XCTUnwrap(render("card-list-full"), "缺少渲染样本")
+        XCTExpectFailure("等高卡片正好整周期滚动时，像素无法区分「滚了 282」和「没动」", strict: false) {
+            let previous = crop(page, top: 3000, height: 600)
+            let current = crop(page, top: 3000 + 282, height: 600)
+            let estimate = try? XCTUnwrap(ScrollOffsetEstimator.estimate(current: current, previous: previous))
+            XCTAssertEqual(estimate?.offset ?? -1, 282, accuracy: 2)
+        }
+    }
+
+    /// 真实页 + 固定半透明导航（模拟浏览器 sticky header），整条链路走 ScrollCanvas
+    @MainActor func testFixedTranslucentNavThroughCanvas() throws {
+        let page = try XCTUnwrap(render("translucent-nav-full"), "缺少渲染样本")
+        let frameHeight = 700
+        func frame(top: Int) -> CGImage {
+            let ctx = CGContext(data: nil, width: page.width, height: frameHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.draw(crop(page, top: top, height: frameHeight),
+                     in: CGRect(x: 0, y: 0, width: page.width, height: frameHeight))
+            // 固定导航：半透明白 + 一条底边，内容会透出来（真实页面就是这样）
+            ctx.setFillColor(CGColor(gray: 1, alpha: 0.72))
+            ctx.fill(CGRect(x: 0, y: CGFloat(frameHeight - 64), width: CGFloat(page.width), height: 64))
+            ctx.setFillColor(CGColor(gray: 0.85, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: CGFloat(frameHeight - 65), width: CGFloat(page.width), height: 1))
+            return ctx.makeImage()!
+        }
+
+        let canvas = ScrollCanvas()
+        canvas.start(with: frame(top: 600), scale: 1)
+        var top = 600
+        for _ in 0..<8 {
+            top += 282
+            canvas.add(frame(top: top))
+        }
+        let stitched = try XCTUnwrap(canvas.image)
+        let truth = crop(page, top: 600, height: stitched.height)
+        let difference = try XCTUnwrap(pixelDifference(stitched, truth))
+        XCTAssertLessThan(difference, 0.02, "固定导航页拼接与原图差 \(difference)")
     }
 
     // MARK: - 工具

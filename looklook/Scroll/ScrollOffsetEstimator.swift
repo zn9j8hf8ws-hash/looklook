@@ -19,8 +19,16 @@ enum ScrollOffsetEstimator {
     struct Estimate {
         /// 正数 = 内容往上走（用户往下滚）
         let offset: Int
-        /// 0…1
+        /// 0…1。只有「没有第二名候选咬得很紧」时才可能到 1.0
         let confidence: Double
+        /// 是否存在与选中值相差很大、误差却几乎一样的候选（周期性内容）。此时结果不可当作确定结论。
+        let ambiguous: Bool
+
+        init(offset: Int, confidence: Double, ambiguous: Bool = false) {
+            self.offset = offset
+            self.confidence = confidence
+            self.ambiguous = ambiguous
+        }
 
         var isConfident: Bool { confidence >= 0.5 }
     }
@@ -109,7 +117,12 @@ enum ScrollOffsetEstimator {
             var chosen = best
             let rival = agreeing.filter { abs($0.offset - best.offset) >= 32 }
                 .min { $0.error < $1.error }
+            var ambiguous = false
+            // 歧义程度：第二名离第一名多近。0 = 完全打平，1 = 没有第二名咬得紧。
+            var ambiguityFactor = 1.0
             if let rival, rival.error <= best.error + 0.75 {
+                ambiguous = true
+                ambiguityFactor = max(0, min(1, (rival.error - best.error) / 0.75))
                 guard let expectedOffset,
                       let near = agreeing.filter({ abs($0.offset - expectedOffset) <= 48 })
                         .min(by: { $0.error < $1.error })
@@ -122,8 +135,11 @@ enum ScrollOffsetEstimator {
             let totalWeight = max(1, Double(weights.reduce(0, +)))
             let errorScore = max(0, 1 - chosen.error / maximumPixelError)
             // 1/3 权重的一列也应有 ~0.66：门槛是 0.5，乘 1.4 时单列只有 0.46，会被自己判成低置信
+            // 歧义要一路带进置信度：候选打平时不许出现 1.0，也不许进正常拼接路径。
+            // 1.0 的含义是「这一帧只有一个合理解释」，不是「这次匹配的误差小」。
             let confidence = min(1, max(0, reliableWeight / totalWeight) * (0.5 + 0.5 * errorScore) * 2.0)
-            return Estimate(offset: chosen.offset, confidence: confidence)
+                * ambiguityFactor
+            return Estimate(offset: chosen.offset, confidence: confidence, ambiguous: ambiguous)
         }
 
         // 像素证据先拍板。像素这条路过不了（画面变化太碎、或跳得太远）才请 Vision 出提议再复核——
