@@ -598,6 +598,24 @@ final class SelectionOverlayView: NSView {
         needsDisplay = true
     }
 
+    // MARK: - 取色
+
+    /// 把屏幕坐标（AppKit 底左原点）映射回这一屏截图的像素，取一块邻域。
+    /// 像素坐标唯一真值就在这张图里，不经过选区、不经过 Retina 倍率推算。
+    func colorPickSample(atScreen point: CGPoint, size: Int) -> (patch: ColorSampler.Patch, color: RGBAColor)? {
+        guard let window,
+              let image = cachedBackground?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              bounds.width > 0, bounds.height > 0 else { return nil }
+        let local = convert(window.convertPoint(fromScreen: point), from: nil)
+        guard bounds.contains(local) else { return nil }
+        let scale = CGFloat(image.width) / bounds.width
+        let px = Int((local.x * scale).rounded(.down))
+        let py = Int(((bounds.maxY - local.y) * scale).rounded(.down))
+        guard let patch = ColorSampler.patch(image, centerX: px, centerY: py, size: size),
+              let color = patch.color(dx: px - patch.originX, dy: py - patch.originY) else { return nil }
+        return (patch, color)
+    }
+
     // MARK: - 事件
 
     private func currentQuartzPoint() -> CGPoint {

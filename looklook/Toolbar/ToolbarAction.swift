@@ -9,6 +9,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     case highlighter
     case mosaic
     case text
+    case colorPick
     case eraser
     case scrollCapture
     case ocr
@@ -24,7 +25,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     /// 矩形 → 箭头 → 画笔 → 荧光笔 → 马赛克 → 文字 → 橡皮 | 长截图/录屏 | 撤销 重做 | 关闭 贴图 保存 复制
     /// OCR 不设按钮：框选完就在选区内默认可选字（用户 2026-12-05 明确要求去掉图标）
     static let defaultActions: [ToolbarAction] = [
-        .rect, .arrow, .pen, .mosaic, .text,
+        .rect, .arrow, .pen, .mosaic, .text, .colorPick,
         .scrollCapture, .record,
         .undo, .redo,
         .close, .pin, .save, .copy
@@ -52,6 +53,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .copy: return "doc.on.doc"
         case .mosaic: return "checkerboard.rectangle"
         case .text: return "textformat"
+        case .colorPick: return "eyedropper"
         case .scrollCapture: return "arrow.up.and.down"
         case .ocr: return "text.viewfinder"
         case .record: return "record.circle"
@@ -75,6 +77,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .copy: return "复制到剪贴板"
         case .mosaic: return "马赛克"
         case .text: return "文字"
+        case .colorPick: return "取色"
         case .scrollCapture: return "滚动长截图"
         case .ocr: return "文字识别"
         case .record: return "录屏"
@@ -94,7 +97,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     /// 是否已在本阶段实现。未实现的按钮置灰，不做假动作。
     var isImplementedInCurrentStage: Bool {
         switch self {
-        case .select, .rect, .arrow, .pen, .mosaic, .text, .ocr, .record, .scrollCapture,
+        case .select, .rect, .arrow, .pen, .mosaic, .text, .colorPick, .ocr, .record, .scrollCapture,
              .undo, .redo, .close, .pin, .save, .copy:
             return true
         default: return false

@@ -160,7 +160,7 @@ final class CaptureToolbarPanel: NSPanel {
 
     private static func groupIndex(for action: ToolbarAction) -> Int {
         switch action {
-        case .select, .rect, .arrow, .pen, .highlighter, .mosaic, .text, .eraser: return 0
+        case .select, .rect, .arrow, .pen, .highlighter, .mosaic, .text, .colorPick, .eraser: return 0
         case .scrollCapture, .ocr, .record: return 1
         case .undo, .redo: return 2
         case .close, .pin, .save, .copy: return 3

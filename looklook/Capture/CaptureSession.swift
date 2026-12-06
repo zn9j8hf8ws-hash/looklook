@@ -75,6 +75,10 @@ final class CaptureSession {
     private var ocrPrefetched: OCRPrefetched?
     /// 唯一的交互模式源：视图、命中判定、键盘路由都读它，不各自猜
     private(set) var ocrMode: OCRInteractionMode = .normal
+    /// 取色模式：只读画布像素、写剪贴板，不改任何标注对象
+    private(set) var colorPickMode = false
+    private var colorLoupe: ColorLoupePanel?
+    private let recentColors = RecentColors()
     /// ocrResult 对应的选区；选区一变就作废，绝不能把旧结果套到新区域上
     private var ocrResultRect: CGRect?
     /// 上一次识别为空的选区：同一选区不再自动重试，避免每次 ⌥ 都重跑一遍
@@ -187,6 +191,9 @@ final class CaptureSession {
         ocrStatus = nil
         hideStylePanel()
         hideToolbar()
+        colorPickMode = false
+        colorLoupe?.orderOut(nil)
+        colorLoupe = nil
         for window in overlayWindows {
             window.orderOut(nil)
             window.contentView = nil
@@ -216,6 +223,10 @@ final class CaptureSession {
     // MARK: - 鼠标
 
     func handleMouseDown(at point: CGPoint, clickCount: Int) {
+        if colorPickMode {
+            pickColor(at: point)
+            return
+        }
         // OCR 文字选择模式：鼠标只归文字层，空白处什么都不做（不允许移框/调框）
         if ocrMode == .text { return }
         guard let selection else {
@@ -512,6 +523,10 @@ final class CaptureSession {
     }
 
     func handleMouseMoved(at point: CGPoint) {
+        if colorPickMode {
+            updateColorLoupe(at: point)
+            return
+        }
         guard !isDragging, selection == nil else { return }
         guard settings.capture.autoDetectWindow,
               let window = WindowDetector.window(at: point, in: result.windows) else {
@@ -659,6 +674,7 @@ final class CaptureSession {
     // MARK: - 工具与样式
 
     func setTool(_ tool: AnnotationTool) {
+        if colorPickMode { leaveColorPick() }
         guard currentTool != tool else {
             // 再次点击同一工具 → 回到选择状态（隐藏选择工具时的兜底入口）
             if tool != .select {
@@ -679,6 +695,73 @@ final class CaptureSession {
         if let overlay = ocrOverlay {
             overlay.window?.invalidateCursorRects(for: overlay)
         }
+    }
+
+    // MARK: - 取色
+
+    private func toggleColorPick() {
+        if colorPickMode { leaveColorPick() } else { enterColorPick() }
+    }
+
+    private func enterColorPick() {
+        guard selection != nil else { return }
+        colorPickMode = true
+        toolbar?.updateActiveAction(.colorPick)
+        hideStylePanel()
+        for window in overlayWindows {
+            if let view = window.contentView { window.invalidateCursorRects(for: view) }
+        }
+        let mouse = geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation)
+        updateColorLoupe(at: mouse)
+    }
+
+    private func leaveColorPick() {
+        guard colorPickMode else { return }
+        colorPickMode = false
+        colorLoupe?.orderOut(nil)
+        colorLoupe = nil
+        for window in overlayWindows {
+            if let view = window.contentView { window.invalidateCursorRects(for: view) }
+        }
+        refreshToolbarState()
+    }
+
+    private func overlayView(containingAppKit point: CGPoint) -> SelectionOverlayView? {
+        for window in overlayWindows where window.frame.contains(point) {
+            if let view = window.contentView as? SelectionOverlayView { return view }
+        }
+        return nil
+    }
+
+    private func updateColorLoupe(at quartz: CGPoint) {
+        guard colorPickMode else { return }
+        let appKit = geometry.appKitPoint(fromQuartz: quartz)
+        guard let view = overlayView(containingAppKit: appKit),
+              let sample = view.colorPickSample(atScreen: appKit, size: ColorLoupePanel.patchSide) else {
+            colorLoupe?.orderOut(nil)
+            return
+        }
+        let panel = colorLoupe ?? ColorLoupePanel()
+        colorLoupe = panel
+        panel.update(patch: sample.patch, color: sample.color, near: appKit)
+    }
+
+    /// 一次取色：写剪贴板 + 进"最近使用"，当前是标注工具就顺手换成这个颜色（取完能直接画）
+    private func pickColor(at quartz: CGPoint) {
+        let appKit = geometry.appKitPoint(fromQuartz: quartz)
+        guard let view = overlayView(containingAppKit: appKit),
+              let sample = view.colorPickSample(atScreen: appKit, size: ColorLoupePanel.patchSide) else { return }
+        let hex = sample.color.hexString
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(hex, forType: .string)
+        recentColors.remember(sample.color)
+        if currentTool != .select {
+            var style = self.style(for: currentTool)
+            style.color = sample.color
+            updateStyle(style, for: currentTool)
+        }
+        updateColorLoupe(at: quartz)
+        flashCopyFeedback(hex)
     }
 
     func style(for tool: AnnotationTool) -> AnnotationStyle {
@@ -749,6 +832,10 @@ final class CaptureSession {
 
         switch event.keyCode {
         case 53: // Esc：分层退出
+            if colorPickMode {
+                leaveColorPick()
+                return true
+            }
             if isStylePanelVisible {
                 hideStylePanel()
                 return true
@@ -910,6 +997,8 @@ final class CaptureSession {
             let region = selection
             finish()
             if let region { onRecordRequest?(region) }
+        case .colorPick:
+            toggleColorPick()
         case .scrollCapture:
             // 长截图：同上，选区就是采集视口
             let region = selection
