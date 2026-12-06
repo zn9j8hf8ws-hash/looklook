@@ -419,11 +419,10 @@ final class RecordingController {
         Task { @MainActor in
             do {
                 let gifSettings = SettingsStore.shared.settings.recording
-                let gifOptions = GIFExporter.Options(fps: gifSettings.effectiveGIFfps,
-                                                     maxWidth: gifSettings.effectiveGIFWidth,
-                                                     loopCount: 0)
-                let frames = try await GIFExporter.export(source: source, start: start, end: end,
-                                                          to: destination, options: gifOptions)
+                let gifOptions = GIFExportService.Options(fps: gifSettings.effectiveGIFfps,
+                                                          maxWidth: gifSettings.effectiveGIFWidth)
+                let frames = try await GIFExportService.export(source: source, start: start, end: end,
+                                                               to: destination, options: gifOptions)
                 exportHUD?.hide()
                 exportHUD = nil
                 Log.capture.info("gif exported: \(destination.lastPathComponent, privacy: .public) frames=\(frames, privacy: .public)")

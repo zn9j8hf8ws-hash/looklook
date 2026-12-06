@@ -73,6 +73,44 @@ enum GIFStreamSelfTest {
         return 0
     }
 
+    /// `--gif-export <src> <out> <start> <dur> [fps] [w]`：走产品分派路径，用来验证开关两侧
+    static func runService(_ arguments: [String]) -> Int32 {
+        guard arguments.count >= 5 else {
+            print("用法：--gif-export <src> <out> <start> <dur> [fps] [w]")
+            return 2
+        }
+        let source = URL(fileURLWithPath: arguments[1])
+        let output = URL(fileURLWithPath: arguments[2])
+        let start = Double(arguments[3]) ?? 0
+        let duration = Double(arguments[4]) ?? 0
+        let fps = arguments.count > 5 ? (Double(arguments[5]) ?? 10) : 10
+        let width = arguments.count > 6 ? CGFloat(Double(arguments[6]) ?? 720) : 720
+        let options = GIFExportService.Options(fps: fps, maxWidth: width)
+        var frames = -1
+        var failure: String?
+        var done = false
+        Task {
+            do {
+                frames = try await GIFExportService.export(source: source, start: start,
+                                                            end: start + duration,
+                                                            to: output, options: options)
+            } catch {
+                failure = error.localizedDescription
+            }
+            done = true
+        }
+        let began = Date()
+        while !done && Date().timeIntervalSince(began) < 900 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        if let failure {
+            print("gif-export: legacy=\(GIFExportService.usesLegacyEncoder) result=fail error=\(failure)")
+            return 1
+        }
+        print("gif-export: legacy=\(GIFExportService.usesLegacyEncoder) frames=\(frames) result=ok")
+        return 0
+    }
+
     static func verify(_ arguments: [String]) -> Int32 {
         guard arguments.count >= 5 else {
             print("用法：--gif-stream-verify <gif> <src> <start> <fps> [w]")

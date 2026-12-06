@@ -1,4 +1,3 @@
-#if SELFTEST
 import AVFoundation
 import CoreGraphics
 import Foundation
@@ -12,7 +11,7 @@ import Foundation
 /// 录屏以大面积纯色为主，这套策略接近无损；照片类会有色带。
 /// 体积：与上一帧逐像素比较，只写变化矩形；完全相同的帧并入前一帧延时。
 ///
-/// P1 验收通过前只编进 SelfTest 构建。
+/// 默认走这里；`LookLookLegacyGIFEncoder` 设为 YES 可退回旧实现。
 enum GIFStreamEncoder {
 
     struct Options {
@@ -633,4 +632,3 @@ enum GIFWriter {
         return out
     }
 }
-#endif
