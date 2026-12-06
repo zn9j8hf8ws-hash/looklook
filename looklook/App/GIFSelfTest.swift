@@ -128,3 +128,84 @@ enum GIFSelfTest {
         return passed ? 0 : 1
     }
 }
+
+/// `--gif-baseline <src.mp4> <out.gif> <start> <duration> [fps] [width] [budgetMB]`
+///
+/// 只跑**现有** GIFExporter，不碰屏幕捕获：给 P1 决策量旧路径的时长上限、峰值内存和体积。
+/// 输出一行 `baseline:` 前缀的机器可读结果，便于反复跑做成曲线。
+enum GIFBaseline {
+
+    private static func footprint() -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+
+    static func run(_ arguments: [String]) -> Int32 {
+        guard arguments.count >= 6 else {
+            print("用法：--gif-baseline <src.mp4> <out.gif> <start> <duration> [fps] [width] [budgetMB]")
+            return 2
+        }
+        let source = URL(fileURLWithPath: arguments[1])
+        let output = URL(fileURLWithPath: arguments[2])
+        let start = Double(arguments[3]) ?? 0
+        let duration = Double(arguments[4]) ?? 0
+        let fps = arguments.count > 5 ? (Double(arguments[5]) ?? 10) : 10
+        let width = arguments.count > 6 ? (Double(arguments[6]) ?? 720) : 720
+        let budget = arguments.count > 7 ? (Int(arguments[7]) ?? 512) : 512
+
+        guard FileManager.default.fileExists(atPath: source.path) else {
+            print("FAIL: 源文件不存在 \(source.path)")
+            return 1
+        }
+        try? FileManager.default.createDirectory(at: output.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        var options = GIFExporter.Options()
+        options.fps = fps
+        options.maxWidth = width
+        options.frameByteBudget = budget * 1024 * 1024
+
+        let baseline = footprint()
+        var peak = baseline
+        let sampler = DispatchSource.makeTimerSource(queue: .global())
+        sampler.schedule(deadline: .now(), repeating: .milliseconds(50))
+        sampler.setEventHandler { peak = max(peak, footprint()) }
+        sampler.resume()
+
+        let began = Date()
+        var frames = -1
+        var failure: String?
+        var done = false
+        Task {
+            do {
+                frames = try await GIFExporter.export(source: source, start: start, end: start + duration,
+                                                      to: output, options: options)
+            } catch {
+                failure = error.localizedDescription
+            }
+            done = true
+        }
+        while !done && Date().timeIntervalSince(began) < 900 {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        sampler.cancel()
+        let elapsed = Date().timeIntervalSince(began)
+        peak = max(peak, footprint())
+
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: output.path)[.size] as? Int).flatMap { $0 } ?? 0
+        let peakMB = Double(peak) / 1024 / 1024
+        let baseMB = Double(baseline) / 1024 / 1024
+        let line = "baseline: src=\(source.lastPathComponent) dur=\(duration)s fps=\(fps) w=\(Int(width)) "
+            + "budget=\(budget)MB frames=\(frames) bytes=\(failure == nil ? bytes : 0) "
+            + "peakMB=\(String(format: "%.1f", peakMB)) baseMB=\(String(format: "%.1f", baseMB)) "
+            + "elapsed=\(String(format: "%.1f", elapsed))s "
+            + (failure == nil ? "result=ok" : "result=fail error=\(failure!)")
+        print(line)
+        return failure == nil ? 0 : 1
+    }
+}

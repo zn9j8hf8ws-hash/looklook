@@ -162,6 +162,10 @@ if let index = arguments.firstIndex(of: "--selftest-scroll") {
     exit(code)
 }
 
+if let index = arguments.firstIndex(of: "--gif-baseline") {
+    exit(GIFBaseline.run(Array(arguments[index...])))
+}
+
 if let index = arguments.firstIndex(of: "--selftest-gif") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     exit(GIFSelfTest.run(directory: directory))
