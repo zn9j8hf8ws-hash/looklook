@@ -156,8 +156,11 @@ final class StylePanel: NSPanel {
                             animated: hasBuiltOnce)
         hasBuiltOnce = true
 
-        root.addArrangedSubview(makeThicknessGroup())
-        root.addArrangedSubview(makeBarSeparator())
+        // 编号没有粗细概念（尺寸走滚轮），不摆一个点了没反应的圆点块
+        if tool != .number {
+            root.addArrangedSubview(makeThicknessGroup())
+            root.addArrangedSubview(makeBarSeparator())
+        }
         root.addArrangedSubview(makePrimaryRow())
         root.addArrangedSubview(makeBarSeparator())
         root.addArrangedSubview(makeColorArea())
