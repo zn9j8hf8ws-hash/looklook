@@ -12,6 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# 先生成工程，再算"脏"状态：否则 xcodegen 产生的改动不会被计入 +dirty
+xcodegen generate >/dev/null
+
 COUNT=$(git rev-list --count HEAD)
 SHA=$(git rev-parse --short HEAD)
 DIRTY=""
@@ -21,7 +24,6 @@ fi
 
 echo "== 版本：0.4.0 ($COUNT) @${SHA}${DIRTY}"
 
-xcodegen generate >/dev/null
 xcodebuild -project looklook.xcodeproj \
            -scheme looklook \
            -configuration Release \
