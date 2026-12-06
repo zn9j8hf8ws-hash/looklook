@@ -219,6 +219,50 @@ final class ScrollCanvasTests: XCTestCase {
         XCTAssertEqual(canvas.height, tall, "回滚不应缩短已采集的范围")
     }
 
+
+    // MARK: - P3 周期性内容歧义
+
+    /// 每张卡片结构一致、只有序号不同：相隔一整个卡片高度的偏移几乎一样好。
+    private func periodicPage(width: Int = 400, height: Int = 3000, period: Int = 250) -> CGImage {
+        let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+        for y in stride(from: 0, to: height, by: period) {
+            ctx.setFillColor(CGColor(gray: 0.55, alpha: 1))
+            ctx.fill(CGRect(x: 20, y: CGFloat(height - y - 220), width: 360, height: 2))
+            ctx.fill(CGRect(x: 20, y: CGFloat(height - y - 2), width: 360, height: 2))
+            for line in stride(from: 20, to: 200, by: 16) {
+                ctx.fill(CGRect(x: 30, y: CGFloat(height - y - line - 6), width: 180, height: 6))
+                ctx.fill(CGRect(x: 230, y: CGFloat(height - y - line - 6), width: 120, height: 6))
+            }
+            let index = y / period
+            ctx.setFillColor(CGColor(gray: 0.2, alpha: 1))
+            ctx.fill(CGRect(x: 360, y: CGFloat(height - y - 40), width: 6, height: CGFloat(4 + index % 9)))
+        }
+        return ctx.makeImage()!
+    }
+
+    /// 修复前实测：滚 282 px 会给出 -484、置信度 1.0，长图整块重复。
+    @MainActor func testPeriodicContentNeverGivesWrongOffset() throws {
+        let page = periodicPage()
+        for step in [282, 120] {
+            let previous = crop(page, top: 0, height: 600)
+            let current = crop(page, top: step, height: 600)
+
+            // 没有运动历史：宁可不结论，也不能给出一个错的偏移
+            if let blind = ScrollOffsetEstimator.estimate(current: current, previous: previous) {
+                XCTAssertEqual(blind.offset, step, accuracy: 2, "无历史时给出了错误偏移 \(blind.offset)")
+            }
+            // 有运动历史：必须按连续性选对
+            let guided = try XCTUnwrap(ScrollOffsetEstimator.estimate(current: current, previous: previous,
+                                                                      expectedOffset: step))
+            XCTAssertEqual(guided.offset, step, accuracy: 2, "有历史时偏移应为 \(step)")
+            XCTAssertGreaterThan(guided.confidence, 0.5)
+        }
+    }
+
     // MARK: - 工具
 
     private func pixelDifference(_ a: CGImage, _ b: CGImage) -> Double? {

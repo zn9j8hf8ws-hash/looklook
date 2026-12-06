@@ -11,6 +11,8 @@ enum Log {
     static let hotkey = Logger(subsystem: subsystem, category: "hotkey")
     static let output = Logger(subsystem: subsystem, category: "output")
     static let ocr = Logger(subsystem: subsystem, category: "ocr")
+    /// 长截图逐帧决策：偏移、置信度、增长量。只记数字，不记像素
+    static let scroll = Logger(subsystem: subsystem, category: "scroll")
 }
 
 enum ErrorCode {

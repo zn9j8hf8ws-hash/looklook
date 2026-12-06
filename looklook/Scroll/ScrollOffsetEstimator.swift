@@ -25,7 +25,9 @@ enum ScrollOffsetEstimator {
         var isConfident: Bool { confidence >= 0.5 }
     }
 
-    static func estimate(current: CGImage, previous: CGImage) -> Estimate? {
+    /// - Parameter expectedOffset: 上一帧认可的偏移。页面有周期性重复内容时（卡片列表、表格），
+    ///   相差一两个周期的偏移会得到几乎一样的误差；这时只能靠运动连续性选对，选不出就不下结论。
+    static func estimate(current: CGImage, previous: CGImage, expectedOffset: Int? = nil) -> Estimate? {
         guard current.width == previous.width, current.height == previous.height else { return nil }
         guard let overlap = PixelOverlap(current, previous) else { return nil }
         if overlap.current == overlap.previous {
@@ -57,12 +59,24 @@ enum ScrollOffsetEstimator {
 
         func decide(proposed: Int?) -> Estimate? {
             var candidates: Set<Int> = []
-            for column in 0..<3 {
-                for candidate in coarse.sorted(by: { $0.errors[column] < $1.errors[column] }).prefix(3) {
-                    candidates.formUnion((candidate.offset - stride)...(candidate.offset + stride))
+            // 每列取「误差接近本列最优」的位置，并按 32 px 聚类后各留一个。
+            // 只取前 3 名会在周期性页面上出错：卡片列表里 0、±一个周期都近似最优，
+            // 前 3 名全落在 0 附近，真正的周期性候选（相差一整个卡片高度）根本没进候选集。
+            for column in 0..<3 where weights[column] > 0 {
+                let sorted = coarse.sorted { $0.errors[column] < $1.errors[column] }
+                let bestError = sorted.first?.errors[column] ?? .infinity
+                var centers: [Int] = []
+                for item in sorted {
+                    guard item.errors[column] <= bestError + 1.5 else { break }
+                    if !centers.contains(where: { abs($0 - item.offset) < 32 }) {
+                        centers.append(item.offset)
+                        if centers.count >= 4 { break }
+                    }
                 }
+                for center in centers { candidates.formUnion((center - stride)...(center + stride)) }
             }
             if let proposed { candidates.formUnion((proposed - 2)...(proposed + 2)) }
+            if let expectedOffset { candidates.formUnion((expectedOffset - 2)...(expectedOffset + 2)) }
             let checked = candidates.filter { abs($0) <= overlap.maximumOffset }
                 .map { (offset: $0, errors: overlap.columnErrors(at: $0)) }
             let minima = (0..<3).map { column in checked.map { $0.errors[column] }.min() ?? .infinity }
@@ -89,13 +103,27 @@ enum ScrollOffsetEstimator {
                     : lhs.error < rhs.error
             }) else { return nil }
 
+            // 周期性内容：相差很大（≥32 px，远超亚像素/抗锯齿）的偏移也可能一样好。
+            // 实机证据：卡片列表滚 282 px 时，估算器会给出 -484，置信度还是 1.0，长图于是整块重复。
+            // 这种情况不能自己拍板——有运动历史就按最接近的那个，没有就这次不结论（等下一帧）。
+            var chosen = best
+            let rival = agreeing.filter { abs($0.offset - best.offset) >= 32 }
+                .min { $0.error < $1.error }
+            if let rival, rival.error <= best.error + 0.75 {
+                guard let expectedOffset,
+                      let near = agreeing.filter({ abs($0.offset - expectedOffset) <= 48 })
+                        .min(by: { $0.error < $1.error })
+                else { return nil }
+                chosen = near
+            }
+
             // 置信度：可靠列占比越大越可信；误差 0 → 1，误差 6 → 约 0.5
             let reliableWeight = Double(reliable.reduce(0) { $0 + weights[$1] })
             let totalWeight = max(1, Double(weights.reduce(0, +)))
-            let errorScore = max(0, 1 - best.error / maximumPixelError)
+            let errorScore = max(0, 1 - chosen.error / maximumPixelError)
             // 1/3 权重的一列也应有 ~0.66：门槛是 0.5，乘 1.4 时单列只有 0.46，会被自己判成低置信
             let confidence = min(1, max(0, reliableWeight / totalWeight) * (0.5 + 0.5 * errorScore) * 2.0)
-            return Estimate(offset: best.offset, confidence: confidence)
+            return Estimate(offset: chosen.offset, confidence: confidence)
         }
 
         // 像素证据先拍板。像素这条路过不了（画面变化太碎、或跳得太远）才请 Vision 出提议再复核——

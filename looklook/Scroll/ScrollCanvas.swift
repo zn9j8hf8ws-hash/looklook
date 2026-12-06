@@ -43,6 +43,8 @@ final class ScrollCanvas {
     private(set) var height = 0
     /// 有没有出现过「认不出滚动量」的帧（用于提示可能有缺块）
     private(set) var hasUnmatchedFrame = false
+    /// 上一帧认可的偏移，用于周期性内容下的运动连续性判断
+    private var lastOffset: Int?
 
     private var previous: CGImage?
     private var position = 0
@@ -104,6 +106,7 @@ final class ScrollCanvas {
         bandAttempts = 0
         footerSettled = false
         previousContent = nil
+        lastOffset = nil
         hasUnmatchedFrame = false
         self.scale = max(1, scale)
         memoryBytes = Self.byteCount(first)
@@ -136,7 +139,8 @@ final class ScrollCanvas {
 
         // 有固定栏就先切掉再估偏移：不切的话表头那些「每帧都一样」的行会把偏移往 0 拉
         var estimate = ScrollOffsetEstimator.estimate(current: cropContent(frame),
-                                                      previous: previousContent ?? cropContent(anchor))
+                                                      previous: previousContent ?? cropContent(anchor),
+                                                      expectedOffset: lastOffset)
             .flatMap { $0.isConfident ? $0 : nil }
         // 顶栏如果量错了（把内容当成固定栏切掉），裁剪后的区域永远对不上。
         // 这时退回整幅重估一次，并且丢掉这个顶栏结论——否则后面每一帧都会死在同一个坑里。
@@ -144,13 +148,15 @@ final class ScrollCanvas {
             Log.capture.info("scroll leading band rejected: retry on full frame")
             leadingTrim = 0
             previousContent = nil
-            estimate = ScrollOffsetEstimator.estimate(current: frame, previous: anchor)
+            estimate = ScrollOffsetEstimator.estimate(current: frame, previous: anchor, expectedOffset: lastOffset)
                 .flatMap { $0.isConfident ? $0 : nil }
         }
         guard let estimate else {
+            Log.scroll.info("frame rejected size=\(frame.width, privacy: .public)x\(frame.height, privacy: .public) trims=\(self.leadingTrim, privacy: .public)/\(self.footerTrim, privacy: .public)")
             hasUnmatchedFrame = true
             return false        // 锚点不动，等下一帧追上来
         }
+        Log.scroll.info("offset=\(estimate.offset, privacy: .public) conf=\(estimate.confidence, privacy: .public) pos=\(self.position, privacy: .public) height=\(self.height, privacy: .public) trims=\(self.leadingTrim, privacy: .public)/\(self.footerTrim, privacy: .public)")
         previousContent = cropContent(frame)
 
         // 固定底栏已经拼进去的那条尾巴要裁掉，否则长图里会留一条半截的栏
@@ -174,6 +180,7 @@ final class ScrollCanvas {
             }
         }
         position = nextPosition
+        lastOffset = estimate.offset
         lastAppendHeight = max(0, growth)
         previous = frame
         hasUnmatchedFrame = false
