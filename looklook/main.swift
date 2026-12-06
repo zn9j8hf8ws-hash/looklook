@@ -233,6 +233,11 @@ if arguments.contains("--selftest-record-flow") {
     exit(RecordFlowSelfTest.run())
 }
 
+if let index = arguments.firstIndex(of: "--selftest-beautify") {
+    let directory = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-beautify"
+    exit(MainActor.assumeIsolated { BeautifySelfTest.run(directory: directory) })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-ui") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "/tmp/looklook-ui"
     exit(MainActor.assumeIsolated { UISelfTest.run(directory: directory) })

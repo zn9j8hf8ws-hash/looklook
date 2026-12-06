@@ -31,7 +31,7 @@ final class CaptureToolbarPanel: NSPanel {
     /// 第一行固定的结果动作
     static let inlineResults: [ToolbarAction] = [.undo, .redo, .close, .pin, .save, .copy]
     /// 收进「更多」的动作
-    static let moreActions: [ToolbarAction] = [.scrollCapture, .record, .ocr, .colorPick]
+    static let moreActions: [ToolbarAction] = [.beautify, .scrollCapture, .record, .ocr, .colorPick]
 
     private let iconSize: CGFloat
     private var buttons: [ToolbarAction: ToolbarButton] = [:]
@@ -161,7 +161,7 @@ final class CaptureToolbarPanel: NSPanel {
 
     private static func groupIndex(for action: ToolbarAction) -> Int {
         switch action {
-        case .select, .rect, .arrow, .pen, .highlighter, .mosaic, .text, .number, .colorPick, .eraser: return 0
+        case .select, .rect, .arrow, .pen, .highlighter, .mosaic, .text, .number, .beautify, .colorPick, .eraser: return 0
         case .scrollCapture, .ocr, .record: return 1
         case .undo, .redo: return 2
         case .close, .pin, .save, .copy: return 3

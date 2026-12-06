@@ -80,6 +80,7 @@ final class CaptureSession {
     private let recentColors = RecentColors()
     /// 取色期间的跟手定时器：不依赖 mouseMoved（面板抢到 key 后遮罩收不到移动事件）
     private var colorPickTimer: Timer?
+    private var beautifyController: BeautifyWindowController?
     /// ocrResult 对应的选区；选区一变就作废，绝不能把旧结果套到新区域上
     private var ocrResultRect: CGRect?
     /// 上一次识别为空的选区：同一选区不再自动重试，避免每次 ⌥ 都重跑一遍
@@ -547,6 +548,26 @@ final class CaptureSession {
             hoverWindow = window.quartzFrame
             refresh()
         }
+    }
+
+    // MARK: - 美化
+
+    /// 带着当前标注结果进独立工作区；截图主链路不动，关窗即回到编辑
+    private func openBeautifyWorkspace() {
+        guard let image = composeFinalImage() else {
+            onError?("无法生成截图图像，请重试。")
+            return
+        }
+        if let existing = beautifyController {
+            existing.show()
+            return
+        }
+        let controller = BeautifyWindowController(base: image)
+        controller.onClose = { [weak self] in
+            self?.beautifyController = nil
+        }
+        beautifyController = controller
+        controller.show()
     }
 
     // MARK: - 编号
@@ -1068,6 +1089,8 @@ final class CaptureSession {
             let region = selection
             finish()
             if let region { onRecordRequest?(region) }
+        case .beautify:
+            openBeautifyWorkspace()
         case .colorPick:
             toggleColorPick()
         case .scrollCapture:

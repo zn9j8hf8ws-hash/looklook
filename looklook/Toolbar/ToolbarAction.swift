@@ -10,6 +10,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     case mosaic
     case text
     case number
+    case beautify
     case colorPick
     case eraser
     case scrollCapture
@@ -55,6 +56,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .mosaic: return "checkerboard.rectangle"
         case .text: return "textformat"
         case .number: return "number.circle"
+        case .beautify: return "wand.and.stars"
         case .colorPick: return "eyedropper"
         case .scrollCapture: return "arrow.up.and.down"
         case .ocr: return "text.viewfinder"
@@ -80,6 +82,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .mosaic: return "马赛克"
         case .text: return "文字"
         case .number: return "步骤编号"
+        case .beautify: return "美化"
         case .colorPick: return "取色"
         case .scrollCapture: return "滚动长截图"
         case .ocr: return "文字识别"
@@ -100,7 +103,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     /// 是否已在本阶段实现。未实现的按钮置灰，不做假动作。
     var isImplementedInCurrentStage: Bool {
         switch self {
-        case .select, .rect, .arrow, .pen, .mosaic, .text, .number, .colorPick, .ocr, .record, .scrollCapture,
+        case .select, .rect, .arrow, .pen, .mosaic, .text, .number, .beautify, .colorPick, .ocr, .record, .scrollCapture,
              .undo, .redo, .close, .pin, .save, .copy:
             return true
         default: return false
