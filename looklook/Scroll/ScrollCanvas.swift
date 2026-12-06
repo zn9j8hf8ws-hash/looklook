@@ -72,6 +72,10 @@ final class ScrollCanvas {
     /// 每帧顶部不动的条带（像素）。只用于「估算偏移时先把它切掉」，否则半屏大的表头会把偏移带偏。
     /// 画布顶部**不裁**：顶栏在长图最上方留一次，是用户当时看到的真实样子；裁掉会连带丢一行内容。
     private(set) var leadingTrim = 0
+    /// 左右固定侧栏（像素宽）：侧栏只该在最上面那一屏出现一次，往下不能每帧重复贴一遍。
+    /// 贴新条带时把这两条列带抹成旁边内容/底色的延续。
+    private(set) var leftFixedColumns = 0
+    private(set) var rightFixedColumns = 0
     /// 静态边带只量一次：固定栏特征在一次会话里基本不变，不必每帧都算
     private var bandAttempts = 0
     /// 画布底部那条固定栏是否已经裁掉（只能裁一次，否则会一路往上啃内容）
@@ -121,6 +125,8 @@ final class ScrollCanvas {
         lastAppendHeight = 0
         footerTrim = 0
         leadingTrim = 0
+        leftFixedColumns = 0
+        rightFixedColumns = 0
         bandAttempts = 0
         footerSettled = false
         previousContent = nil
@@ -151,8 +157,15 @@ final class ScrollCanvas {
             if insets.leading >= 8, insets.leading < frame.height / 3 {
                 leadingTrim = insets.leading
             }
-            if leadingTrim > 0 || footerTrim > 0 {
-                Log.capture.info("scroll static bands: leading=\(self.leadingTrim, privacy: .public) trailing=\(self.footerTrim, privacy: .public)")
+            let columns = ScrollEdgeBands.columnInsets(previous: anchor, next: frame)
+            if columns.leading >= 40, columns.leading < frame.width / 3 {
+                leftFixedColumns = columns.leading
+            }
+            if columns.trailing >= 40, columns.trailing < frame.width / 3 {
+                rightFixedColumns = columns.trailing
+            }
+            if leadingTrim > 0 || footerTrim > 0 || leftFixedColumns > 0 || rightFixedColumns > 0 {
+                Log.capture.info("scroll static bands: leading=\(self.leadingTrim, privacy: .public) trailing=\(self.footerTrim, privacy: .public) left=\(self.leftFixedColumns, privacy: .public) right=\(self.rightFixedColumns, privacy: .public)")
             }
         }
 
@@ -162,7 +175,11 @@ final class ScrollCanvas {
         var estimate: ScrollOffsetEstimator.Estimate?
         if Self.verifierEnabled {
             let expected = prior.expectedPixels(scale: scale, at: ProcessInfo.processInfo.systemUptime)
-            switch ScrollOffsetVerifier.resolve(current: frame, previous: anchor,
+            // 固定侧栏那几列每帧都一样，留在逐行验证里就是天然的「反证」——
+            // 23% 的列永远对不上，行匹配率被拖到阈值以下，整帧被拒。验证与估偏移都只在内容区做，
+            // 拼图仍然用整幅宽（侧栏只保留首屏那一次）。
+            switch ScrollOffsetVerifier.resolve(current: Self.dropColumns(frame, left: leftFixedColumns, right: rightFixedColumns),
+                                                previous: Self.dropColumns(anchor, left: leftFixedColumns, right: rightFixedColumns),
                                                 expected: expected,
                                                 headerRows: leadingTrim, footerRows: footerTrim,
                                                 maxOffset: frame.height - 24) {
@@ -181,8 +198,8 @@ final class ScrollCanvas {
 
         // 有固定栏就先切掉再估偏移：不切的话表头那些「每帧都一样」的行会把偏移往 0 拉
         if estimate == nil {
-            estimate = ScrollOffsetEstimator.estimate(current: cropContent(frame),
-                                                      previous: previousContent ?? cropContent(anchor),
+            estimate = ScrollOffsetEstimator.estimate(current: Self.dropColumns(cropContent(frame), left: leftFixedColumns, right: rightFixedColumns),
+                                                      previous: previousContent ?? Self.dropColumns(cropContent(anchor), left: leftFixedColumns, right: rightFixedColumns),
                                                       expectedOffset: lastOffset)
                 .flatMap { $0.isConfident ? $0 : nil }
         }
@@ -396,7 +413,8 @@ final class ScrollCanvas {
         guard stripHeight > 0, stripHeight <= stripBottom,
               let strip = frame.cropping(to: CGRect(x: 0, y: stripBottom - stripHeight,
                                                     width: frame.width, height: stripHeight)),
-              let copied = Self.detached(strip) else { return false }
+              let raw = Self.detached(strip) else { return false }
+        let copied = Self.maskFixedColumns(raw, left: leftFixedColumns, right: rightFixedColumns) ?? raw
         if replacing > 0, !trimTail(rows: replacing) { return false }
         segments.append(Self.segment(image: copied))
         memoryBytes += Self.byteCount(copied)
@@ -406,6 +424,77 @@ final class ScrollCanvas {
         composedCache = nil
         spillIfNeeded()
         return true
+    }
+
+    /// 只保留内容区宽度（去掉左右固定侧栏的列带）。用于验证与估偏移，不用于落图。
+    private static func dropColumns(_ image: CGImage, left: Int, right: Int) -> CGImage {
+        guard left + right > 0, image.width > left + right + 24 else { return image }
+        let rect = CGRect(x: left, y: 0, width: image.width - left - right, height: image.height)
+        return image.cropping(to: rect) ?? image
+    }
+
+    /// 把左右固定侧栏的列带抹掉：侧栏在最上面那一屏已经出现过一次，往下再贴原样就是重复的图标/文字。
+    ///
+    /// 填充色取"内容区整片的主导色"，只算一次、整条列带共用。逐行取色（哪怕取众数）都不行：
+    /// 一行字正好压在列带边上时，24 列窗口里笔画比底色多，取出来就是一条一条的深色横杠。
+    /// 用整片主导色相当于把侧栏抹成页面底色，白底页面看不出接缝，也不会造出新内容。
+    static func maskFixedColumns(_ image: CGImage, left: Int, right: Int) -> CGImage? {
+        guard left > 0 || right > 0, image.width > left + right + 1 else { return nil }
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard rep.samplesPerPixel >= 4, rep.bitsPerPixel >= 32,
+              let data = rep.bitmapData else { return nil }
+        let width = rep.pixelsWide, height = rep.pixelsHigh
+        let rowBytes = rep.bytesPerRow
+        let pixelBytes = rep.bitsPerPixel / 8
+        guard let fill = dominantColor(data, width: width, height: height, rowBytes: rowBytes,
+                                       pixelBytes: pixelBytes, left: left, right: right) else { return nil }
+
+        for y in 0..<height {
+            let row = data.advanced(by: y * rowBytes)
+            if left > 0, left < width {
+                for x in 0..<left {
+                    memcpy(row.advanced(by: x * pixelBytes), fill, pixelBytes)
+                }
+            }
+            if right > 0, right < width - left {
+                for x in (width - right)..<width {
+                    memcpy(row.advanced(by: x * pixelBytes), fill, pixelBytes)
+                }
+            }
+        }
+        return rep.cgImage
+    }
+
+    /// 内容区（去掉两侧列带）里出现最多的颜色；按 5 位量化统计，避免抗锯齿把直方图摊平
+    private static func dominantColor(_ data: UnsafeMutablePointer<UInt8>,
+                                      width: Int, height: Int, rowBytes: Int,
+                                      pixelBytes: Int, left: Int, right: Int) -> [UInt8]? {
+        let startX = max(0, left), endX = width - max(0, right)
+        guard endX > startX else { return nil }
+        var buckets: [Int: (count: Int, samples: [(UInt32, UInt8, UInt8, UInt8)])] = [:]
+        var best: (key: Int, count: Int) = (0, 0)
+
+        var y = 0
+        while y < height {
+            let row = data.advanced(by: y * rowBytes)
+            var x = startX
+            while x < endX {
+                let offset = x * pixelBytes
+                let r = row[offset], g = row[offset + 1], b = row[offset + 2]
+                let key = (Int(r) >> 3) << 10 | (Int(g) >> 3) << 5 | (Int(b) >> 3)
+                var bucket = buckets[key] ?? (0, [])
+                bucket.count += 1
+                if bucket.samples.count < 8 { bucket.samples.append((UInt32(offset), r, g, b)) }
+                buckets[key] = bucket
+                if bucket.count > best.count { best = (key, bucket.count) }
+                x += 6
+            }
+            y += 12
+        }
+        guard best.count > 0, let bucket = buckets[best.key] else { return nil }
+        let average = bucket.samples.reduce((0, 0, 0)) { (($0.0 + Int($1.1)), ($0.1 + Int($1.2)), ($0.2 + Int($1.3))) }
+        let n = max(1, bucket.samples.count)
+        return [UInt8(average.0 / n), UInt8(average.1 / n), UInt8(average.2 / n), 255]
     }
 
     /// 从尾部裁掉 n 行（固定条带 / 重画尾巴）；裁不动就返回 false

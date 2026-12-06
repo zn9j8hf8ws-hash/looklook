@@ -90,6 +90,60 @@ enum ScrollEdgeBands {
         return structured >= max(2, end / 10) ? end : 0
     }
 
+    /// 左右固定栏（侧栏）：同一屏位置上每帧都一样的列，且这些列本身有结构（图标/文字），
+    /// 同时中间区域确实在滚动。返回像素宽度（0 表示没有）。
+    static func columnInsets(previous: CGImage, next: CGImage) -> (leading: Int, trailing: Int) {
+        guard previous.width == next.width, previous.height == next.height,
+              let a = grayBytes(previous), let b = grayBytes(next) else { return (0, 0) }
+        let width = min(analysisWidth, previous.width), height = previous.height
+        guard width >= 64, height >= 48, a != b else { return (0, 0) }
+
+        var diff = [Double](repeating: 0, count: width)
+        var structure = [Double](repeating: 0, count: width)
+        for x in 0..<width {
+            let left = max(0, x - 1)
+            var diffSum = 0.0, structureSum = 0.0
+            for y in 0..<height {
+                let up = max(0, y - 1)
+                let pa = Int(a[y * width + x]), pb = Int(b[y * width + x])
+                diffSum += Double(abs(pa - pb))
+                let horizontal = max(abs(pa - Int(a[y * width + left])), abs(pb - Int(b[y * width + left])))
+                let vertical = max(abs(pa - Int(a[up * width + x])), abs(pb - Int(b[up * width + x])))
+                structureSum += Double(max(horizontal, vertical))
+            }
+            diff[x] = diffSum / Double(height) / 255.0
+            structure[x] = structureSum / Double(height) / 255.0
+        }
+
+        // 中间列得真的有内容在动，否则整屏静止时所有列都"一样"
+        let midStart = width / 4
+        let midEnd = max(midStart + 1, width * 3 / 4)
+        let moving = (midStart..<midEnd).filter { diff[$0] >= 0.010 || structure[$0] >= 0.006 }.count
+        guard moving >= max(4, (midEnd - midStart) / 10) else { return (0, 0) }
+
+        func band(fromLeft: Bool) -> Int {
+            let maxBand = width / 3
+            var end = 0
+            for index in 0..<maxBand {
+                let x = fromLeft ? index : width - 1 - index
+                if diff[x] <= 0.012 {
+                    end += 1
+                } else {
+                    break
+                }
+            }
+            guard end >= 8 else { return 0 }
+            let columns = (0..<end).map { fromLeft ? $0 : width - 1 - $0 }
+            let structured = columns.filter { structure[$0] >= 0.008 }.count
+            // 至少要有两条真正的结构边（图标/文字轮廓），否则纯留白也会被当成固定栏抹平。
+            // 侧栏通常只有零星图标，按比例要求会误杀，这里只要求绝对数量。
+            guard structured >= 2 else { return 0 }
+            return Int((Double(end) * Double(previous.width) / Double(width)).rounded())
+        }
+
+        return (band(fromLeft: true), band(fromLeft: false))
+    }
+
     // MARK: - 灰度
 
     /// 缩到 ≤256 列再做行分析：原始 2200×1910 逐像素扫一遍要 2.5 秒（Debug），
