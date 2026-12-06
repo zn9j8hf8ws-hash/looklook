@@ -714,6 +714,13 @@ final class SelectionOverlayView: NSView {
             clearColorPick()
             return
         }
+        // 定时器每帧都会调，位置和颜色都没变就不重画整屏
+        if let previous = colorPickState,
+           previous.color == sample.color,
+           abs(previous.point.x - sample.local.x) < 0.5,
+           abs(previous.point.y - sample.local.y) < 0.5 {
+            return
+        }
         colorPickState = (sample.patch, sample.color, sample.local)
         setNeedsDisplay(bounds)
     }

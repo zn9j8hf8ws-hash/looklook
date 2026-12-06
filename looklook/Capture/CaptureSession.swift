@@ -78,6 +78,8 @@ final class CaptureSession {
     /// 取色模式：只读画布像素、写剪贴板，不改任何标注对象
     private(set) var colorPickMode = false
     private let recentColors = RecentColors()
+    /// 取色期间的跟手定时器：不依赖 mouseMoved（面板抢到 key 后遮罩收不到移动事件）
+    private var colorPickTimer: Timer?
     /// ocrResult 对应的选区；选区一变就作废，绝不能把旧结果套到新区域上
     private var ocrResultRect: CGRect?
     /// 上一次识别为空的选区：同一选区不再自动重试，避免每次 ⌥ 都重跑一遍
@@ -191,6 +193,8 @@ final class CaptureSession {
         hideStylePanel()
         hideToolbar()
         colorPickMode = false
+        colorPickTimer?.invalidate()
+        colorPickTimer = nil
         for window in overlayWindows {
             window.orderOut(nil)
             window.contentView = nil
@@ -708,13 +712,27 @@ final class CaptureSession {
         for window in overlayWindows {
             if let view = window.contentView as? SelectionOverlayView { view.clearColorPick() }
         }
-        let mouse = geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation)
-        updateColorLoupe(at: mouse)
+        // 点面板/工具条上的吸管会把 key 抢到那个窗口，遮罩就收不到 mouseMoved。
+        // 两件事一起做：把光标下的遮罩设成 key，再用定时器跟手，彻底不靠移动事件。
+        let mouse = NSEvent.mouseLocation
+        if let window = overlayWindows.first(where: { $0.frame.contains(mouse) }) {
+            window.makeKeyAndOrderFront(nil)
+        }
+        updateColorLoupe(at: geometry.quartzPoint(fromAppKit: mouse))
+        colorPickTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            guard let self, self.colorPickMode else { return }
+            self.updateColorLoupe(at: self.geometry.quartzPoint(fromAppKit: NSEvent.mouseLocation))
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        colorPickTimer = timer
     }
 
     private func leaveColorPick() {
         guard colorPickMode else { return }
         colorPickMode = false
+        colorPickTimer?.invalidate()
+        colorPickTimer = nil
         for window in overlayWindows {
             if let view = window.contentView as? SelectionOverlayView { view.clearColorPick() }
         }
