@@ -59,7 +59,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .number: return "number.circle"
         case .beautify: return "wand.and.stars"
         case .colorPick: return "eyedropper"
-        case .scrollCapture: return "arrow.up.and.down"
+        case .scrollCapture: return "arrow.down.doc"
         case .ocr: return "text.viewfinder"
         case .record: return "record.circle"
         case .pin: return "pin"

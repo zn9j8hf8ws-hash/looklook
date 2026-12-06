@@ -684,3 +684,12 @@ LOOKLOOK_SCROLL_DUMP=/tmp/lk-dump /Applications/LookLook.app/Contents/MacOS/look
 **验证**：`--selftest-ui /tmp/lk-ui4` 出图确认 12 项 + 5 条竖线 + 更多贴右，参数条宽度独立（rect 530 / arrow 530 / pen 438 / mosaic 518 / text 654）；新增 2 条保存目录用例（可写目录、空/不存在回落桌面）。全量 250 项 0 失败；装机 `0.4.0 (145)`。
 
 **待真机确认**：非选择工具下 8 点拖拽手感与光标形变；保存弹框初始目录；工具条宽度在 13 寸屏是否仍贴边不越界。
+
+### 3.28 工具条视觉对齐参考图：线宽、选中态、长截图图标（2026-12-06）
+
+**背景**：用户拿两张放大的参考图问"是不是比你现在的好看点"。看图后承认：参考图确实更完整——笔画更重、选中项是浅灰底不是蓝底、长截图是一个"页面+上下箭头"的专属图形。原来的条是 SF regular 16pt、蓝底蓝图标、长截图用 `arrow.up.and.down`（只像"调高度"）。
+
+- 图标统一：`toolbarSymbolWeight` regular → medium，`toolbarSymbolScale` 16/28 → 19/28；更多按钮跟随同一权重。
+- 选中态：浅灰底（`Palette.toolbarActiveFill`，深色模式 16% 白）+ 墨色图标，蓝色只留给选区和主按钮。
+- 长截图：自绘 template 图（`ToolbarGlyph.scrollCapture`）：左边一页纸、右边一个向下的实心箭头，19pt 网格按 24×24 设计再缩放；按钮里再 ×1.12，不然细节糊。
+- **顺手抓到一个自检 bug**：`UISelfTest.write` 用「翻 CTM + `layer.render`」截图，位图图层会被上下镜像、文字不会——之前所有工具条自检图里的箭头都是反的（`arrow.up.right` 看着像 ↘），等于照错图验收了好几轮。改成 `cacheDisplay`，方向与屏幕一致。

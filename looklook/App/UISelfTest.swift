@@ -221,17 +221,10 @@ enum UISelfTest {
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                          isPlanar: false, colorSpaceName: .deviceRGB,
                                          bytesPerRow: 0, bitsPerPixel: 0) else { return false }
-        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return false }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        context.cgContext.translateBy(x: 0, y: CGFloat(height))
-        context.cgContext.scaleBy(x: 1, y: -1)
-        if let layer = view.layer {
-            layer.render(in: context.cgContext)
-        } else {
-            view.cacheDisplay(in: view.bounds, to: rep)
-        }
-        NSGraphicsContext.restoreGraphicsState()
+        // 以前这里是「翻 CTM + layer.render」：位图图层（图标）会被上下镜像，
+        // 文字不会，于是自检图里所有箭头都反着——照图验收等于看错图。
+        // cacheDisplay 走 AppKit 自己的绘制路径，方向和屏幕上一致。
+        view.cacheDisplay(in: view.bounds, to: rep)
         guard let data = rep.representation(using: .png, properties: [:]) else { return false }
         return (try? data.write(to: url)) != nil
     }

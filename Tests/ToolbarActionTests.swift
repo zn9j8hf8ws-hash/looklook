@@ -42,4 +42,17 @@ final class ToolbarActionTests: XCTestCase {
             XCTAssertNotNil(tool.toolbarAction)
         }
     }
+
+    func testScrollCaptureGlyphIsTemplateAndSized() {
+        let image = ToolbarGlyph.scrollCapture(pointSize: 19)
+        XCTAssertEqual(image.size.width, 19, accuracy: 0.01)
+        XCTAssertEqual(image.size.height, 19, accuracy: 0.01)
+        XCTAssertTrue(image.isTemplate, "自绘图要当模板用，才能跟着 tint 变色")
+    }
+
+    func testToolbarIconsShareOneWeight() {
+        // 2026-12-06 参考图是稍重的线框：regular 在 19pt 下太细
+        XCTAssertEqual(Theme.toolbarSymbolWeight, .medium)
+        XCTAssertEqual(Theme.toolbarSymbolScale, 19.0 / 28.0, accuracy: 0.0001)
+    }
 }

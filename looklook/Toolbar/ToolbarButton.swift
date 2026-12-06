@@ -62,10 +62,10 @@ final class ToolbarButton: NSButton {
         alphaValue = 1
 
         if isActiveTool {
-            // 当前工具已经由左侧选择块用实心蓝表达，这里只做浅蓝底 + 蓝色图标，
-            // 避免两块一模一样的实心蓝并排（参考图里内联工具没有第二块实心蓝）
-            layer.backgroundColor = Theme.Palette.accent.withAlphaComponent(0.14).cgColor
-            contentTintColor = Theme.Palette.accent
+            // 选中项用浅灰底 + 墨色图标（2026-12-06 参考图）：蓝色只留给选区与主按钮，
+            // 工具条上再出现一块蓝会和画面内容抢注意力
+            layer.backgroundColor = Theme.Palette.toolbarActiveFill.cgColor
+            contentTintColor = Theme.Palette.textPrimary
         } else if pressing {
             layer.backgroundColor = Theme.Palette.textPrimary
                 .withAlphaComponent(Theme.State.pressedFillAlpha).cgColor

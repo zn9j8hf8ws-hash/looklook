@@ -191,8 +191,10 @@ final class CaptureToolbarPanel: NSPanel {
 
         let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
                                                  weight: Theme.toolbarSymbolWeight)
-        if let image = NSImage(systemSymbolName: action.symbolName,
-                               accessibilityDescription: action.accessibilityLabel)?
+        if action == .scrollCapture {
+            button.image = ToolbarGlyph.scrollCapture(pointSize: iconSize * Theme.toolbarSymbolScale * 1.12)
+        } else if let image = NSImage(systemSymbolName: action.symbolName,
+                                      accessibilityDescription: action.accessibilityLabel)?
             .withSymbolConfiguration(config) {
             button.image = image
         }
@@ -215,7 +217,7 @@ final class CaptureToolbarPanel: NSPanel {
         button.widthAnchor.constraint(equalToConstant: Theme.Metrics.toolbarButtonSize.width).isActive = true
         button.heightAnchor.constraint(equalToConstant: Theme.Metrics.toolbarButtonSize.height).isActive = true
         let config = NSImage.SymbolConfiguration(pointSize: iconSize * Theme.toolbarSymbolScale,
-                                                 weight: .regular)
+                                                 weight: Theme.toolbarSymbolWeight)
         button.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: "更多")?
             .withSymbolConfiguration(config)
         button.refreshChrome()
@@ -313,7 +315,7 @@ final class ToolSelectorButton: NSButton {
         title = ""
         imagePosition = .imageOnly
         image = NSImage(systemSymbolName: "cursorarrow", accessibilityDescription: "切换工具")?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 16, weight: .regular))
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 17, weight: .medium))
         contentTintColor = Theme.Palette.textPrimary
         toolTip = "切换工具"
         setAccessibilityLabel("切换工具")
@@ -327,9 +329,9 @@ final class ToolSelectorButton: NSButton {
     func refreshChrome() {
         layer?.cornerRadius = Theme.Metrics.barButtonRadius
         layer?.backgroundColor = isActive
-            ? Theme.Palette.accent.withAlphaComponent(0.14).cgColor
+            ? Theme.Palette.toolbarActiveFill.cgColor
             : NSColor.clear.cgColor
-        contentTintColor = isActive ? Theme.Palette.accent : Theme.Palette.textPrimary
+        contentTintColor = Theme.Palette.textPrimary
     }
 
     @available(*, unavailable)

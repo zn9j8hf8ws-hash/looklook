@@ -18,13 +18,14 @@ enum Theme {
     static let labelCornerRadius: CGFloat = 5
     static let labelPadding = NSSize(width: 6, height: 3)
 
-    /// 工具条（对齐参考图：白色不透明浮层、细边、紧凑图标、激活项蓝底白图标）
+    /// 工具条（对齐 2026-12-06 参考图：白色浮层、细边、稍重的线框图标、选中项浅灰底+墨色图标）
     static let toolbarCornerRadius: CGFloat = 8
     static let toolbarIconColor = NSColor.labelColor
-    static let toolbarSymbolWeight = NSFont.Weight.regular
+    /// regular 太细，28pt 图标下笔画只有 1.2pt 左右，缩到状态栏大小就糊；medium 接近参考图手感
+    static let toolbarSymbolWeight = NSFont.Weight.medium
     /// 符号点数 = 用户设置的图标尺寸 × 该比例。0.571 = 16/28：
     /// 默认 28 时符号 16pt（D-115），设置页 22–36 的滑块仍等比例生效（12.6–20.6pt）
-    static let toolbarSymbolScale: CGFloat = 16.0 / 28.0
+    static let toolbarSymbolScale: CGFloat = 19.0 / 28.0
     static let toolbarItemSpacing: CGFloat = 2
     static let toolbarDisabledAlpha: CGFloat = 0.28
     static let toolbarActiveIcon = NSColor.white
@@ -55,6 +56,13 @@ extension Theme {
             appearance.isDark
                 ? NSColor(srgbRed: 0.145, green: 0.522, blue: 0.878, alpha: 1)
                 : NSColor(srgbRed: 0.118, green: 0.494, blue: 0.859, alpha: 1)
+        }
+
+        /// 工具条选中项：浅灰底 + 墨色图标（参考图不用蓝色，避免和画面里的强调色抢眼）
+        static let toolbarActiveFill = NSColor(name: "toolbarActiveFill") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.16)
+                : NSColor.black.withAlphaComponent(0.075)
         }
 
         /// 强调色的低透明填充（激活背景、选中行）
