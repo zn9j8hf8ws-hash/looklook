@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>长截图素材 · 半透明导航与渐变背景</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.7 -apple-system, "PingFang SC", sans-serif; color:#1b1b1f;
+         background:linear-gradient(180deg,#eef3ff 0%,#f8f9fc 40%,#fff3ee 100%); }
+  /* 半透明导航：滚动时它下面的像素会变，整条固定栏的颜色也跟着变 */
+  .nav { position:fixed; top:0; left:0; right:0; height:64px; display:flex; align-items:center; gap:20px;
+         padding:0 24px; background:rgba(255,255,255,.72); backdrop-filter:saturate(180%) blur(14px);
+         border-bottom:1px solid rgba(0,0,0,.06); z-index:10; }
+  .nav b { font-size:15px; }
+  .nav .pill { padding:4px 10px; border-radius:999px; background:rgba(76,141,255,.14); color:#2f6fdd; font-size:12px; }
+  main { max-width:700px; margin:0 auto; padding:88px 24px 60px; }
+  h1 { font-size:21px; margin:0 0 4px; }
+  .meta { color:#6b6b76; margin-bottom:22px; }
+  .card { background:rgba(255,255,255,.66); border:1px solid rgba(0,0,0,.05); border-radius:12px; padding:16px 18px; margin-bottom:14px; }
+  .card h3 { margin:0 0 6px; font-size:15px; }
+</style></head>
+<body>
+<nav class="nav"><b>渐变背景站</b><span class="pill">半透明导航</span><span>文档</span><span>社区</span></nav>
+<main>
+  <h1>滚动长截图 · 半透明导航样本</h1>
+  <div class="meta">用于验证：逐行背景归一化能否消掉"固定栏下面的颜色随内容变化"</div>
+  <div id="cards"></div>
+</main>
+<script>
+  let seed = 991088;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const t = "背景渐变 半透明 导航 归一化 拼接 接缝 长图 截图 像素 对齐 噪声 亮度".split(" ");
+  const wrap = document.getElementById("cards");
+  for (let i = 0; i < 70; i++) {
+    const c = document.createElement("div");
+    c.className = "card";
+    let s = "";
+    for (let j = 0; j < 18; j++) s += t[Math.floor(rnd()*t.length)] + " ";
+    c.innerHTML = "<h3>第 " + (i+1) + " 节</h3><div>" + s + "</div>";
+    wrap.appendChild(c);
+  }
+</script>
+</body></html>

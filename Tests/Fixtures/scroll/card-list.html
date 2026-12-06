@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>长截图素材 · 重复卡片列表</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system, "PingFang SC", sans-serif; background:#f5f6f8; color:#20222a; }
+  header { position:fixed; top:0; left:0; right:0; height:56px; background:#fff; border-bottom:1px solid #e7e8ee;
+           display:flex; align-items:center; padding:0 20px; font-weight:600; z-index:10; }
+  main { max-width:640px; margin:0 auto; padding:76px 16px 40px; }
+  /* 每张卡片结构完全一致，只有序号不同：用于制造"周期性重复"的误配陷阱 */
+  .card { background:#fff; border-radius:12px; padding:14px 16px; margin-bottom:10px; display:flex; gap:12px; }
+  .thumb { width:56px; height:56px; border-radius:10px; background:linear-gradient(135deg,#cfe0ff,#eae1ff); flex:none; }
+  .card h4 { margin:0 0 4px; font-size:14px; }
+  .card p { margin:0; color:#6b6d78; font-size:13px; }
+  .idx { margin-left:auto; color:#a4a7b3; font-size:12px; font-variant-numeric:tabular-nums; }
+</style></head>
+<body>
+<header>重复卡片 · 周期性内容</header>
+<main><div id="list"></div></main>
+<script>
+  // 故意让卡片高度、缩略图、文案都一致，只有序号和一处随机短句不同
+  let seed = 131211;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const bits = ["已更新","待审核","新建","已归档","草稿"];
+  const list = document.getElementById("list");
+  for (let i = 0; i < 120; i++) {
+    const d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML = '<div class="thumb"></div><div><h4>卡片标题 ' + (i+1) + '</h4><p>' +
+      bits[Math.floor(rnd()*bits.length)] + ' · 内容长度固定，用来制造重复行</p></div><div class="idx">' + (i+1) + '</div>';
+    list.appendChild(d);
+  }
+</script>
+</body></html>

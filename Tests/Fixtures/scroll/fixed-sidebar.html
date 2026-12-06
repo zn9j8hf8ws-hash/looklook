@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>长截图素材 · 固定侧栏</title>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.6 -apple-system, "PingFang SC", sans-serif; color:#1b1b1f; background:#fff; }
+  /* 左侧栏固定不动：拼长图时它会在每一帧里重复出现，容易被误判成"页面没动" */
+  .side { position:fixed; top:0; left:0; bottom:0; width:220px; background:#12141a; color:#c9ccd6; padding:18px 14px; }
+  .side .logo { width:36px; height:36px; border-radius:10px; background:#4c8dff; margin-bottom:18px; }
+  .side a { display:block; padding:8px 10px; border-radius:8px; color:inherit; text-decoration:none; margin-bottom:4px; }
+  .side a.on { background:#242835; color:#fff; }
+  .side .foot { position:absolute; left:14px; right:14px; bottom:16px; font-size:12px; color:#7e8496; }
+  main { margin-left:220px; padding:24px 28px 60px; max-width:720px; }
+  h1 { font-size:20px; margin:0 0 6px; }
+  .meta { color:#6b6b76; margin-bottom:20px; }
+  .row { display:flex; gap:12px; padding:14px 0; border-bottom:1px solid #ececf2; }
+  .avatar { width:40px; height:40px; border-radius:50%; background:#dde3f0; flex:none; }
+  .row b { display:block; margin-bottom:4px; }
+</style></head>
+<body>
+<nav class="side">
+  <div class="logo"></div>
+  <a class="on" href="#">时间线</a><a href="#">发现</a><a href="#">通知</a><a href="#">私信</a><a href="#">书签</a><a href="#">列表</a>
+  <div class="foot">固定侧栏 · 不随滚动移动</div>
+</nav>
+<main>
+  <h1>滚动长截图 · 固定侧栏样本</h1>
+  <div class="meta">用于验证：左侧栏在每一帧都不变，拼接时不能被当成页面位移</div>
+  <div id="rows"></div>
+</main>
+<script>
+  let seed = 771026;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const names = ["林一","周舟","陈默","许青","何川","苏晚","罗川","唐一凡","梁九","程未"];
+  const rows = document.getElementById("rows");
+  for (let i = 0; i < 80; i++) {
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = '<div class="avatar"></div><div><b>' + names[Math.floor(rnd()*names.length)] +
+      ' · 第 ' + (i+1) + ' 条</b><span>' +
+      "这是一段用于产生纵向位移的内容，长度随条目变化，" + "对齐需要靠这些行来定位。" .repeat(1 + Math.floor(rnd()*2)) + '</span></div>';
+    rows.appendChild(d);
+  }
+</script>
+</body></html>
