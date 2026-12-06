@@ -58,11 +58,29 @@ extension Theme {
                 : NSColor(srgbRed: 0.118, green: 0.494, blue: 0.859, alpha: 1)
         }
 
-        /// 工具条选中项：浅灰底 + 墨色图标（参考图不用蓝色，避免和画面里的强调色抢眼）
+        /// 工具条选中项：半透明亮白小胶囊 + 极细白边（压在玻璃上，不能用死灰）
         static let toolbarActiveFill = NSColor(name: "toolbarActiveFill") { appearance in
             appearance.isDark
-                ? NSColor.white.withAlphaComponent(0.16)
-                : NSColor.black.withAlphaComponent(0.075)
+                ? NSColor.white.withAlphaComponent(0.18)
+                : NSColor.white.withAlphaComponent(0.45)
+        }
+        static let toolbarActiveBorder = NSColor(name: "toolbarActiveBorder") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.30)
+                : NSColor.white.withAlphaComponent(0.60)
+        }
+
+        /// 二级条里的"微槽"：极淡的半透明暗色/亮色，让玻璃质感贯穿整条
+        static let grooveFill = NSColor(name: "grooveFill") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.15)
+                : NSColor.black.withAlphaComponent(0.06)
+        }
+        /// 二级条里的选中滑块：半透明亮白玻璃
+        static let sliderFill = NSColor(name: "sliderFill") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.22)
+                : NSColor.white.withAlphaComponent(0.55)
         }
 
         /// 强调色的低透明填充（激活背景、选中行）

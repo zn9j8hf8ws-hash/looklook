@@ -7,8 +7,15 @@ import AppKit
 final class ToolbarGlassView: NSView {
 
     private let effect = NSVisualEffectView()
-    private let tint = NSView()
-    private let sheen = CAGradientLayer()
+    /// 冻结画面的模糊拷贝：有它就用它当底（真通透），没有才退回系统材质。
+    /// 用 NSImageView 而不是 layer.contents，是因为离屏自检走的是 drawRect，
+    /// 只有真正绘制出来的内容才截得到——否则自检图里玻璃永远是一块灰。
+    private let backdrop = NSImageView()
+    /// 中层：整块从上到下渐隐的光泽，模拟光打在曲面玻璃上（用视图承载，图层顺序才可控）
+    private let glazeView = NSView()
+    private let glaze = CAGradientLayer()
+    /// 底部内阴影：玻璃是块有厚度的板，底缘要压一点暗，否则在纯白界面上就是一条白带
+    private let innerShade = CAGradientLayer()
     private let borderView: ToolbarGlassBorderView
 
     private let radius: CGFloat
@@ -29,15 +36,23 @@ final class ToolbarGlassView: NSView {
         effect.autoresizingMask = [.width, .height]
         addSubview(effect)
 
-        tint.wantsLayer = true
-        tint.autoresizingMask = [.width, .height]
-        addSubview(tint)
+        backdrop.imageScaling = .scaleAxesIndependently
+        backdrop.imageAlignment = .alignCenter
+        backdrop.isHidden = true
+        addSubview(backdrop)
 
-        // 顶部光泽：只在上面三分之一，往下渐隐，玻璃才有"润"的反光而不是一层灰
-        sheen.locations = [0, 0.32, 1]
-        sheen.startPoint = CGPoint(x: 0.5, y: 1.0)
-        sheen.endPoint = CGPoint(x: 0.5, y: 0.0)
-        layer?.addSublayer(sheen)
+        // 中层光泽：顶部最亮，往下收敛到很淡，别铺成一层奶白
+        glazeView.wantsLayer = true
+        glaze.locations = [0, 0.55, 1]
+        glaze.startPoint = CGPoint(x: 0.5, y: 1.0)
+        glaze.endPoint = CGPoint(x: 0.5, y: 0.0)
+        glazeView.layer?.addSublayer(glaze)
+        glazeView.layer?.addSublayer(innerShade)
+        innerShade.locations = [0, 0.55, 1]
+        innerShade.startPoint = CGPoint(x: 0.5, y: 0.0)
+        innerShade.endPoint = CGPoint(x: 0.5, y: 1.0)
+        glazeView.isHidden = true      // 没有模糊底时，系统材质本身就是一层纱，不再叠光泽
+        addSubview(glazeView)
 
         borderView.autoresizingMask = [.width, .height]
         addSubview(borderView)
@@ -51,11 +66,13 @@ final class ToolbarGlassView: NSView {
     override func layout() {
         super.layout()
         effect.frame = bounds
-        tint.frame = bounds
+        backdrop.frame = bounds
+        glazeView.frame = bounds
         borderView.frame = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        sheen.frame = CGRect(x: 0, y: bounds.height * 0.62, width: bounds.width, height: bounds.height * 0.38)
+        glaze.frame = glazeView.bounds
+        innerShade.frame = glazeView.bounds
         CATransaction.commit()
     }
 
@@ -68,14 +85,39 @@ final class ToolbarGlassView: NSView {
         effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
+    /// 铺一张模糊过的画面当玻璃底。传 nil 退回系统材质。
+    func applyBackdrop(_ image: NSImage?) {
+        if let image {
+            backdrop.image = image
+            backdrop.isHidden = false
+            effect.isHidden = true
+            glazeView.isHidden = false
+        } else {
+            backdrop.image = nil
+            backdrop.isHidden = true
+            effect.isHidden = false
+            glazeView.isHidden = true
+        }
+    }
+
+    /// 离屏自检用：窗口后模糊在离屏位图里取不到，改成"窗口内"才能看到背后的彩页
+    func useWithinWindowBlendingForPreview() {
+        effect.blendingMode = .withinWindow
+    }
+
     private func refreshAppearance() {
         let dark = isDark
-        tint.layer?.backgroundColor = (dark
-            ? NSColor(srgbRed: 0.10, green: 0.10, blue: 0.11, alpha: 0.38)
-            : NSColor.white.withAlphaComponent(0.52)).cgColor
-        sheen.colors = [
-            (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.white.withAlphaComponent(0.55)).cgColor,
-            (dark ? NSColor.white.withAlphaComponent(0.03) : NSColor.white.withAlphaComponent(0.10)).cgColor,
+        // 上 0.32 → 中 0.14 → 下 0.06（深色模式更收敛，保持烟熏的通透）
+        // 材质本身已经带一层纱，光泽再按 0.32 铺就发奶白；这里压到 0.26 起、0.04 收，
+        // 保证顶部有反光、底部还能透出背后的颜色
+        glaze.colors = [
+            NSColor.white.withAlphaComponent(dark ? 0.10 : 0.26).cgColor,
+            NSColor.white.withAlphaComponent(dark ? 0.05 : 0.10).cgColor,
+            NSColor.white.withAlphaComponent(dark ? 0.02 : 0.04).cgColor
+        ]
+        innerShade.colors = [
+            NSColor.black.withAlphaComponent(dark ? 0.16 : 0.05).cgColor,
+            NSColor.clear.cgColor,
             NSColor.clear.cgColor
         ]
         borderView.isDark = dark
@@ -102,26 +144,27 @@ final class ToolbarGlassBorderView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
-                                xRadius: radius, yRadius: radius)
-        path.lineWidth = 1
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
 
-        // 全周轮廓：浅色下是一道很淡的灰线，深色下略提亮，避免玻璃和深背景粘在一起
-        let edge = isDark
-            ? NSColor.white.withAlphaComponent(0.16)
-            : NSColor.black.withAlphaComponent(0.07)
-        edge.setStroke()
-        path.stroke()
+        let outer = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                                 xRadius: radius, yRadius: radius)
+        let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5),
+                                 xRadius: max(0, radius - 1), yRadius: max(0, radius - 1))
 
-        // 顶部高光：裁到上半段再描一遍，边缘就有了明暗差
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: NSRect(x: 0, y: bounds.height - bounds.height * 0.55,
-                                  width: bounds.width, height: bounds.height * 0.55)).addClip()
-        let highlight = isDark
-            ? NSColor.white.withAlphaComponent(0.30)
-            : NSColor.white.withAlphaComponent(0.92)
-        highlight.setStroke()
-        path.stroke()
-        NSGraphicsContext.restoreGraphicsState()
+        ctx.saveGState()
+        ctx.addPath(outer.cgPath)
+        ctx.addPath(inner.cgPath)
+        ctx.clip(using: .evenOdd)
+
+        // 顶部亮、底部暗的 1pt 渐变环：不用死灰线，玻璃才有厚度而不是画了个框
+        let bottom = NSColor.white.withAlphaComponent(isDark ? 0.10 : 0.18)
+        let top = NSColor.white.withAlphaComponent(isDark ? 0.45 : 0.65)
+        NSGradient(starting: bottom, ending: top)?.draw(in: bounds, angle: 90)
+        ctx.restoreGState()
+
+        // 最外侧再压一道极淡的轮廓，浅色背景上才不会糊掉边界
+        (isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.10)).setStroke()
+        outer.lineWidth = 1
+        outer.stroke()
     }
 }

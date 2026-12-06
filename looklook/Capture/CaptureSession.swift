@@ -1038,6 +1038,7 @@ final class CaptureSession {
         let screens = result.displays.map(\.quartzFrame)
         let quartzFrame = ToolbarLayout.frame(selection: selection, size: size, screens: screens)
         panel.setFrame(geometry.appKitRect(fromQuartz: quartzFrame), display: true)
+        panel.applyBackdrop(ToolbarBackdrop.blurred(from: result, quartzRect: quartzFrame))
         panel.orderFrontRegardless()
         toolbar = panel
         toolbarVisible = true
@@ -1210,6 +1211,8 @@ final class CaptureSession {
         let clamped = StylePanelLayout.clamp(CGRect(origin: origin, size: size), screen: screen)
         origin = clamped.origin
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        panel.applyBackdrop(ToolbarBackdrop.blurred(from: result,
+                                                    quartzRect: geometry.quartzRect(fromAppKit: panel.frame)))
     }
 
     /// 二级条收起后，工具条按自身高度重算一次，回到默认的「选区下方」

@@ -113,6 +113,8 @@ final class CaptureToolbarPanel: NSPanel {
         highlight.wantsLayer = true
         highlight.layer?.cornerRadius = Theme.Metrics.barButtonRadius
         highlight.layer?.backgroundColor = Theme.Palette.toolbarActiveFill.cgColor
+        highlight.layer?.borderWidth = 1
+        highlight.layer?.borderColor = Theme.Palette.toolbarActiveBorder.cgColor
         highlight.alphaValue = 0
         container.addSubview(highlight)
 
@@ -358,6 +360,11 @@ final class CaptureToolbarPanel: NSPanel {
         return true
     }
 
+    /// 铺真实模糊底：截图会话已经冻结了画面，裁工具条这一块模糊后铺进来
+    func applyBackdrop(_ image: NSImage?) {
+        container?.subviews.compactMap { $0 as? ToolbarGlassView }.forEach { $0.applyBackdrop(image) }
+    }
+
     /// 按钮在屏幕坐标中的位置，供样式面板吸附
     func screenFrame(for action: ToolbarAction) -> CGRect? {
         guard let button = buttons[action], let window = button.window else { return nil }
@@ -413,7 +420,7 @@ enum ToolbarChrome {
         case .hud, .popover:
             let glass = ToolbarGlassView(frame: CGRect(origin: .zero, size: size),
                                          radius: Theme.Metrics.barRadius,
-                                         material: backdrop == .hud ? .hudWindow : .popover)
+                                         material: backdrop == .hud ? .fullScreenUI : .popover)
             glass.autoresizingMask = [.width, .height]
             container.addSubview(glass)
         case .elevated:

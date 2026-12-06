@@ -228,4 +228,94 @@ enum UISelfTest {
         guard let data = rep.representation(using: .png, properties: [:]) else { return false }
         return (try? data.write(to: url)) != nil
     }
+
+    /// 玻璃预览：画一张“彩色网页”，把真实工具条摆在上面，按生产逻辑裁图模糊铺底。
+    static func runGlassPreview(directory: String) -> Int32 {
+        let dir = URL(fileURLWithPath: directory)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let pageSize = NSSize(width: 960, height: 340)
+        guard let page = makePageImage(size: pageSize),
+              let pageCG = page.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 1 }
+
+        let root = NSView(frame: NSRect(origin: .zero, size: pageSize))
+        root.wantsLayer = true
+        root.layer?.contents = pageCG
+        root.layer?.contentsGravity = .resize
+
+        func attach(_ content: NSView, at origin: NSPoint) {
+            content.removeFromSuperview()
+            content.setFrameOrigin(origin)
+            root.addSubview(content)
+            // 整条一起裁：玻璃视图这时可能还没布局，按容器 frame 裁更稳
+            let scale = CGFloat(pageCG.width) / pageSize.width
+            let rect = CGRect(x: origin.x * scale,
+                              y: (pageSize.height - origin.y - content.frame.height) * scale,
+                              width: content.frame.width * scale,
+                              height: content.frame.height * scale)
+            let backdrop = ToolbarBackdrop.blurred(image: pageCG, rectInImage: rect, radius: 16 * scale)
+            let glasses = content.subviews.compactMap { $0 as? ToolbarGlassView }
+            print("glass-preview: rect=\(rect) backdrop=\(backdrop?.size ?? .zero) glasses=\(glasses.count)")
+            if let backdrop, let tiff = backdrop.tiffRepresentation,
+               let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: dir.appendingPathComponent("backdrop-\(Int(rect.minY)).png"))
+            }
+            glasses.forEach { $0.applyBackdrop(backdrop) }
+        }
+
+        let toolbar = CaptureToolbarPanel(actions: ToolbarAction.defaultActions, iconSize: 28)
+        if let container = toolbar.contentView { attach(container, at: NSPoint(x: 40, y: 190)) }
+
+        let style = StylePanel(tool: .rect, style: AnnotationStyle())
+        if let container = style.contentView { attach(container, at: NSPoint(x: 40, y: 120)) }
+
+        let host = NSWindow(contentRect: root.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        host.isOpaque = false
+        host.backgroundColor = .clear
+        host.contentView = root
+        host.orderFront(nil)
+        host.displayIfNeeded()
+        root.layoutSubtreeIfNeeded()
+
+        let ok = write(root, to: dir.appendingPathComponent("glass-over-page.png"))
+
+        // 离屏 cacheDisplay 拿不到图层里的位图底，用它验收会把「玻璃」看成一块灰。
+        // 这里再抓一张窗口服务器的真实合成结果，只有当这张图说得上话。
+        host.displayIfNeeded()
+        let windowNumber = host.windowNumber
+        if windowNumber > 0,
+           let shot = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(windowNumber),
+                                              [.boundsIgnoreFraming, .bestResolution]) {
+            let rep = NSBitmapImageRep(cgImage: shot)
+            if let png = rep.representation(using: NSBitmapImageRep.FileType.png, properties: [:]) {
+                try? png.write(to: dir.appendingPathComponent("glass-over-page-screen.png"))
+                print("glass-preview: screen shot \(shot.width)x\(shot.height)")
+            }
+        } else {
+            print("glass-preview: screen shot unavailable")
+        }
+        host.orderOut(nil)
+        print("glass-preview: \(ok ? "ok" : "FAIL")")
+        return ok ? 0 : 1
+    }
+
+    /// 模拟网页：左半彩色大图、右半白纸 + 深色文字条
+    private static func makePageImage(size: NSSize) -> NSImage? {
+        NSImage(size: size, flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            if let gradient = NSGradient(colors: [.systemPink, .systemTeal, .systemYellow]) {
+                gradient.draw(in: NSRect(x: 0, y: 0, width: 380, height: rect.height), angle: -35)
+            }
+            for i in 0..<9 {
+                let bar = NSRect(x: 420, y: 24 + CGFloat(i) * 30,
+                                 width: i % 3 == 2 ? 300 : 480, height: 10)
+                NSColor.black.withAlphaComponent(i % 3 == 0 ? 0.55 : 0.28).setFill()
+                bar.fill()
+            }
+            return true
+        }
+    }
+
 }

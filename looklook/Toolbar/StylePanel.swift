@@ -184,6 +184,10 @@ final class StylePanel: NSPanel {
     }
 
     /// 按第一行的宽度把第二行拉齐
+    func applyBackdrop(_ image: NSImage?) {
+        contentView?.subviews.compactMap { $0 as? ToolbarGlassView }.forEach { $0.applyBackdrop(image) }
+    }
+
     func setBarWidth(_ width: CGFloat) {
         guard abs(frame.width - width) > 0.5 else { return }
         var frame = self.frame
@@ -1073,8 +1077,10 @@ private final class ToggleImageButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func refresh() {
-        layer?.backgroundColor = isChosen ? Theme.Palette.accentFill.cgColor : NSColor.clear.cgColor
-        contentTintColor = isChosen ? .white : Theme.Palette.textPrimary
+        layer?.backgroundColor = isChosen ? Theme.Palette.sliderFill.cgColor : NSColor.clear.cgColor
+        layer?.borderWidth = isChosen ? 1 : 0
+        layer?.borderColor = isChosen ? Theme.Palette.toolbarActiveBorder.cgColor : NSColor.clear.cgColor
+        contentTintColor = Theme.Palette.textPrimary
         layer?.cornerRadius = Theme.Metrics.barButtonRadius
         alphaValue = isChosen ? 1 : 0.82
     }
@@ -1205,20 +1211,34 @@ private final class ShapeButton: NSButton {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func draw(_ dirtyRect: NSRect) {
+        if isChosen {
+            // 半透明亮白玻璃滑块：极细白边 + 很轻的投影，不再用实心蓝
+            let track = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1),
+                                     xRadius: Theme.Metrics.barButtonRadius - 2,
+                                     yRadius: Theme.Metrics.barButtonRadius - 2)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.14)
+            shadow.shadowBlurRadius = 3
+            shadow.shadowOffset = NSSize(width: 0, height: -0.5)
+            shadow.set()
+            Theme.Palette.sliderFill.setFill()
+            track.fill()
+            NSGraphicsContext.restoreGraphicsState()
+
+            Theme.Palette.toolbarActiveBorder.setStroke()
+            track.lineWidth = 1
+            track.stroke()
+        }
+
         let r = CGRect(x: 5, y: 7, width: 16, height: 14)
         let path: NSBezierPath
         switch kind {
         case .rect: path = NSBezierPath(rect: r)
         case .ellipse: path = NSBezierPath(ovalIn: r)
         }
-        if isChosen {
-            Theme.Palette.accentFill.setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1),
-                         xRadius: Theme.Metrics.barButtonRadius,
-                         yRadius: Theme.Metrics.barButtonRadius).fill()
-        }
         path.lineWidth = 1.4
-        (isChosen ? NSColor.white : Theme.Palette.textPrimary).setStroke()
+        Theme.Palette.textPrimary.setStroke()
         path.stroke()
     }
 
@@ -1233,19 +1253,21 @@ enum StyleCapsule {
         let container = NSView()
         container.translatesAutoresizingMaskIntoConstraints = false
         container.wantsLayer = true
-        container.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
+        // 不用不透明纯白：那会把整条玻璃盖死；这里只是一层极淡的微槽
+        container.layer?.backgroundColor = Theme.Palette.grooveFill.cgColor
         container.layer?.cornerRadius = Theme.Metrics.barButtonRadius
         container.layer?.masksToBounds = true
         // 之前只写了「内容距上下 4pt」的等式，容器没有自己的高度，
         // 被整行拉满 → 白胶囊顶到面板上下边，看起来就是超出。这里写死 36。
-        container.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        // 内容 28 + 上下各 2pt = 32，滑块与外槽的间距才是均匀的 2pt
+        container.heightAnchor.constraint(equalToConstant: 32).isActive = true
         container.setContentHuggingPriority(.init(999), for: .horizontal)
 
         content.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(content)
         NSLayoutConstraint.activate([
-            content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
-            content.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
+            content.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 2),
+            content.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -2),
             content.centerYAnchor.constraint(equalTo: container.centerYAnchor),
             content.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: 2),
             content.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -2)
