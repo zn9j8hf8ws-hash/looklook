@@ -583,7 +583,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         buttons.spacing = 6
         let control = NSStackView(views: [path, buttons])
         control.spacing = 8
-        append(wideRow("快速保存目录", "截图和长图都存这里。", control: control))
+        append(wideRow("默认保存文件夹", "点「保存」弹框从这里开始；截图后自动保存也写这里。", control: control))
     }
 
     private func buildRecording(_ settings: AppSettings) {

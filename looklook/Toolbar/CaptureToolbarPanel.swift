@@ -26,12 +26,19 @@ final class CaptureToolbarPanel: NSPanel {
     /// 分隔线所占的总宽度（线本身 1pt，两侧留白凑成 8pt 分组间隔）
     static let separatorWidth: CGFloat = 13
 
-    /// 第一行固定的工具按钮：矩形加回常驻（用户 2026-12-05 要求原版功能不变）
-    static let inlineTools: [ToolbarAction] = [.rect, .arrow, .pen, .mosaic, .text, .number]
-    /// 第一行固定的结果动作
-    static let inlineResults: [ToolbarAction] = [.undo, .redo, .close, .pin, .save, .copy]
-    /// 收进「更多」的动作
-    static let moreActions: [ToolbarAction] = [.beautify, .scrollCapture, .record, .ocr, .colorPick]
+    /// 第一行四组（2026-12-06 用户定稿）：
+    /// 笔｜区域手段｜一次性动作｜结果。组间竖线分开，撤销/重做/关闭/复制不再上条（⌘Z、Esc、双击代替）
+    static let toolGroup: [ToolbarAction] = [.rect, .arrow, .pen, .text]
+    static let markGroup: [ToolbarAction] = [.mosaic, .number]
+    static let actionGroup: [ToolbarAction] = [.scrollCapture, .record]
+    static let resultGroup: [ToolbarAction] = [.pin, .save]
+    /// 第一行所有按钮（按显示顺序拉平，供宽度计算与回归测试）
+    static let inlineTools: [ToolbarAction] = toolGroup + markGroup + actionGroup + resultGroup
+    static let inlineResults: [ToolbarAction] = []
+    /// 收进「更多」的低频功能
+    static let moreActions: [ToolbarAction] = [.beautify, .ocr, .colorPick]
+    /// 分组：每组之间插一条竖线
+    static var groups: [[ToolbarAction]] { [toolGroup, markGroup, actionGroup, resultGroup] }
 
     private let iconSize: CGFloat
     private var buttons: [ToolbarAction: ToolbarButton] = [:]
@@ -69,17 +76,17 @@ final class CaptureToolbarPanel: NSPanel {
         CGSize(width: max(30, iconSize + 6), height: Theme.Metrics.toolbarButtonSize.height)
     }
 
-    /// 第一行自然宽度：选择块 + 4 个工具 + 6 个动作 + 更多 + 3 条分隔线
+    /// 第一行自然宽度：选择块 + 各组按钮 + 更多 + 每组前后各一条竖线
     static func size(for actions: [ToolbarAction], iconSize: CGFloat) -> CGSize {
         let button = buttonSize(for: iconSize).width
         let selectorWidth = Theme.Metrics.toolSelectorSize.width
         let moreWidth = Theme.Metrics.toolbarButtonSize.width
         let itemSpacing = Self.itemSpacing
-        let separators = CGFloat(3) * separatorWidth
-        let items = selectorWidth + CGFloat(inlineTools.count) * button
-            + CGFloat(inlineResults.count) * button + moreWidth
-        // 子视图 = 选择块 + 内联工具 + 3 条分隔线 + 6 个结果 + 弹性空隙 + 更多 → 间距数 = 子视图数 - 1
-        let subviews = 1 + inlineTools.count + 3 + inlineResults.count + 2
+        // 选择块｜组1｜组2｜组3｜组4｜更多：每两个相邻块之间一条线，共 5 条
+        let separators = CGFloat(groups.count + 1) * separatorWidth
+        let items = selectorWidth + CGFloat(inlineTools.count) * button + moreWidth
+        // 子视图 = 选择块 + 按钮 + 分隔线 + 更多 + 弹性空隙
+        let subviews = 1 + inlineTools.count + groups.count + 1 + 1
         let gaps = CGFloat(subviews - 1) * itemSpacing
         let width = padding * 2 + items + separators + gaps
         return CGSize(width: ceil(width), height: height)
@@ -104,19 +111,14 @@ final class CaptureToolbarPanel: NSPanel {
         stack.addArrangedSubview(selector)
         selector.target = self
         selector.action = #selector(selectToolTapped)
-        stack.addArrangedSubview(makeSeparator())
 
-        for action in Self.inlineTools {
-            stack.addArrangedSubview(makeButton(for: action))
+        for group in Self.groups {
+            stack.addArrangedSubview(makeSeparator())
+            for action in group {
+                stack.addArrangedSubview(makeButton(for: action))
+            }
         }
         stack.addArrangedSubview(makeSeparator())
-        stack.addArrangedSubview(makeButton(for: .undo))
-        stack.addArrangedSubview(makeButton(for: .redo))
-        stack.addArrangedSubview(makeSeparator())
-        stack.addArrangedSubview(makeButton(for: .close))
-        stack.addArrangedSubview(makeButton(for: .pin))
-        stack.addArrangedSubview(makeButton(for: .save))
-        stack.addArrangedSubview(makeButton(for: .copy))
 
         // 弹性空隙：两行要求同宽，宽出来的部分放在最后，让「更多」贴右边
         let spacer = NSView()
@@ -282,7 +284,8 @@ final class CaptureToolbarPanel: NSPanel {
         currentToolAction = action
         // 选择块固定是「选择工具」，当前工具改为在内联图标上高亮
         for (item, button) in buttons {
-            button.isActiveTool = (item == action)
+            // 长截图/录屏/贴图/保存是一次性动作：点完就执行，不能留成"正在使用"
+            button.isActiveTool = item.isToolLike && item == action
         }
         selector.isActive = (action == .select)
     }

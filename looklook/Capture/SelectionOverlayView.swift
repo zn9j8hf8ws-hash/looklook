@@ -41,7 +41,8 @@ final class SelectionOverlayView: NSView {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: cursorForCurrentState())
         // 八个手柄各自一块 20×20 光标区；先边后角，重叠时后加的优先，角点永远压过边
-        guard let session, session.currentTool == .select, let selection = session.selection else { return }
+        // 手柄在任意工具下都能拖（2026-12-06 用户要求），光标区也必须一直挂上
+        guard let session, let selection = session.selection else { return }
         let rect = localRect(selection).intersection(bounds)
         guard rect.width > 0, rect.height > 0 else { return }
         let order: [SelectionMath.Anchor] = [.top, .bottom, .left, .right,
@@ -261,28 +262,23 @@ final class SelectionOverlayView: NSView {
         }
         context.restoreGState()
 
-        if session.currentTool == .select || session.currentTool == .text {
-            // 正在编辑的那条文字只画编辑框（正的），不要再叠一圈旋转的虚线框
-            if let object = session.document.selectedObject, editingObjectID != object.id {
-                drawObjectSelection(object)
-            }
-            Theme.selectionBlue.setStroke()
-            let border = NSBezierPath(rect: local.insetBy(dx: Theme.selectionBorderWidth / 2,
-                                                          dy: Theme.selectionBorderWidth / 2))
-            border.lineWidth = Theme.selectionBorderWidth
-            border.stroke()
+        // 正在编辑的那条文字只画编辑框（正的），不要再叠一圈旋转的虚线框
+        if session.currentTool == .select || session.currentTool == .text,
+           let object = session.document.selectedObject, editingObjectID != object.id {
+            drawObjectSelection(object)
+        }
+        // 选区边线和 8 个手柄在任何工具下都画：功能一直可用，就不能只在选择工具下才看得见
+        Theme.selectionBlue.withAlphaComponent(session.currentTool == .select ? 1 : 0.85).setStroke()
+        let border = NSBezierPath(rect: local.insetBy(dx: Theme.selectionBorderWidth / 2,
+                                                      dy: Theme.selectionBorderWidth / 2))
+        border.lineWidth = Theme.selectionBorderWidth
+        border.stroke()
 
-            if session.showAnchors {
-                drawAnchors(in: local, diameter: Theme.anchorDiameter)
-            }
-            if session.showSizeHint {
-                drawSizeHint(for: selection, near: local)
-            }
-        } else {
-            Theme.selectionBlue.withAlphaComponent(0.55).setStroke()
-            let border = NSBezierPath(rect: local.insetBy(dx: 0.5, dy: 0.5))
-            border.lineWidth = 1
-            border.stroke()
+        if session.showAnchors {
+            drawAnchors(in: local, diameter: Theme.anchorDiameter)
+        }
+        if session.showSizeHint {
+            drawSizeHint(for: selection, near: local)
         }
 
         if let editingID = editingObjectID,

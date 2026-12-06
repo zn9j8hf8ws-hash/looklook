@@ -260,6 +260,17 @@ final class CaptureSession {
             return
         }
 
+        // 选区边角：任何工具下都优先被 8 个手柄接住（用户 2026-12-06）。
+        // 只放 8 个点，内侧整体移动仍然只在选择工具下生效——不然贴边想画框会变成拖选区。
+        if let anchor = SelectionMath.anchor(at: point, in: selection, tolerance: 12) {
+            suspendOCRVisuals()
+            mode = .resizingSelection(anchor: anchor, original: selection)
+            isDragging = true
+            hideToolbar()
+            hideStylePanel()
+            return
+        }
+
         // 文字对象双击 → 编辑
         if clickCount >= 2,
            let object = document.object(at: canvas), object.tool == .text {
@@ -1141,14 +1152,9 @@ final class CaptureSession {
         }
 
         hideStylePanel()
-        var panel = StylePanel(tool: tool, style: style)
-        // 两行同宽：第二行自然宽度超过第一行时，按统一宽度重建第二行
-        var unified = max(toolbar?.frame.width ?? 0, panel.nativeWidth)
-        if unified > panel.frame.width + 0.5 {
-            panel = StylePanel(tool: tool, style: style, width: unified)
-        }
-        unified = max(toolbar?.frame.width ?? 0, panel.nativeWidth)
-        toolbar?.setBarWidth(unified)
+        // 第二行按自身内容宽度，居中挂在第一行下方（2026-12-06 用户定的版式）。
+        // 不再把两行拉成同宽：参数少时（画笔只有粗细+颜色）会空出一大片。
+        let panel = StylePanel(tool: tool, style: style)
         panel.onPickColor = { [weak self] in self?.beginColorPick() }
         panel.onChange = { [weak self] newStyle in
             guard let self else { return }
@@ -1184,18 +1190,12 @@ final class CaptureSession {
         let side: PanelSide = (toolbar?.frame.maxY ?? 0) > appKitSelection.minY + 1 ? .above : .below
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) }?.frame ?? appKitSelection
         let reference = toolbar?.frame ?? appKitSelection
-        // 两行同宽时 x 必须直接取工具条的左边，不能再按「当前工具按钮」居中，否则会错开
-        let shifted = StylePanelLayout.origin(size: size,
-                                              anchor: reference,
-                                              reference: reference,
-                                              screen: screen,
-                                              side: side)
-        if let toolbar, abs(shifted.x - toolbar.frame.minX) > 0.5 {
-            var frame = toolbar.frame
-            frame.origin.x = shifted.x
-            toolbar.setFrame(frame, display: true)
-        }
-        panel.setFrame(CGRect(origin: shifted, size: size), display: true)
+        var origin = CGPoint(x: reference.midX - size.width / 2,
+                             y: side == .below ? reference.minY - StylePanelLayout.gap - size.height
+                                               : reference.maxY + StylePanelLayout.gap)
+        let clamped = StylePanelLayout.clamp(CGRect(origin: origin, size: size), screen: screen)
+        origin = clamped.origin
+        panel.setFrame(CGRect(origin: origin, size: size), display: true)
     }
 
     /// 二级条收起后，工具条按自身高度重算一次，回到默认的「选区下方」
@@ -1337,7 +1337,7 @@ final class CaptureSession {
     /// 工具条上的复制、保存按钮是明确指令，不走这里。
     private func completeCapture() {
         switch settings.capture.effectiveAfterCaptureAction {
-        case "save": saveImage()
+        case "save": quickSave()
         case "pin": pinImage()
         case "none": finish()
         default: performCopy()
@@ -2006,7 +2006,55 @@ final class CaptureSession {
         }
     }
 
+    /// 点「保存」/⌘S：弹保存框，初始目录是设置里的默认保存文件夹（默认桌面），文件名按模板预填。
+    /// 自动流程（截图后自动保存）走 quickSave，不弹框。
     private func saveImage() {
+        guard selection != nil else { return }
+        guard let image = composeFinalImage() else {
+            onError?("无法生成截图图像，请重试。")
+            return
+        }
+        let output = settings.output
+        let format = ImageEncoder.Format(rawValue: output.imageFormat) ?? .png
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [format == .jpeg ? .jpeg : .png]
+        panel.directoryURL = Self.saveDirectory(output)
+        panel.nameFieldStringValue = NamingTemplate.render(template: output.namingTemplate,
+                                                           date: Date(), index: nil,
+                                                           appName: nil, windowTitle: nil)
+            + "." + format.fileExtension
+        panel.canCreateDirectories = true
+        panel.begin { [weak self] response in
+            guard let self else { return }
+            guard response == .OK, let url = panel.url else { return }
+            Self.outputQueue.async {
+                do {
+                    try ImageEncoder.write(image, to: url, format: format, quality: output.jpegQuality)
+                    Log.output.info("image saved: \(url.lastPathComponent, privacy: .public)")
+                    Task { @MainActor in self.finish() }
+                } catch {
+                    Log.output.error("save failed: \(ErrorCode.saveFailed, privacy: .public)")
+                    Task { @MainActor in
+                        self.onError?("保存失败：\(error.localizedDescription)\n内容已保留，可重试或换目录。")
+                    }
+                }
+            }
+        }
+    }
+
+    /// 设置的保存目录；没设或目录已不可用都回落到桌面
+    static func saveDirectory(_ output: OutputSettings) -> URL {
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        guard let custom = output.quickSaveDirectory, !custom.isEmpty else { return desktop }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: custom, isDirectory: &isDirectory),
+              isDirectory.boolValue,
+              FileManager.default.isWritableFile(atPath: custom) else { return desktop }
+        return URL(fileURLWithPath: custom, isDirectory: true)
+    }
+
+    /// 一键保存：不弹框，直接按模板写进默认目录（截图后自动保存、复制时同时存一份走这里）
+    private func quickSave() {
         guard selection != nil else { return }
         guard let image = composeFinalImage() else {
             onError?("无法生成截图图像，请重试。")

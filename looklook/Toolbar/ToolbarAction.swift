@@ -23,14 +23,15 @@ enum ToolbarAction: String, CaseIterable, Codable {
     case save
     case copy
 
-    /// 默认工具条，顺序与 Snipaste 实机一致（2026-12-04 照片）：
-    /// 矩形 → 箭头 → 画笔 → 荧光笔 → 马赛克 → 文字 → 橡皮 | 长截图/录屏 | 撤销 重做 | 关闭 贴图 保存 复制
-    /// OCR 不设按钮：框选完就在选区内默认可选字（用户 2026-12-05 明确要求去掉图标）
+    /// 默认工具条（2026-12-06 用户定稿）：
+    /// 矩形 箭头 画笔 文字 | 马赛克 编号 | 长截图 录屏 | 贴图 保存 |「更多」美化/文字识别/取色
+    /// 撤销重做靠 ⌘Z/⇧⌘Z，关闭靠 Esc，复制靠双击选区——都不再占按钮。
     static let defaultActions: [ToolbarAction] = [
-        .rect, .arrow, .pen, .mosaic, .text, .number, .colorPick,
+        .rect, .arrow, .pen, .text,
+        .mosaic, .number,
         .scrollCapture, .record,
-        .undo, .redo,
-        .close, .pin, .save, .copy
+        .pin, .save,
+        .beautify, .ocr, .colorPick
     ]
 
     /// 这一项后面要插一条竖分隔线（对齐实机：标注 | 扩展 | 历史 | 结果）
@@ -69,7 +70,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     /// 只用于 VoiceOver / 菜单，不在界面显示文字。
     var accessibilityLabel: String {
         switch self {
-        case .select: return "选择与移动"
+        case .select: return "选择"
         case .rect: return "矩形"
         case .arrow: return "箭头"
         case .pen: return "画笔"
@@ -77,18 +78,28 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .eraser: return "橡皮擦"
         case .undo: return "撤销"
         case .redo: return "重做"
-        case .close: return "关闭截图"
-        case .copy: return "复制到剪贴板"
+        case .close: return "关闭"
+        case .copy: return "复制"
         case .mosaic: return "马赛克"
         case .text: return "文字"
-        case .number: return "步骤编号"
+        case .number: return "编号"
         case .beautify: return "美化"
         case .colorPick: return "取色"
-        case .scrollCapture: return "滚动长截图"
+        case .scrollCapture: return "长截图"
         case .ocr: return "文字识别"
         case .record: return "录屏"
         case .pin: return "贴图"
         case .save: return "保存"
+        }
+    }
+
+    /// 是不是"笔"类工具：点了会改当前工具、需要高亮；长截图/录屏/保存这些是一次性动作，点完不留高亮
+    var isToolLike: Bool {
+        switch self {
+        case .select, .rect, .arrow, .pen, .highlighter, .mosaic, .text, .number, .eraser:
+            return true
+        default:
+            return false
         }
     }
 

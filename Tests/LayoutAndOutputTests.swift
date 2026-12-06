@@ -94,6 +94,28 @@ final class ToolbarLayoutTests: XCTestCase {
     }
 }
 
+@MainActor
+final class SaveDirectoryTests: XCTestCase {
+
+    func testUsesConfiguredDirectoryWhenWritable() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lk-save-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var output = OutputSettings()
+        output.quickSaveDirectory = dir.path
+        XCTAssertEqual(CaptureSession.saveDirectory(output).standardizedFileURL, dir.standardizedFileURL)
+    }
+
+    func testFallsBackToDesktopWhenEmptyOrMissing() {
+        let desktop = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
+        var empty = OutputSettings()
+        empty.quickSaveDirectory = nil
+        XCTAssertEqual(CaptureSession.saveDirectory(empty), desktop)
+        var missing = OutputSettings()
+        missing.quickSaveDirectory = "/no/such/dir/for/looklook"
+        XCTAssertEqual(CaptureSession.saveDirectory(missing), desktop)
+    }
+}
+
 final class NamingTemplateTests: XCTestCase {
 
     func testDefaultTemplateRendering() {

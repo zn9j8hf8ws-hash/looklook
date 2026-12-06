@@ -22,11 +22,20 @@ final class ToolbarActionTests: XCTestCase {
 
         // 工具条只画 inlineTools，defaultActions 里的动作必须三处都有落点，
         // 否则新工具会像 2026-12-06 的编号一样"代码加了、界面没有"
-        let placed = Set(CaptureToolbarPanel.inlineTools + CaptureToolbarPanel.inlineResults + CaptureToolbarPanel.moreActions)
+        let placed = Set(CaptureToolbarPanel.inlineTools + CaptureToolbarPanel.moreActions)
         for action in ToolbarAction.defaultActions {
             XCTAssertTrue(placed.contains(action), "\(action.rawValue) 没有出现在工具条任何位置")
         }
-        XCTAssertTrue(CaptureToolbarPanel.inlineTools.contains(.number))
+        XCTAssertTrue(CaptureToolbarPanel.markGroup.contains(.number))
+        // 2026-12-06 用户把撤销/重做/关闭/复制从条上撤掉：快捷键与双击接管，界面不该再出现
+        for removed in [ToolbarAction.undo, .redo, .close, .copy] {
+            XCTAssertFalse(placed.contains(removed), "\(removed.rawValue) 不该再占工具条位置")
+        }
+        // 一次性动作不能留成"正在使用的工具"
+        for action in [ToolbarAction.scrollCapture, .record, .pin, .save, .beautify, .ocr, .colorPick] {
+            XCTAssertFalse(action.isToolLike, "\(action.rawValue) 是一次性动作，不该高亮成当前工具")
+        }
+        XCTAssertTrue(ToolbarAction.rect.isToolLike)
         // 工具条按钮只发 onAction，会话必须能把动作映射回工具，否则点了没反应
         XCTAssertEqual(AnnotationTool.number.toolbarAction, .number)
         for tool in AnnotationTool.allCases {
