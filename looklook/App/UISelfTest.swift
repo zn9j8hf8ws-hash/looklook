@@ -265,10 +265,18 @@ enum UISelfTest {
         }
 
         let toolbar = CaptureToolbarPanel(actions: ToolbarAction.defaultActions, iconSize: 28)
+        let toolbarWidth = toolbar.contentView?.frame.width ?? 0
         if let container = toolbar.contentView { attach(container, at: NSPoint(x: 40, y: 190)) }
 
+        // 二级条要和第一行同中线居中、间距取生产值 StylePanelLayout.gap，别自己编一个 16
         let style = StylePanel(tool: .rect, style: AnnotationStyle())
-        if let container = style.contentView { attach(container, at: NSPoint(x: 40, y: 120)) }
+        if let container = style.contentView {
+            let width = container.frame.width
+            let height = container.frame.height
+            let x = 40 + (toolbarWidth - width) / 2
+            let y = 190 - StylePanelLayout.gap - height
+            attach(container, at: NSPoint(x: x, y: y))
+        }
 
         let host = NSWindow(contentRect: root.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
         host.isOpaque = false
@@ -278,7 +286,16 @@ enum UISelfTest {
         host.displayIfNeeded()
         root.layoutSubtreeIfNeeded()
 
+        // 固定两套外观各出一张：系统色随时会跟着日出日落变，验收图不能跟着变
+        host.appearance = NSAppearance(named: .aqua)
+        root.appearance = NSAppearance(named: .aqua)
+        root.needsDisplay = true
         let ok = write(root, to: dir.appendingPathComponent("glass-over-page.png"))
+
+        host.appearance = NSAppearance(named: .darkAqua)
+        root.appearance = NSAppearance(named: .darkAqua)
+        root.needsDisplay = true
+        _ = write(root, to: dir.appendingPathComponent("glass-over-page-dark.png"))
 
         // 离屏 cacheDisplay 拿不到图层里的位图底，用它验收会把「玻璃」看成一块灰。
         // 这里再抓一张窗口服务器的真实合成结果，只有当这张图说得上话。

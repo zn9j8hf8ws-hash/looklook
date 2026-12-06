@@ -5,6 +5,8 @@ import AppKit
 final class StylePanel: NSPanel {
 
     var onChange: ((AnnotationStyle) -> Void)?
+    /// 内容宽度变了（切工具、换字体都会重建内容）：交给会话把二级条重新居中
+    var onLayoutSize: ((CGSize) -> Void)?
     /// 点吸管：交给会话进屏幕取色模式，取到的颜色回灌 applyPickedColor
     var onPickColor: (() -> Void)?
 
@@ -178,6 +180,7 @@ final class StylePanel: NSPanel {
                                            Theme.Metrics.stylePanelHeight)))
         setContentSize(size)
         nativeWidth = size.width
+        onLayoutSize?(size)
         container.frame = CGRect(origin: .zero, size: size)
         root.superview?.layoutSubtreeIfNeeded()
         updateSwatchSelection()
@@ -729,7 +732,6 @@ private final class ThicknessBlockView: NSView {
 
     private static let side: CGFloat = Theme.Metrics.thicknessBlockSize
     private let dot = NSView()
-    private let badge = NSView()
 
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
@@ -737,20 +739,16 @@ private final class ThicknessBlockView: NSView {
         widthAnchor.constraint(equalToConstant: Self.side).isActive = true
         heightAnchor.constraint(equalToConstant: Self.side).isActive = true
         wantsLayer = true
-        layer?.backgroundColor = Theme.selectionBlue.cgColor
+        // 不再用高饱和蓝底 + 红点角标：改成一块半透明玻璃底，和整条玻璃同色系
+        layer?.backgroundColor = Theme.Palette.sliderFill.cgColor
         layer?.cornerRadius = Theme.Radius.control
+        layer?.borderWidth = 1
+        layer?.borderColor = Theme.Palette.toolbarActiveBorder.cgColor
         toolTip = "滚动滚轮调整粗细"
 
         dot.wantsLayer = true
-        dot.layer?.backgroundColor = NSColor.white.cgColor
+        dot.layer?.backgroundColor = Theme.Palette.textPrimary.cgColor
         addSubview(dot)
-
-        badge.frame = CGRect(x: Self.side - 10.5, y: Self.side - 10.5, width: 7, height: 7)
-        badge.wantsLayer = true
-        badge.layer?.cornerRadius = 3.5
-        badge.layer?.borderWidth = 1
-        badge.layer?.borderColor = NSColor.white.cgColor
-        addSubview(badge)
 
         setDot(diameter: 5, animated: false)
     }
@@ -767,7 +765,7 @@ private final class ThicknessBlockView: NSView {
             diameter = 5 + 17 * CGFloat(max(0, min(1, value / limit)))
         }
         setDot(diameter: diameter, animated: animated)
-        badge.layer?.backgroundColor = color.cgColor
+        _ = color
     }
 
     private func setDot(diameter: CGFloat, animated: Bool) {
@@ -842,6 +840,7 @@ private final class CornerButton: NSButton {
 final class SwatchButton: NSButton {
 
     let color: RGBAColor
+    private var fillColor: NSColor = .clear
     var onTap: (() -> Void)?
     var isChosen = false { didSet { refresh() } }
 
@@ -852,11 +851,13 @@ final class SwatchButton: NSButton {
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = 2
-        layer?.backgroundColor = NSColor(srgbRed: CGFloat(color.red),
-                                         green: CGFloat(color.green),
-                                         blue: CGFloat(color.blue),
-                                         alpha: 1).cgColor
+        // 色块改由 draw 绘制：选中时色块要内缩，给外环留出 2pt 间隙
+        layer?.backgroundColor = NSColor.clear.cgColor
         layer?.borderWidth = 0
+        fillColor = NSColor(srgbRed: CGFloat(color.red),
+                            green: CGFloat(color.green),
+                            blue: CGFloat(color.blue),
+                            alpha: 1)
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: size).isActive = true
         heightAnchor.constraint(equalToConstant: size).isActive = true
@@ -876,15 +877,18 @@ final class SwatchButton: NSButton {
     /// 选中双提示（D-090）：外圈强调色环 + 内圈底色间隙环。
     /// 白底上的白色块、深底上的深色块靠这两道环也能一眼看出选中
     override func draw(_ dirtyRect: NSRect) {
+        // 选中时色块内缩 2.5pt，外面只留一圈 1pt 浅色环；未选中就是干净的色块
+        let inset: CGFloat = isChosen ? 2.5 : 0
+        fillColor.setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
+                     xRadius: 2, yRadius: 2).fill()
+
         if isChosen {
-            Theme.Palette.accent.setStroke()
-            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3)
-            ring.lineWidth = 2
+            NSColor.white.withAlphaComponent(0.9).setStroke()
+            let ring = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+                                    xRadius: 3, yRadius: 3)
+            ring.lineWidth = 1
             ring.stroke()
-            Theme.Palette.background.setStroke()
-            let gap = NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 3), xRadius: 2, yRadius: 2)
-            gap.lineWidth = 2
-            gap.stroke()
         } else {
             Theme.Palette.border.setStroke()
             let hair = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 2, yRadius: 2)
@@ -1212,23 +1216,12 @@ private final class ShapeButton: NSButton {
 
     override func draw(_ dirtyRect: NSRect) {
         if isChosen {
-            // 半透明亮白玻璃滑块：极细白边 + 很轻的投影，不再用实心蓝
+            // 只留一层很淡的浅色底托，不再描边、不再投影：跟外槽融在一起才不显生硬
             let track = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1),
                                      xRadius: Theme.Metrics.barButtonRadius - 2,
                                      yRadius: Theme.Metrics.barButtonRadius - 2)
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.14)
-            shadow.shadowBlurRadius = 3
-            shadow.shadowOffset = NSSize(width: 0, height: -0.5)
-            shadow.set()
-            Theme.Palette.sliderFill.setFill()
+            Theme.Palette.sliderSoftFill.setFill()
             track.fill()
-            NSGraphicsContext.restoreGraphicsState()
-
-            Theme.Palette.toolbarActiveBorder.setStroke()
-            track.lineWidth = 1
-            track.stroke()
         }
 
         let r = CGRect(x: 5, y: 7, width: 16, height: 14)

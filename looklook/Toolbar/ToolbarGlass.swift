@@ -12,6 +12,8 @@ final class ToolbarGlassView: NSView {
     /// 只有真正绘制出来的内容才截得到——否则自检图里玻璃永远是一块灰。
     private let backdrop = NSImageView()
     /// 中层：整块从上到下渐隐的光泽，模拟光打在曲面玻璃上（用视图承载，图层顺序才可控）
+    /// 深色模式的烟熏纱：模糊底是屏幕原样（多半是浅色页面），不压一层暗就变白玻璃配白图标
+    private let tintView = NSView()
     private let glazeView = NSView()
     private let glaze = CAGradientLayer()
     /// 底部内阴影：玻璃是块有厚度的板，底缘要压一点暗，否则在纯白界面上就是一条白带
@@ -41,6 +43,10 @@ final class ToolbarGlassView: NSView {
         backdrop.isHidden = true
         addSubview(backdrop)
 
+        tintView.wantsLayer = true
+        tintView.isHidden = true
+        addSubview(tintView)
+
         // 中层光泽：顶部最亮，往下收敛到很淡，别铺成一层奶白
         glazeView.wantsLayer = true
         glaze.locations = [0, 0.55, 1]
@@ -67,6 +73,7 @@ final class ToolbarGlassView: NSView {
         super.layout()
         effect.frame = bounds
         backdrop.frame = bounds
+        tintView.frame = bounds
         glazeView.frame = bounds
         borderView.frame = bounds
         CATransaction.begin()
@@ -92,11 +99,13 @@ final class ToolbarGlassView: NSView {
             backdrop.isHidden = false
             effect.isHidden = true
             glazeView.isHidden = false
+            tintView.isHidden = !isDark
         } else {
             backdrop.image = nil
             backdrop.isHidden = true
             effect.isHidden = false
             glazeView.isHidden = true
+            tintView.isHidden = true
         }
     }
 
@@ -107,6 +116,8 @@ final class ToolbarGlassView: NSView {
 
     private func refreshAppearance() {
         let dark = isDark
+        tintView.layer?.backgroundColor = NSColor.black.withAlphaComponent(dark ? 0.46 : 0).cgColor
+        tintView.isHidden = !(dark && !backdrop.isHidden)
         // 上 0.32 → 中 0.14 → 下 0.06（深色模式更收敛，保持烟熏的通透）
         // 材质本身已经带一层纱，光泽再按 0.32 铺就发奶白；这里压到 0.26 起、0.04 收，
         // 保证顶部有反光、底部还能透出背后的颜色

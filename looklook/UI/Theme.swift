@@ -73,8 +73,14 @@ extension Theme {
         /// 二级条里的"微槽"：极淡的半透明暗色/亮色，让玻璃质感贯穿整条
         static let grooveFill = NSColor(name: "grooveFill") { appearance in
             appearance.isDark
-                ? NSColor.white.withAlphaComponent(0.15)
-                : NSColor.black.withAlphaComponent(0.06)
+                ? NSColor.white.withAlphaComponent(0.08)
+                : NSColor.black.withAlphaComponent(0.03)
+        }
+        /// 形状切换里被选中那一格：比滑块更淡的浅色底托，只用来区分，不抢玻璃
+        static let sliderSoftFill = NSColor(name: "sliderSoftFill") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.10)
+                : NSColor.white.withAlphaComponent(0.22)
         }
         /// 二级条里的选中滑块：半透明亮白玻璃
         static let sliderFill = NSColor(name: "sliderFill") { appearance in

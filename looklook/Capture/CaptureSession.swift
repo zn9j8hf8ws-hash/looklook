@@ -1157,6 +1157,12 @@ final class CaptureSession {
         // 不再把两行拉成同宽：参数少时（画笔只有粗细+颜色）会空出一大片。
         let panel = StylePanel(tool: tool, style: style)
         panel.onPickColor = { [weak self] in self?.beginColorPick() }
+        // 换工具/换字体会重建内容、变宽变窄；此时必须按新宽度重新居中，
+        // 否则宽度一缩，左边不动、右边缩回去，看着就成了左对齐。
+        panel.onLayoutSize = { [weak self, weak panel] size in
+            guard let self, let panel, panel.isVisible else { return }
+            self.recenterStylePanel(panel, size: size)
+        }
         panel.onChange = { [weak self] newStyle in
             guard let self else { return }
             if let id = targetObjectID {
@@ -1211,6 +1217,21 @@ final class CaptureSession {
         let clamped = StylePanelLayout.clamp(CGRect(origin: origin, size: size), screen: screen)
         origin = clamped.origin
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        panel.applyBackdrop(ToolbarBackdrop.blurred(from: result,
+                                                    quartzRect: geometry.quartzRect(fromAppKit: panel.frame)))
+    }
+
+    /// 只动水平位置：贴着第一行的中线居中，纵向间距和竖向位置都不碰
+    private func recenterStylePanel(_ panel: StylePanel, size: CGSize) {
+        let reference = toolbar?.frame ?? panel.frame
+        let screen = NSScreen.screens.first { $0.frame.intersects(panel.frame) }?.frame ?? reference
+        var frame = panel.frame
+        frame.size = size
+        frame.origin.x = reference.midX - size.width / 2
+        let target = StylePanelLayout.clamp(frame, screen: screen)
+        guard abs(target.origin.x - panel.frame.origin.x) > 0.5 else { return }
+        panel.setFrame(target, display: true)
+        // 位置变了，玻璃底要按新矩形重裁，否则模糊块和窗口对不上
         panel.applyBackdrop(ToolbarBackdrop.blurred(from: result,
                                                     quartzRect: geometry.quartzRect(fromAppKit: panel.frame)))
     }
