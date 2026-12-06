@@ -79,6 +79,9 @@ final class ScrollCanvas {
     /// 静态边带只量一次：固定栏特征在一次会话里基本不变，不必每帧都算
     private var bandAttempts = 0
     private var frameIndex = 0
+    private var overlayAttempts = 0
+    private var overlayVotes: [Bool]?
+    private var overlayVoteShape: (cols: Int, rows: Int)?
     /// 画布底部那条固定栏是否已经裁掉（只能裁一次，否则会一路往上啃内容）
     private var footerSettled = false
     /// 上一次的「内容区」帧：估算是拿它和当前帧的内容区比的
@@ -129,6 +132,9 @@ final class ScrollCanvas {
         leftFixedColumns = 0
         rightFixedColumns = 0
         bandAttempts = 0
+        overlayAttempts = 0
+        overlayVotes = nil
+        overlayVoteShape = nil
         footerSettled = false
         previousContent = nil
         lastOffset = nil
@@ -260,7 +266,7 @@ final class ScrollCanvas {
         }
 
         if growth > 0 || refresh > 0 {
-            guard appendSegment(from: frame, growth: growth, replacing: refresh) else {
+            guard appendSegment(from: frame, growth: growth, replacing: refresh, offset: estimate.offset) else {
                 hasUnmatchedFrame = true
                 return false
             }
@@ -413,7 +419,7 @@ final class ScrollCanvas {
     }
 
     /// 从这一帧切出「新露出来的那条」接上去；`replacing` 是允许重画的上次尾巴
-    private func appendSegment(from frame: CGImage, growth: Int, replacing: Int) -> Bool {
+    private func appendSegment(from frame: CGImage, growth: Int, replacing: Int, offset: Int = 0) -> Bool {
         guard frame.width == (segments.first?.width ?? frame.width) else { return false }
         let stripHeight = growth + replacing
         // 追加的永远是最下面「内容区」的条带：底部固定栏那几行不参与
@@ -422,7 +428,35 @@ final class ScrollCanvas {
               let strip = frame.cropping(to: CGRect(x: 0, y: stripBottom - stripHeight,
                                                     width: frame.width, height: stripHeight)),
               let raw = Self.detached(strip) else { return false }
-        let copied = Self.maskFixedColumns(raw, left: leftFixedColumns, right: rightFixedColumns) ?? raw
+        let columnsMasked = Self.maskFixedColumns(raw, left: leftFixedColumns, right: rightFixedColumns) ?? raw
+        // 悬浮控件（"跳到最新"这类圆形按钮）每帧都钉在屏幕同一位置，却不是页面上下边缘的条带，
+        // 边带检测够不着它。判据：同屏幕位置几乎没变、但换成滚动后的位置就对不上——那是浮层。
+
+        var copied = columnsMasked
+        if overlayAttempts < 3, let anchor = previous {
+            overlayAttempts += 1
+            // 只在内容区里找浮层：左右固定侧栏本身也是"每帧都不动"，不排掉就会被当成浮层
+            let contentFrame = Self.dropColumns(frame, left: leftFixedColumns, right: rightFixedColumns)
+            let contentAnchor = Self.dropColumns(anchor, left: leftFixedColumns, right: rightFixedColumns)
+            if let candidate = Self.overlayCandidateMask(frame: contentFrame, anchor: contentAnchor, offset: offset) {
+                if var votes = overlayVotes, votes.count == candidate.mask.count {
+                    for index in 0..<votes.count { votes[index] = votes[index] && candidate.mask[index] }
+                    overlayVotes = votes
+                } else {
+                    overlayVotes = candidate.mask
+                    overlayVoteShape = (candidate.cols, candidate.rows)
+                }
+            }
+            // 三帧投票取交集：真正的浮层每帧都钉在同一个位置，留白只是碰巧对上、换个位移就散了。
+            // 交集只用来"按格子涂底色"，不做外接矩形——矩形会把浮层上下的正文一起抹掉。
+
+        }
+        if let votes = overlayVotes, let shape = overlayVoteShape,
+           let filled = Self.fillMaskedBlocks(copied, mask: votes, cols: shape.cols, rows: shape.rows,
+                                              left: leftFixedColumns,
+                                              stripTop: stripBottom - stripHeight) {
+            copied = filled
+        }
         if replacing > 0, !trimTail(rows: replacing) { return false }
         segments.append(Self.segment(image: copied))
         memoryBytes += Self.byteCount(copied)
@@ -484,29 +518,206 @@ final class ScrollCanvas {
     /// 用整片主导色相当于把侧栏抹成页面底色，白底页面看不出接缝，也不会造出新内容。
     static func maskFixedColumns(_ image: CGImage, left: Int, right: Int) -> CGImage? {
         guard left > 0 || right > 0, image.width > left + right + 1 else { return nil }
-        let rep = NSBitmapImageRep(cgImage: image)
-        guard rep.samplesPerPixel >= 4, rep.bitsPerPixel >= 32,
-              let data = rep.bitmapData else { return nil }
-        let width = rep.pixelsWide, height = rep.pixelsHigh
-        let rowBytes = rep.bytesPerRow
-        let pixelBytes = rep.bitsPerPixel / 8
-        guard let fill = dominantColor(data, width: width, height: height, rowBytes: rowBytes,
+        guard let (context, pixels) = rgbaContext(for: image) else { return nil }
+        let width = image.width, height = image.height
+        let rowBytes = width * 4, pixelBytes = 4
+        guard let fill = dominantColor(pixels, width: width, height: height, rowBytes: rowBytes,
                                        pixelBytes: pixelBytes, left: left, right: right) else { return nil }
 
-        for y in 0..<height {
-            let row = data.advanced(by: y * rowBytes)
-            if left > 0, left < width {
-                for x in 0..<left {
-                    memcpy(row.advanced(by: x * pixelBytes), fill, pixelBytes)
-                }
+        // 整条列带一次 memcpy：逐像素 memcpy 在 Debug 下每帧两百万次调用，会把拼图直接拖成超时
+        func band(_ count: Int) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: max(0, count) * pixelBytes)
+            for index in stride(from: 0, to: bytes.count, by: pixelBytes) {
+                for channel in 0..<pixelBytes { bytes[index + channel] = fill[channel] }
             }
-            if right > 0, right < width - left {
-                for x in (width - right)..<width {
-                    memcpy(row.advanced(by: x * pixelBytes), fill, pixelBytes)
+            return bytes
+        }
+        let leftBand = band(left), rightBand = band(right)
+
+        for y in 0..<height {
+            let row = pixels.advanced(by: y * rowBytes)
+            if leftBand.isEmpty == false, left < width {
+                leftBand.withUnsafeBytes { memcpy(row, $0.baseAddress, leftBand.count) }
+            }
+            if rightBand.isEmpty == false, right < width - left {
+                rightBand.withUnsafeBytes {
+                    memcpy(row.advanced(by: (width - right) * pixelBytes), $0.baseAddress, rightBand.count)
                 }
             }
         }
-        return rep.cgImage
+        return context.makeImage()
+    }
+
+    /// 逐格找"同屏幕位置没变、换成滚动后的位置就对不上"的格子。
+    /// 单帧里留白也会命中（留白本来就不变，滚动后那格正好有字），所以只当候选，交给多帧投票。
+    static func overlayCandidateMask(frame: CGImage, anchor: CGImage, offset: Int)
+        -> (mask: [Bool], cols: Int, rows: Int)? {
+        guard offset > 0, frame.width == anchor.width, frame.height == anchor.height else { return nil }
+        guard let frameBitmap = rgbaContext(for: frame),
+              let anchorBitmap = rgbaContext(for: anchor) else { return nil }
+        let frameData = frameBitmap.1, anchorData = anchorBitmap.1
+        defer { _ = (frameBitmap.0, anchorBitmap.0) }
+
+        let width = frame.width, height = frame.height
+        let rowBytes = width * 4, pixelBytes = 4
+        let block = 4
+        let cols = width / block, rows = height / block
+        guard cols > 8, rows > 8 else { return nil }
+        var mask = [Bool](repeating: false, count: cols * rows)
+
+        for by in 0..<rows {
+            let y = by * block
+            let shiftedY = y - offset
+            guard shiftedY >= 0 else { continue }
+            let currentRow = frameData.advanced(by: y * rowBytes)
+            let sameRow = anchorData.advanced(by: y * rowBytes)
+            let shiftedRow = anchorData.advanced(by: shiftedY * rowBytes)
+            for bx in 0..<cols {
+                let index = bx * block * pixelBytes
+                var same = true, changed = false
+                for channel in 0..<3 {
+                    let value = Int(currentRow[index + channel])
+                    if abs(value - Int(sameRow[index + channel])) > 8 { same = false; break }
+                    if abs(value - Int(shiftedRow[index + channel])) > 10 { changed = true }
+                }
+                if same, changed { mask[by * cols + bx] = true }
+            }
+        }
+        // 圆形按钮压在浅底上时，中间那几格"换成滚动后的位置也一样浅"，不满足 changed，
+        // 只按命中格涂会留下一个圆环。但这套膨胀只能用在"长得像控件"的块上：
+        // 正文里的重复句子同样每帧不动，一概膨胀会把字抹掉。
+        return (settleWidget(mask: mask, cols: cols, rows: rows), cols, rows)
+    }
+
+    /// 挑出最大的一块命中区域，够紧凑（宽高比接近、面积占比小）就当成控件，把它补齐成一个实心块。
+    static func settleWidget(mask: [Bool], cols: Int, rows: Int) -> [Bool] {
+        var seen = [Bool](repeating: false, count: mask.count)
+        var best: [Int] = []
+        var queue: [Int] = []
+        for start in 0..<mask.count where mask[start] && !seen[start] {
+            queue.removeAll(keepingCapacity: true)
+            queue.append(start)
+            seen[start] = true
+            var component: [Int] = []
+            var head = 0
+            while head < queue.count {
+                let index = queue[head]
+                head += 1
+                component.append(index)
+                let x = index % cols, y = index / cols
+                for dy in -1...1 {
+                    let ny = y + dy
+                    guard ny >= 0, ny < rows else { continue }
+                    for dx in -1...1 {
+                        let nx = x + dx
+                        guard nx >= 0, nx < cols else { continue }
+                        let next = ny * cols + nx
+                        if mask[next], !seen[next] {
+                            seen[next] = true
+                            queue.append(next)
+                        }
+                    }
+                }
+            }
+            if component.count > best.count { best = component }
+        }
+        guard best.count >= 12 else { return mask }
+        var minX = cols, maxX = 0, minY = rows, maxY = 0
+        for index in best {
+            let x = index % cols, y = index / cols
+            minX = min(minX, x); maxX = max(maxX, x)
+            minY = min(minY, y); maxY = max(maxY, y)
+        }
+        let boxWidth = maxX - minX + 1, boxHeight = maxY - minY + 1
+        let aspect = Double(boxWidth) / Double(max(1, boxHeight))
+        // 控件判据：块本身别太扁太长（正文行是 3:1 以上的横条），面积别夸张
+        guard aspect > 0.4, aspect < 2.5,
+              Double(best.count) / Double(mask.count) < 0.05,
+              boxWidth < cols * 4 / 10, boxHeight < rows * 2 / 10 else { return mask }
+
+        // 实心化：整块外接矩形都涂（只在这块控件自己的框里，不越界）
+        var filled = mask
+        for y in minY...maxY {
+            for x in minX...maxX { filled[y * cols + x] = true }
+        }
+        return filled
+    }
+
+    /// 把投票命中的格子涂成条带底色。只涂命中格，不涂外接矩形：
+    /// 矩形会把浮层上下的正文一起抹掉，而命中的格子本来就是"没动的那一小块"。
+    static func fillMaskedBlocks(_ image: CGImage, mask: [Bool], cols: Int, rows: Int,
+                                 left: Int, stripTop: Int) -> CGImage? {
+        guard let (context, pixels) = rgbaContext(for: image) else { return nil }
+        let width = image.width, height = image.height
+        let rowBytes = width * 4, pixelBytes = 4
+        let block = 4
+        guard cols * block == max(0, width - 0) || cols * block <= width + block else { return nil }
+        var hits = 0
+        for by in 0..<rows {
+            let y = by * block - stripTop
+            guard y >= 0, y + block <= height else { continue }
+            for bx in 0..<cols where mask[by * cols + bx] {
+                hits += 1
+                guard bx * block + left + block <= width else { continue }
+            }
+        }
+        guard hits > 0 else { return nil }
+        guard let fill = dominantColor(pixels, width: width, height: height, rowBytes: rowBytes,
+                                       pixelBytes: pixelBytes, left: 0, right: 0) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: block * pixelBytes)
+        for index in stride(from: 0, to: bytes.count, by: pixelBytes) {
+            for channel in 0..<pixelBytes { bytes[index + channel] = fill[channel] }
+        }
+        for by in 0..<rows {
+            let y = by * block - stripTop
+            guard y >= 0, y + block <= height else { continue }
+            for bx in 0..<cols where mask[by * cols + bx] {
+                let x = bx * block + left
+                guard x >= 0, x + block <= width else { continue }
+                bytes.withUnsafeBytes { band in
+                    guard let base = band.baseAddress else { return }
+                    for dy in 0..<block {
+                        memcpy(pixels.advanced(by: (y + dy) * rowBytes + x * pixelBytes), base, bytes.count)
+                    }
+                }
+            }
+        }
+        return context.makeImage()
+    }
+
+    /// 把一块矩形填成这张条带的主导色
+    static func fillRect(_ image: CGImage, rect: CGRect) -> CGImage? {
+        guard let (context, pixels) = rgbaContext(for: image) else { return nil }
+        let width = image.width, height = image.height
+        let rowBytes = width * 4, pixelBytes = 4
+        guard let fill = dominantColor(pixels, width: width, height: height, rowBytes: rowBytes,
+                                       pixelBytes: pixelBytes, left: 0, right: 0) else { return nil }
+        let minX = max(0, Int(rect.minX)), maxX = min(width, Int(rect.maxX))
+        let minY = max(0, Int(rect.minY)), maxY = min(height, Int(rect.maxY))
+        guard minX < maxX, minY < maxY else { return nil }
+        var bytes = [UInt8](repeating: 0, count: (maxX - minX) * pixelBytes)
+        for index in stride(from: 0, to: bytes.count, by: pixelBytes) {
+            for channel in 0..<pixelBytes { bytes[index + channel] = fill[channel] }
+        }
+        bytes.withUnsafeBytes { band in
+            guard let base = band.baseAddress else { return }
+            for y in minY..<maxY {
+                memcpy(pixels.advanced(by: y * rowBytes + minX * pixelBytes), base, bytes.count)
+            }
+        }
+        return context.makeImage()
+    }
+
+    /// 画进一张自己管的 RGBA 位图，拿到的字节顺序固定是 R,G,B,A
+    /// （`NSBitmapImageRep(cgImage:)` 的 bitmapData 在裁剪图上会读到全 0，不能用）。
+    private static func rgbaContext(for image: CGImage) -> (CGContext, UnsafeMutablePointer<UInt8>)? {
+        guard let context = CGContext(data: nil, width: image.width, height: image.height,
+                                      bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return (context, data.assumingMemoryBound(to: UInt8.self))
     }
 
     /// 内容区（去掉两侧列带）里出现最多的颜色；按 5 位量化统计，避免抗锯齿把直方图摊平
@@ -515,8 +726,8 @@ final class ScrollCanvas {
                                       pixelBytes: Int, left: Int, right: Int) -> [UInt8]? {
         let startX = max(0, left), endX = width - max(0, right)
         guard endX > startX else { return nil }
-        var buckets: [Int: (count: Int, samples: [(UInt32, UInt8, UInt8, UInt8)])] = [:]
-        var best: (key: Int, count: Int) = (0, 0)
+        var counts = [Int32](repeating: 0, count: 32768)
+        var sums = [Int64](repeating: 0, count: 32768 * 3)
 
         var y = 0
         while y < height {
@@ -524,21 +735,27 @@ final class ScrollCanvas {
             var x = startX
             while x < endX {
                 let offset = x * pixelBytes
-                let r = row[offset], g = row[offset + 1], b = row[offset + 2]
-                let key = (Int(r) >> 3) << 10 | (Int(g) >> 3) << 5 | (Int(b) >> 3)
-                var bucket = buckets[key] ?? (0, [])
-                bucket.count += 1
-                if bucket.samples.count < 8 { bucket.samples.append((UInt32(offset), r, g, b)) }
-                buckets[key] = bucket
-                if bucket.count > best.count { best = (key, bucket.count) }
+                let r = Int(row[offset]), g = Int(row[offset + 1]), b = Int(row[offset + 2])
+                let key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3)
+                counts[key] += 1
+                sums[key * 3] += Int64(r)
+                sums[key * 3 + 1] += Int64(g)
+                sums[key * 3 + 2] += Int64(b)
                 x += 6
             }
             y += 12
         }
-        guard best.count > 0, let bucket = buckets[best.key] else { return nil }
-        let average = bucket.samples.reduce((0, 0, 0)) { (($0.0 + Int($1.1)), ($0.1 + Int($1.2)), ($0.2 + Int($1.3))) }
-        let n = max(1, bucket.samples.count)
-        return [UInt8(average.0 / n), UInt8(average.1 / n), UInt8(average.2 / n), 255]
+
+        var bestKey = 0
+        var bestCount: Int32 = 0
+        for key in 0..<32768 where counts[key] > bestCount {
+            bestKey = key
+            bestCount = counts[key]
+        }
+        guard bestCount > 0 else { return nil }
+        let n = Int64(bestCount)
+        return [UInt8(sums[bestKey * 3] / n), UInt8(sums[bestKey * 3 + 1] / n),
+                UInt8(sums[bestKey * 3 + 2] / n), 255]
     }
 
     /// 从尾部裁掉 n 行（固定条带 / 重画尾巴）；裁不动就返回 false
