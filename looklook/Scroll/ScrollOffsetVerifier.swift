@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import OSLog
 
 /// 位移验证器：不看"相似度分数"，只看位移的定义是否在整块重叠区成立。
 ///
@@ -11,6 +12,9 @@ import CoreGraphics
 /// 这样做的理由：打分式匹配在周期性卡片页上会给多个位移相同的分，而"整块重叠区是否逐行成立"
 /// 能把"相邻一个周期"这种错误位移筛掉——除非页面本身周期完全重复，那时才是真歧义。
 enum ScrollOffsetVerifier {
+
+    /// 逐帧诊断：长截图出问题时用 `log show --predicate 'subsystem == "com.looklook.app"'` 取
+    private static let trace = Logger(subsystem: "com.looklook.app", category: "scroll")
 
     // 与参照实现一致的判据（注释里写明来源，后续用自己的样本再校准）
     static let maximumSampleDifference = 24
@@ -291,7 +295,12 @@ enum ScrollOffsetVerifier {
             guard let expected, expected > 0, expected <= limit,
                   let relaxed = evidence(plan, offset: expected, sampleTolerance: relaxedSampleDifference),
                   relaxed.informativeRows >= relaxedMinimumInformativeRows,
-                  relaxed.matchingFraction >= relaxedMinimumMatchingRowFraction else { return .none }
+                  relaxed.matchingFraction >= relaxedMinimumMatchingRowFraction else {
+                let info = expected.flatMap { evidence(plan, offset: $0) }
+                Self.trace.notice("resolve none expected=\(expected ?? -1, privacy: .public) rows=\(plan.rows.count, privacy: .public) info=\(info?.informativeRows ?? -1, privacy: .public) match=\(info?.matchingRows ?? -1, privacy: .public)")
+                return .none
+            }
+            Self.trace.notice("resolve relaxed expected=\(expected, privacy: .public) rows=\(relaxed.informativeRows, privacy: .public) frac=\(relaxed.matchingFraction, privacy: .public)")
             return .verified(expected)
         }
 
@@ -320,12 +329,16 @@ enum ScrollOffsetVerifier {
         // 门槛要高（≥12 行且 2.5 倍），否则"真位移落在空白区看不见"时，零星别名会被误当成唯一解。
         let runnerUp = candidates.dropFirst().first?.rows ?? 0
         if runnerUp == 0 || (top.rows >= 12 && Double(top.rows) >= 2.5 * Double(runnerUp)) {
+            Self.trace.notice("resolve unique offset=\(top.offset, privacy: .public) rows=\(top.rows, privacy: .public) second=\(runnerUp, privacy: .public) runs=\(candidates.count, privacy: .public) expected=\(expected ?? -1, privacy: .public)")
             return .verified(top.offset)
         }
 
         // 真多解：先验落点本身被验证，就用它（而不是段中心，段可能横跨整个周期）
         if let expected, expected > 0 {
-            if runs.contains(where: { $0.contains(expected) }) { return .verified(expected) }
+            if runs.contains(where: { $0.contains(expected) }) {
+                Self.trace.notice("resolve prior offset=\(expected, privacy: .public) runs=\(candidates.count, privacy: .public) top=\(top.rows, privacy: .public) second=\(runnerUp, privacy: .public)")
+                return .verified(expected)
+            }
             let tolerance = max(16, expected * 15 / 100)
             if let nearest = candidates
                 .filter({ abs($0.offset - expected) <= tolerance })
@@ -340,6 +353,7 @@ enum ScrollOffsetVerifier {
                 return .verified(expected)
             }
         }
+        Self.trace.notice("resolve ambiguous expected=\(expected ?? -1, privacy: .public) runs=\(candidates.count, privacy: .public) top=\(top.rows, privacy: .public) second=\(runnerUp, privacy: .public) first=\(top.offset, privacy: .public)")
         return .ambiguous
     }
 
