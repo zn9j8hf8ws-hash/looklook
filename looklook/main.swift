@@ -166,6 +166,10 @@ if let index = arguments.firstIndex(of: "--gif-stream") {
     exit(GIFStreamSelfTest.run(Array(arguments[index...])))
 }
 
+if let index = arguments.firstIndex(of: "--ocr-soak") {
+    exit(OCRSoakSelfTest.run(Array(arguments[index...])))
+}
+
 if let index = arguments.firstIndex(of: "--gif-export") {
     exit(GIFStreamSelfTest.runService(Array(arguments[index...])))
 }
