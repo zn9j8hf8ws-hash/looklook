@@ -1036,13 +1036,18 @@ final class CaptureSession {
 
     private func handle(action: ToolbarAction) {
         // OCR 文字模式下点任何非「选择」工具，先进回普通模式；文字层本身留着，下次 ⌥ 秒开
-        let annotationTools: Set<ToolbarAction> = [.rect, .arrow, .pen, .mosaic, .text]
+        let annotationTools: Set<ToolbarAction> = [.rect, .arrow, .pen, .mosaic, .text, .number]
         if ocrMode == .text, action != .select, action != .ocr {
             leaveOCRTextMode()
         }
         // 复制/保存/贴图/关闭/录屏/长截图才真正退出选字模式
         if action != .ocr, !annotationTools.contains(action), action != .select, ocrOverlay != nil {
             exitOCRMode()
+        }
+        // 工具类动作统一走映射：新增工具只要在 AnnotationTool 里挂上 toolbarAction 就能点，不用再来这里补一行
+        if let tool = AnnotationTool.allCases.first(where: { $0.toolbarAction == action }) {
+            setTool(tool)
+            return
         }
         switch action {
         case .select: setTool(.select)

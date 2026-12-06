@@ -27,5 +27,10 @@ final class ToolbarActionTests: XCTestCase {
             XCTAssertTrue(placed.contains(action), "\(action.rawValue) 没有出现在工具条任何位置")
         }
         XCTAssertTrue(CaptureToolbarPanel.inlineTools.contains(.number))
+        // 工具条按钮只发 onAction，会话必须能把动作映射回工具，否则点了没反应
+        XCTAssertEqual(AnnotationTool.number.toolbarAction, .number)
+        for tool in AnnotationTool.allCases {
+            XCTAssertNotNil(tool.toolbarAction)
+        }
     }
 }
