@@ -20,7 +20,7 @@
 | 源码总行数 | 22,162 行（`looklook/` 目录） |
 | 自检代码 | 33 个文件，4,885 行，占 22% |
 | 构建工具 | Xcode 16.0 (16A242d)、xcodegen 2.45.4 |
-| 已安装 | `/Applications/LookLook.app` = 0.4.0 (6)，built **2026-12-06 13:40:18**，与 HEAD 一致 |
+| 已安装 | `/Applications/LookLook.app`，构建号与提交号以 `--version` 为准（`scripts/build.sh --install` 产出） |
 | 备份 | 旧装机版存于 `build/backup/LookLook-0.4.0-20261205.app` |
 | 构建产物 | `build/Build/Products/Release/looklook.app`（2.7M） |
 | 参考源码 | 已迁至 `/Users/liu/Documents/looklook-research/`（537MB），仓库内不再存在 |
@@ -30,7 +30,14 @@
 
 ### 构建身份说明
 
-版本号 `0.4.0 (6)` **不随构建变化**：12-05 的旧装机版与新构建版本号完全相同。判定"哪次构建"只能靠 `--version` 输出的 built 时间与提交号。这是历史"版本新旧分不清"事故的根因，后续一律以 built 时间为准。
+`MARKETING_VERSION` 在发布前固定为 `0.4.0`，本身不能区分构建。区分靠两样东西：
+
+- **构建号 = 提交数**，由 `scripts/build.sh` 注入，同一提交永远同一号，新提交必变号；
+- **提交号**写进 `Info.plist` 的 `LLGitCommit`，工作区有未提交改动时带 `+dirty`。
+
+`--version` 输出形如 `looklook 0.4.0 (106) @a1b2c3d | <路径> | built <时间>`。直接在任何地方 `xcodebuild` 出来的包构建号为 `0`，表示未打戳，不得用于发布或对比。
+
+历史教训：12-05 的中间构建与 12-06 的最终版都叫 `0.4.0 (6)`，靠版本号完全分不出——这就是"版本新旧分不清"的根因。现已从机制上消除。
 
 ---
 
@@ -162,6 +169,7 @@ python3 scripts/regression.py
 | 2026-12-06 | P0-A | 从 HEAD 构建 Release 并装机，built 时间对齐 | 代码与装机不一致 | 否（旧版已备份） |
 | 2026-12-06 | P0-A | 运行三项自检并记录基线 | 建立可复现基线 | 否 |
 | 2026-12-06 | P0-A | 修正 AC-P0-04 判据：版本号改为 built 时间 | 版本号不随构建变化，无法判定身份 | 否 |
+| 2026-12-06 | P0-A | 版本号机制改为"构建号=提交数 + 提交号写入 Info.plist"；新增 `scripts/build.sh`；AC-P0-03/04 同步更新 | 同一版本号被多次构建复用，无法区分 | 否 |
 
 ---
 

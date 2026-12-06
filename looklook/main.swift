@@ -15,7 +15,10 @@ if arguments.contains("--version") {
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return formatter.string(from: date)
     } ?? "?"
-    print("looklook \(short) (\(build)) | \(exe) | built \(built)")
+    // 同一版本号会被多次构建复用，提交号才是"这一次到底是哪份代码"的判据
+    let commit = info?["LLGitCommit"] as? String ?? ""
+    let stamp = commit.isEmpty ? "" : " @\(commit)"
+    print("looklook \(short) (\(build))\(stamp) | \(exe) | built \(built)")
     exit(0)
 }
 
