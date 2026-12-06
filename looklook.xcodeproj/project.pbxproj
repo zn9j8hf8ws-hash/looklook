@@ -115,6 +115,7 @@
 		ABAE99B6331493BB03198441 /* style-pen.png in Resources */ = {isa = PBXBuildFile; fileRef = FE99FEAE67B58C3D353E56C1 /* style-pen.png */; };
 		ABB187765612264F16A64082 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F61EE1EDC4766B538EC3FA9 /* AppDelegate.swift */; };
 		ABCFF8F77D80CE6EB8E4604A /* style-more-colors.png in Resources */ = {isa = PBXBuildFile; fileRef = DA713C6332965E6336CC674A /* style-more-colors.png */; };
+		AC202D37EAC6D1E212B4E573 /* GIFStreamSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E8B1EAA8B81CEC23580F9A8 /* GIFStreamSelfTest.swift */; };
 		AC3BBCB1B83733835E0C9BA3 /* OCRTextPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66D29A83EC22BDC104D175D9 /* OCRTextPanel.swift */; };
 		AC501DCDE5A61CCCE4A2AF2F /* ScrollPerfSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96772BEB1C876AAE1F3D4224 /* ScrollPerfSelfTest.swift */; };
 		ACDC852E4453A03F4DE86300 /* PinTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44AFCFD144FFB58621A21B3C /* PinTableView.swift */; };
@@ -147,6 +148,7 @@
 		E699729E2AE8025547AF9123 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99F307DA79A8A899EA136123 /* Settings.swift */; };
 		E703CF1CB89FA42662E15919 /* style-text.png in Resources */ = {isa = PBXBuildFile; fileRef = FB637E90A93CB66C9B8B5F4D /* style-text.png */; };
 		EAD469518230F2E78576AE0F /* en.png in Resources */ = {isa = PBXBuildFile; fileRef = 527A2618A10A127A7B504449 /* en.png */; };
+		EB63BA8DD9F8602BD5AB1554 /* GIFStreamEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00D7C319669EA19A2408F93 /* GIFStreamEncoder.swift */; };
 		EB8C42A27CE9CE4AAAD5A251 /* OCRTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E038C710ED34314903217F4 /* OCRTranslation.swift */; };
 		EC329062FBAA59056DB3DD1D /* RecordHUDExclusionSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDAB5F1558BAC8CC4002AD39 /* RecordHUDExclusionSelfTest.swift */; };
 		F1008CC7AE1861CD909FA6B8 /* OCRReflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E76A3E7DDB89315D5C658FD0 /* OCRReflowTests.swift */; };
@@ -197,6 +199,7 @@
 		1C1B186D7347F655A733F7EC /* RecordRegionPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordRegionPicker.swift; sourceTree = "<group>"; };
 		1C926DAF792BB7A9E8620981 /* SeamAdjustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeamAdjustTests.swift; sourceTree = "<group>"; };
 		1D0C1BAAE08C5225D7BF04BC /* RecordAudioSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordAudioSelfTest.swift; sourceTree = "<group>"; };
+		1E8B1EAA8B81CEC23580F9A8 /* GIFStreamSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GIFStreamSelfTest.swift; sourceTree = "<group>"; };
 		1EAE9B327E4C2AF74637F125 /* CapturePerfSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePerfSelfTest.swift; sourceTree = "<group>"; };
 		1F61EE1EDC4766B538EC3FA9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		24087744DE2E660619CA938C /* ScrollTestPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollTestPage.swift; sourceTree = "<group>"; };
@@ -275,6 +278,7 @@
 		A1997F4ED277993B2AD1BEE3 /* NamingTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamingTemplate.swift; sourceTree = "<group>"; };
 		A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSelfTest.swift; sourceTree = "<group>"; };
 		A1E593D8768016E8EA0CFE91 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
+		B00D7C319669EA19A2408F93 /* GIFStreamEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GIFStreamEncoder.swift; sourceTree = "<group>"; };
 		B205BF078BB183288366793E /* SettingsMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsMigrationTests.swift; sourceTree = "<group>"; };
 		B39EE4A8F54814BF56CBE9BC /* ScrollCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCanvas.swift; sourceTree = "<group>"; };
 		B5119A04A8E26ABC0E86282A /* RecordingAnnotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAnnotation.swift; sourceTree = "<group>"; };
@@ -348,6 +352,7 @@
 				1EAE9B327E4C2AF74637F125 /* CapturePerfSelfTest.swift */,
 				A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */,
 				627A0C0726580A0EEAB6BBA5 /* GIFSelfTest.swift */,
+				1E8B1EAA8B81CEC23580F9A8 /* GIFStreamSelfTest.swift */,
 				9068D154337929385AE2A90B /* LongShotExitSelfTest.swift */,
 				06A1F31224FF65166D7C8194 /* OCRSelfTest.swift */,
 				27C6ABA6EF8A666D7787AB20 /* PinSelfTest.swift */,
@@ -469,6 +474,7 @@
 				CB88763F2450B28A2A267906 /* ClickMonitor.swift */,
 				926300452E92952242F2E0FA /* ExportHUD.swift */,
 				F9B093630ABE155FCA7AC808 /* GIFExporter.swift */,
+				B00D7C319669EA19A2408F93 /* GIFStreamEncoder.swift */,
 				FAA724B91BFF3975C58DC6B9 /* MicrophoneCapture.swift */,
 				B5119A04A8E26ABC0E86282A /* RecordingAnnotation.swift */,
 				DA5A70D519EEC95F4B48877F /* RecordingController.swift */,
@@ -824,6 +830,8 @@
 				2C041CF287FE919AFEBD4B3A /* ExportHUD.swift in Sources */,
 				C6E04411AC0E246791084869 /* GIFExporter.swift in Sources */,
 				3FC92D3C9D969D4B36D774FC /* GIFSelfTest.swift in Sources */,
+				EB63BA8DD9F8602BD5AB1554 /* GIFStreamEncoder.swift in Sources */,
+				AC202D37EAC6D1E212B4E573 /* GIFStreamSelfTest.swift in Sources */,
 				2EAEA8D4FC8044526FF88B0A /* HUDSurface.swift in Sources */,
 				33453FAC948476E6BA8F1E4A /* HairlineBorder.swift in Sources */,
 				59EBCA11A1C3AB3AB2BB3E97 /* HotkeyCenter.swift in Sources */,

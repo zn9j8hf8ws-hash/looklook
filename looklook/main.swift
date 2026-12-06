@@ -162,6 +162,14 @@ if let index = arguments.firstIndex(of: "--selftest-scroll") {
     exit(code)
 }
 
+if let index = arguments.firstIndex(of: "--gif-stream") {
+    exit(GIFStreamSelfTest.run(Array(arguments[index...])))
+}
+
+if let index = arguments.firstIndex(of: "--gif-stream-verify") {
+    exit(GIFStreamSelfTest.verify(Array(arguments[index...])))
+}
+
 if let index = arguments.firstIndex(of: "--gif-baseline") {
     exit(GIFBaseline.run(Array(arguments[index...])))
 }
