@@ -30,7 +30,7 @@ enum ScrollOffsetVerifier {
         let width: Int
         let height: Int
         private let bytesPerRow: Int
-        private let storage: Data?
+        private let storage: CFData?
         private let pointer: UnsafePointer<UInt8>?
         /// BGRA 通道位置（0=B,1=G,2=R,3=A）
         private let channelOrder: (r: Int, g: Int, b: Int)?
@@ -44,10 +44,9 @@ enum ScrollOffsetVerifier {
             let is32 = image.bitsPerPixel == 32 && image.bitsPerComponent == 8
             if targetWidth == image.width, is32,
                let provider = image.dataProvider, let cfData = provider.data {
-                let data = cfData as Data
                 bytesPerRow = image.bytesPerRow
-                storage = data
-                pointer = data.withUnsafeBytes { $0.baseAddress?.assumingMemoryBound(to: UInt8.self) }
+                storage = cfData
+                pointer = CFDataGetBytePtr(cfData)
                 // 32 位小端：first → BGRA，last → RGBA
                 let little = info.contains(.byteOrder32Little)
                 let first = info.contains(.alphaInfoMask) ? info : info
@@ -66,10 +65,10 @@ enum ScrollOffsetVerifier {
             context.interpolationQuality = .low
             context.draw(image, in: CGRect(x: 0, y: 0, width: targetWidth, height: height))
             guard let raw = context.data else { return nil }
-            let buffer = Data(bytes: raw, count: targetWidth * height)
+            let buffer = Data(bytes: raw, count: targetWidth * height) as CFData
             bytesPerRow = targetWidth
             storage = buffer
-            pointer = buffer.withUnsafeBytes { $0.baseAddress?.assumingMemoryBound(to: UInt8.self) }
+            pointer = CFDataGetBytePtr(buffer)
             channelOrder = nil
         }
 
@@ -222,25 +221,108 @@ enum ScrollOffsetVerifier {
         return evidence.matchingFraction >= minimumMatchingRowFraction ? .verified : .rejected
     }
 
-    /// 扫出所有"被验证"的连续段，返回每段中心（平面像素）
+    /// 扫出所有"被验证"的连续段，返回每段里被验证的位移列表（帧像素，升序）
+    ///
+    /// 必须逐像素扫。实测：真正成立的位移常常只有 1 px 宽——文字页 282 成立、281/283 只有
+    /// 0.2~0.43 的一致率；卡片页同样。任何粗步长（哪怕 2）都可能整段跳过，
+    /// 所以这里的 `step` 只是留给调用方声明"我不需要精度"时的优化，判定本身按 1 px 走。
     static func verifiedRuns(_ plan: Plan, range: ClosedRange<Int>, step: Int = 1) -> [[Int]] {
+        let upper = min(range.upperBound, plan.contentBottom - minimumOverlapRows)
+        let lower = max(1, range.lowerBound)
+        guard upper >= lower else { return [] }
+        let stride = max(1, step)
+
         var runs: [[Int]] = []
         var current: [Int] = []
-        var offset = max(1, range.lowerBound)
-        let upper = min(range.upperBound, plan.contentBottom - minimumOverlapRows)
-        let stride = max(1, step)
+        var offset = lower
         while offset <= upper {
-            if verdict(plan, offset: offset) == .verified {
-                if let last = current.last, offset - last > stride * 2 {
-                    runs.append(current)
-                    current = []
-                }
+            let ok = verdict(plan, offset: offset) == .verified
+            if ok {
                 current.append(offset)
+            } else if !current.isEmpty {
+                runs.append(current)
+                current = []
             }
             offset += stride
         }
         if !current.isEmpty { runs.append(current) }
         return runs
+    }
+
+    /// 验证结论
+    enum Resolution: Equatable {
+        /// 唯一解（或先验裁决后的解），单位：帧像素
+        case verified(Int)
+        /// 有多个同样成立的位移，且没有先验能裁决
+        case ambiguous
+        /// 帧里没有可判的证据（空白页、重叠太小），交给上层别的办法
+        case none
+    }
+
+    /// 一次完整判定：粗扫找连续段 → 段内精修 → 多解用先验裁决。
+    /// - Parameters:
+    ///   - expected: 滚轮先验给出的预期位移（帧像素）。没有就传 nil，此时多解直接判 ambiguous。
+    ///   - maxOffset: 搜索上限（帧像素），一般取「屏高 − 最小重叠」
+    static func resolve(current: CGImage, previous: CGImage,
+                        expected: Int?, headerRows: Int = 0, footerRows: Int = 0,
+                        maxOffset: Int) -> Resolution {
+        guard let plan = plan(current: current, previous: previous,
+                              headerRows: headerRows, footerRows: footerRows) else { return .none }
+        // 重叠区"几乎空白"的判据：有内容的行不超过这个数，就不足以独立定罪，只能参考先验
+        let blankRowLimit = 8
+        let limit = min(maxOffset, plan.contentBottom - minimumOverlapRows)
+        guard limit > 8 else { return .none }
+
+        // 逐像素扫。成立位移常常只有 1 px 宽（282 成立、281/283 只有 0.2~0.43），粗步长会整段跳过。
+        let runs = verifiedRuns(plan, range: 1...limit)
+        guard !runs.isEmpty else { return .none }
+
+        // 每段取"证据最多"的点当代表：匹配行数是绝对量，能区分"真位移"和"页面里恰好重复的一小段"
+        func score(_ offset: Int) -> (rows: Int, fraction: Double) {
+            guard let evidence = evidence(plan, offset: offset) else { return (0, 0) }
+            return (evidence.matchingRows, evidence.matchingFraction)
+        }
+        var candidates = runs.map { run -> (offset: Int, rows: Int) in
+            var best = run[run.count / 2]
+            var bestScore = score(best)
+            for offset in run {
+                let current = score(offset)
+                if current.rows > bestScore.rows
+                    || (current.rows == bestScore.rows && current.fraction > bestScore.fraction) {
+                    best = offset
+                    bestScore = current
+                }
+            }
+            return (best, bestScore.rows)
+        }
+        candidates.sort { $0.rows > $1.rows }
+        guard let top = candidates.first else { return .none }
+
+        // 证据量碾压：另一个段只是页面里碰巧重复的几行，不当成真歧义。
+        // 门槛要高（≥12 行且 2.5 倍），否则"真位移落在空白区看不见"时，零星别名会被误当成唯一解。
+        let runnerUp = candidates.dropFirst().first?.rows ?? 0
+        if runnerUp == 0 || (top.rows >= 12 && Double(top.rows) >= 2.5 * Double(runnerUp)) {
+            return .verified(top.offset)
+        }
+
+        // 真多解：先验落点本身被验证，就用它（而不是段中心，段可能横跨整个周期）
+        if let expected, expected > 0 {
+            if runs.contains(where: { $0.contains(expected) }) { return .verified(expected) }
+            let tolerance = max(16, expected * 15 / 100)
+            if let nearest = candidates
+                .filter({ abs($0.offset - expected) <= tolerance })
+                .min(by: { abs($0.offset - expected) < abs($1.offset - expected) }) {
+                return .verified(nearest.offset)
+            }
+            // 重叠区几乎是空白（极少数行有内容，且这些行在先验位移下全部对得上）：
+            // 图像没有能力否证先验，也谈不上拼错——页面上本来就没东西可重复。此时用先验落点。
+            if expected <= limit, let evidence = evidence(plan, offset: expected),
+               evidence.informativeRows <= blankRowLimit,
+               evidence.matchingRows == evidence.informativeRows {
+                return .verified(expected)
+            }
+        }
+        return .ambiguous
     }
 
     /// 灰度平面：等比缩到指定宽度（0 表示原分辨率）

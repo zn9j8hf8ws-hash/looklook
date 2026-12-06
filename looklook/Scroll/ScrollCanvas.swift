@@ -49,6 +49,17 @@ final class ScrollCanvas {
     /// 重复段门禁开关，见 ScrollRepeatGate 里的实测数据
     static var repeatGateEnabled = false
 
+    /// 位移验证器开关。关掉就退回原来的打分式估算
+    static var verifierEnabled = true
+
+    /// 滚轮先验：只在验证器出现多个同样成立的位移时用来裁决，不参与其它判断
+    private var prior = ScrollMotionPrior()
+
+    /// 采到的滚轮增量（点）。缩放倍率由采集自己给出，这里只记点，换屏/换分辨率不用改调用方
+    func ingestWheel(points: Double, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        prior.ingest(points: points, at: time)
+    }
+
     private(set) var rejectedFrames: [CGImage] = []
     /// 每次拒绝的原因摘要：候选位移、追加高度、当前拼接位置
     private(set) var rejectedReasons: [String] = []
@@ -115,6 +126,7 @@ final class ScrollCanvas {
         previousContent = nil
         lastOffset = nil
         hasUnmatchedFrame = false
+        prior.reset()
         self.scale = max(1, scale)
         memoryBytes = Self.byteCount(first)
         spilledBytes = 0
@@ -144,11 +156,36 @@ final class ScrollCanvas {
             }
         }
 
+        // 第一步：整重叠区逐行验证。它给的是"位移的定义"而不是相似度，
+        // 唯一解直接采信；多个解同样成立（周期性页面）才请滚轮先验裁决；
+        // 两者都定不下来就拒判这一帧——锚点不动，下一帧位移更大、重叠内容更多时再判。
+        var estimate: ScrollOffsetEstimator.Estimate?
+        if Self.verifierEnabled {
+            let expected = prior.expectedPixels(scale: scale, at: ProcessInfo.processInfo.systemUptime)
+            switch ScrollOffsetVerifier.resolve(current: frame, previous: anchor,
+                                                expected: expected,
+                                                headerRows: leadingTrim, footerRows: footerTrim,
+                                                maxOffset: frame.height - 24) {
+            case .verified(let offset):
+                estimate = ScrollOffsetEstimator.Estimate(offset: offset, confidence: 1, ambiguous: false)
+                Log.capture.info("scroll verifier accepted offset=\(offset, privacy: .public) expected=\(expected ?? -1, privacy: .public)")
+                prior.reset()
+            case .ambiguous:
+                Log.capture.info("scroll verifier ambiguous: expected=\(expected ?? -1, privacy: .public) pos=\(self.position, privacy: .public)")
+                hasUnmatchedFrame = true
+                return false
+            case .none:
+                break
+            }
+        }
+
         // 有固定栏就先切掉再估偏移：不切的话表头那些「每帧都一样」的行会把偏移往 0 拉
-        var estimate = ScrollOffsetEstimator.estimate(current: cropContent(frame),
+        if estimate == nil {
+            estimate = ScrollOffsetEstimator.estimate(current: cropContent(frame),
                                                       previous: previousContent ?? cropContent(anchor),
                                                       expectedOffset: lastOffset)
-            .flatMap { $0.isConfident ? $0 : nil }
+                .flatMap { $0.isConfident ? $0 : nil }
+        }
         // 顶栏如果量错了（把内容当成固定栏切掉），裁剪后的区域永远对不上。
         // 这时退回整幅重估一次，并且丢掉这个顶栏结论——否则后面每一帧都会死在同一个坑里。
         if estimate == nil, leadingTrim > 0 {

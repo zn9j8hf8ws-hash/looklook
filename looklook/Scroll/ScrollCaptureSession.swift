@@ -29,6 +29,15 @@ final class ScrollCaptureSession {
 
     private var unmatchedStreak = 0
 
+    /// 滚轮监听（长截图期间的先验来源）。全局监听需要"输入监控"授权，
+    /// 拿不到权限时它只是不回调，拼接退化为纯图像判定，不会因此出错。
+    private var globalScrollMonitor: Any?
+    private var localScrollMonitor: Any?
+
+    /// 非精确滚轮（普通鼠标 `scrollingDeltaY` 是行数）换算成点的倍增。
+    /// 触控板已实测 1 点 ≈ 1 点内容（docs/PROGRESS.md 3.15）；这一档还没实测，先取参照实现 Snapzy 的 18。
+    private static let lineScrollPoints: Double = 18
+
     init(region: CGRect) {
         self.region = region
     }
@@ -56,17 +65,51 @@ final class ScrollCaptureSession {
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        installScrollMonitor()
         Log.capture.info("scroll capture started: \(Int(self.region.width))x\(Int(self.region.height))")
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
+        removeScrollMonitor()
         stopped = true
         Log.capture.info("scroll capture stopped: height=\(self.canvas.height, privacy: .public) unmatched=\(self.canvas.hasUnmatchedFrame, privacy: .public)")
     }
 
 
+
+    // MARK: - 滚轮先验
+
+    private func installScrollMonitor() {
+        guard globalScrollMonitor == nil else { return }
+        let handler: (NSEvent) -> Void = { [weak self] event in
+            guard let self else { return }
+            Task { @MainActor in self.handleScroll(event) }
+        }
+        globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { handler($0) }
+        localScrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            handler(event)
+            return event
+        }
+        Log.capture.info("scroll monitor installed: global=\(self.globalScrollMonitor != nil, privacy: .public)")
+    }
+
+    private func removeScrollMonitor() {
+        if let globalScrollMonitor { NSEvent.removeMonitor(globalScrollMonitor) }
+        if let localScrollMonitor { NSEvent.removeMonitor(localScrollMonitor) }
+        globalScrollMonitor = nil
+        localScrollMonitor = nil
+    }
+
+    /// 只吃"指针在选区内"的滚动：用户在别处滚动不该影响这段拼接
+    private func handleScroll(_ event: NSEvent) {
+        guard !stopped, started, region.contains(NSEvent.mouseLocation) else { return }
+        // 向下滚内容上移，取负号让"预期位移"与画布的增长方向一致（正值 = 接在下方）
+        let raw = -Double(event.scrollingDeltaY)
+        let points = event.hasPreciseScrollingDeltas ? raw : raw * Self.lineScrollPoints
+        canvas.ingestWheel(points: points)
+    }
 
     // MARK: - 采集
 
