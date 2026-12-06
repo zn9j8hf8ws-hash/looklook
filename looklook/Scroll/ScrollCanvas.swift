@@ -65,7 +65,7 @@ final class ScrollCanvas {
     private(set) var rejectedReasons: [String] = []
 
     private var previous: CGImage?
-    private var position = 0
+    private(set) var position = 0
     private var lastAppendHeight = 0
     /// 已从每帧底部裁掉的固定条带（像素）。固定底栏/悬浮条只该出现一次，不该每屏重复
     private(set) var footerTrim = 0
@@ -214,8 +214,12 @@ final class ScrollCanvas {
         let visibleHeight = frame.height - footerTrim
         let nextPosition = position + estimate.offset
         let growth = nextPosition + visibleHeight - height
-        // 上次追加的尾巴在视口上半部分时，允许重画（异步内容可能刚画好）
-        let refresh = growth >= 0 && lastAppendHeight + growth <= visibleHeight / 2 ? lastAppendHeight : 0
+        // 重画尾巴只允许在"这一帧没有滚动"时做：异步内容（图片、懒加载）刚画好，
+        // 同一个位置重拍一张，把上次贴进去的那条换掉。
+        // 只要这一帧发生了位移，尾巴占的就不是当前帧底部那几行了——再按"帧底部"去重贴，
+        // 会把已有的内容又贴一遍（实测知乎页面上整段卡片重复就是这么来的）。
+        let refresh = estimate.offset == 0 && growth >= 0 && lastAppendHeight > 0
+            && lastAppendHeight + growth <= visibleHeight / 2 ? lastAppendHeight : 0
 
         // 重复段门禁：追加之前先查这条新内容是不是尾部已经有。
         // 默认关闭：实测等距卡片页里「新内容」同样拿到 0.818，任何阈值都会把正常滚动拦掉，

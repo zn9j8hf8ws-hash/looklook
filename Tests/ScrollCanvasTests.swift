@@ -380,6 +380,27 @@ final class ScrollCanvasTests: XCTestCase {
                              "周期性页面里新内容也高分，说明门禁分不开：dup=\(hit.score) fresh=\(miss.score)")
     }
 
+    /// 不等步长（含几十像素的小步）：每一屏只追加真正新增的那几行，
+    /// 不能因为"尾巴还在视口上半部分"就把已经贴过的一整块再贴一遍（知乎整卡重复的来源）
+    @MainActor func testUnevenSmallStepsDoNotDuplicate() throws {
+        let page = try XCTUnwrap(render("translucent-nav-full"), "缺少渲染样本")
+        let frameHeight = 700
+        let canvas = ScrollCanvas()
+        canvas.start(with: page.cropping(to: CGRect(x: 0, y: 600, width: page.width, height: frameHeight))!, scale: 1)
+
+        var top = 600
+        for step in [0, 320, 40, 24, 36, 300, 30] {
+            top += step
+            _ = canvas.add(page.cropping(to: CGRect(x: 0, y: top, width: page.width, height: frameHeight))!)
+        }
+
+        let stitched = try XCTUnwrap(canvas.image)
+        let truth = page.cropping(to: CGRect(x: 0, y: 600, width: page.width, height: stitched.height))!
+        let difference = try XCTUnwrap(pixelDifference(stitched, truth))
+        print("不等步长差 \(difference)")
+        XCTAssertLessThan(difference, 0.004, "小步拼接与原图差 \(difference)（重复/错位会明显变大）")
+    }
+
     /// 真实页 + 固定半透明导航（模拟浏览器 sticky header），整条链路走 ScrollCanvas
     @MainActor func testFixedTranslucentNavThroughCanvas() throws {
         let page = try XCTUnwrap(render("translucent-nav-full"), "缺少渲染样本")

@@ -13,7 +13,10 @@ final class ScrollCaptureSession {
     /// 抓帧间隔（秒）
     static let interval: TimeInterval = 0.07
 
+    /// 选区，Quartz 坐标（原点左上，抓图裁剪用这个）
     private let region: CGRect
+    /// 同一个选区的 AppKit 坐标（原点左下，判"鼠标在不在选区里"用这个）
+    private let appKitRegion: CGRect
     private let canvas = ScrollCanvas()
     private var timer: Timer?
     private var inFlight = false
@@ -29,6 +32,10 @@ final class ScrollCaptureSession {
 
     private var unmatchedStreak = 0
 
+    /// 调试用：设了 LOOKLOOK_SCROLL_DUMP=<目录> 就把每帧落盘，用来离线复现判定过程
+    private let dumpDirectory = ProcessInfo.processInfo.environment["LOOKLOOK_SCROLL_DUMP"].map { URL(fileURLWithPath: $0) }
+    private var dumpIndex = 0
+
     /// 滚轮监听（长截图期间的先验来源）。全局监听需要"输入监控"授权，
     /// 拿不到权限时它只是不回调，拼接退化为纯图像判定，不会因此出错。
     /// 收到过的滚轮事件数：为 0 说明全局监听没生效（多半是"输入监控"没授权）
@@ -42,6 +49,8 @@ final class ScrollCaptureSession {
 
     init(region: CGRect) {
         self.region = region
+        let geometry = ScreenGeometry(primaryHeight: NSScreen.screens.first?.frame.height ?? region.maxY)
+        self.appKitRegion = geometry.appKitRect(fromQuartz: region)
     }
 
     var outputHeight: Int { canvas.height }
@@ -106,7 +115,7 @@ final class ScrollCaptureSession {
 
     /// 只吃"指针在选区内"的滚动：用户在别处滚动不该影响这段拼接
     private func handleScroll(_ event: NSEvent) {
-        guard !stopped, started, region.contains(NSEvent.mouseLocation) else { return }
+        guard !stopped, started, appKitRegion.contains(NSEvent.mouseLocation) else { return }
         // 向下滚内容上移，取负号让"预期位移"与画布的增长方向一致（正值 = 接在下方）
         let raw = -Double(event.scrollingDeltaY)
         let points = event.hasPreciseScrollingDeltas ? raw : raw * Self.lineScrollPoints
@@ -129,6 +138,7 @@ final class ScrollCaptureSession {
     private func consume(frame: CGImage, scale: CGFloat) {
         // 已经点了完成/取消：在飞的那一帧直接丢掉，别让收尾等它
         guard !stopped else { return }
+        dump(frame)
         if !started {
             canvas.start(with: frame, scale: scale)
             self.scale = scale
@@ -155,6 +165,17 @@ final class ScrollCaptureSession {
             onNotice?("长图已到上限（\(Self.maxOutputHeight) px），点「完成」收尾。")
             stop()
         }
+    }
+
+    /// 帧落盘（只在调试环境变量存在时生效）
+    private func dump(_ frame: CGImage) {
+        guard let directory = dumpDirectory, dumpIndex < 300 else { return }
+        dumpIndex += 1
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(String(format: "frame-%03d.png", dumpIndex))
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, frame, nil)
+        CGImageDestinationFinalize(destination)
     }
 
     /// 抓整屏再裁选区；返回像素块和该屏的缩放倍率
