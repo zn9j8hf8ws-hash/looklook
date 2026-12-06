@@ -72,6 +72,7 @@
 		63676EB32763D5719B3CEFE4 /* ClickMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB88763F2450B28A2A267906 /* ClickMonitor.swift */; };
 		659AC268C2707318DEAC6871 /* ScrollCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77C5B5DB30A9745DC902B488 /* ScrollCaptureController.swift */; };
 		67B2879366B1B87316FBD2FE /* OCRSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B3307B104698BE357BCE300 /* OCRSelectionTests.swift */; };
+		68236A6B487A5CF4A4F73AD8 /* OCRService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB3B043AACE211C44035FED /* OCRService.swift */; };
 		6ABBF426AC1476A17CE945C2 /* RecordAudioSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D0C1BAAE08C5225D7BF04BC /* RecordAudioSelfTest.swift */; };
 		6C53F8CDD90FBBE4929BB0DB /* AnnotationStyleP9Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1AA8D4B81D7C5E419E931E /* AnnotationStyleP9Tests.swift */; };
 		6C7D9299757FCF40C2AE76B3 /* SelfTestShot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C43ECCED3D923BCFBF951B9 /* SelfTestShot.swift */; };
@@ -199,6 +200,7 @@
 		176AC15AF225EB674A94AB31 /* GIFExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GIFExportService.swift; sourceTree = "<group>"; };
 		1818F0DAC633FB74AD68A4F9 /* ScreenGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenGeometryTests.swift; sourceTree = "<group>"; };
 		182322BF67B17701620FC559 /* PinContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinContent.swift; sourceTree = "<group>"; };
+		1AB3B043AACE211C44035FED /* OCRService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRService.swift; sourceTree = "<group>"; };
 		1C1B186D7347F655A733F7EC /* RecordRegionPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordRegionPicker.swift; sourceTree = "<group>"; };
 		1C926DAF792BB7A9E8620981 /* SeamAdjustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeamAdjustTests.swift; sourceTree = "<group>"; };
 		1D0C1BAAE08C5225D7BF04BC /* RecordAudioSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordAudioSelfTest.swift; sourceTree = "<group>"; };
@@ -396,6 +398,7 @@
 				54BAB2A9A448FF5E0A44C26F /* OCROverlayView.swift */,
 				ED67F5DD43CD4638DDBF3F75 /* OCRProvider.swift */,
 				926BEF458F65210DD70AC5B3 /* OCRSelectionModel.swift */,
+				1AB3B043AACE211C44035FED /* OCRService.swift */,
 				66D29A83EC22BDC104D175D9 /* OCRTextPanel.swift */,
 				3E038C710ED34314903217F4 /* OCRTranslation.swift */,
 				04E698F524050DF3861D0F84 /* OCRTranslationPanel.swift */,
@@ -857,6 +860,7 @@
 				4F2D0DAFCBF338A99AC39832 /* OCRProvider.swift in Sources */,
 				8B0DA2299B352B7B32F94B7F /* OCRSelectionModel.swift in Sources */,
 				0BD89905566F77B2AD0E8634 /* OCRSelfTest.swift in Sources */,
+				68236A6B487A5CF4A4F73AD8 /* OCRService.swift in Sources */,
 				8D71CD83C7ABE5B022064385 /* OCRSoakSelfTest.swift in Sources */,
 				AC3BBCB1B83733835E0C9BA3 /* OCRTextPanel.swift in Sources */,
 				EB8C42A27CE9CE4AAAD5A251 /* OCRTranslation.swift in Sources */,

@@ -13,7 +13,8 @@ final class VisionOCRProvider: OCRProvider {
     }
 
     func recognize(image: CGImage, options: OCROptions) async throws -> OCRResult {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<OCRResult, Error>) in
+        if Task.isCancelled { throw OCRError.cancelled }
+        let result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<OCRResult, Error>) in
             DispatchQueue.global(qos: self.qos).async {
                 do {
                     continuation.resume(returning: try Self.recognizeSync(image: image, options: options))
@@ -22,6 +23,9 @@ final class VisionOCRProvider: OCRProvider {
                 }
             }
         }
+        // Vision 本身不支持中途取消：取消发生在飞行途中时，这里把已算完的结果丢掉
+        if Task.isCancelled { throw OCRError.cancelled }
+        return result
     }
 
     /// 逐字框：Vision 支持对任意字符区间返回包围盒，这是精确选字的基础。

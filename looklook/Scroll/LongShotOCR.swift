@@ -12,9 +12,8 @@ enum LongShotOCR {
     static let overlap = 80
 
     static func recognize(image: CGImage) async -> String {
-        let provider = VisionOCRProvider(qos: .userInitiated)
         if image.height <= tileHeight {
-            let result = try? await provider.recognize(image: image, options: OCROptions())
+            let result = try? await OCRService.recognize(image: image)
             return result?.text ?? ""
         }
 
@@ -24,7 +23,7 @@ enum LongShotOCR {
         while top < image.height {
             let height = min(tileHeight, image.height - top)
             guard let tile = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: height)) else { break }
-            if let result = try? await provider.recognize(image: tile, options: OCROptions()) {
+            if let result = try? await OCRService.recognize(image: tile) {
                 // Vision 的 y 向上，这里换算成「距整图顶部」的坐标，便于跨块比对
                 let lines = result.lines.compactMap { line -> (y: Double, text: String)? in
                     let text = line.text.trimmingCharacters(in: .whitespacesAndNewlines)

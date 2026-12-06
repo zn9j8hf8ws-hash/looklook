@@ -1325,7 +1325,7 @@ final class CaptureSession {
 
         ocrTask = Task { [weak self] in
             do {
-                let result = try await VisionOCRProvider().recognize(image: image, options: OCROptions())
+                let result = try await OCRService.recognize(image: image, options: OCROptions())
                 await MainActor.run {
                     guard let self else { return }
                     self.ocrTask = nil
@@ -1471,7 +1471,7 @@ final class CaptureSession {
         let started = Date()
         Task { [weak self] in
             guard let self else { return }
-            let result = try? await VisionOCRProvider(qos: .utility).recognize(image: job.image, options: OCROptions())
+            let result = try? await OCRService.recognize(image: job.image, options: OCROptions())
             await MainActor.run {
                 let cost = Int(Date().timeIntervalSince(started) * 1000)
                 Log.ocr.info("prefetch done: \(cost, privacy: .public)ms lines=\(result?.lines.count ?? -1, privacy: .public)")

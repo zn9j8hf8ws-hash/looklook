@@ -41,12 +41,24 @@ struct OCROptions {
 enum OCRError: LocalizedError {
     case noText
     case failed(String)
+    /// 超过请求级超时；底层 Vision 可能仍在跑，结果会被丢弃
+    case timedOut
+    /// 调用方主动取消
+    case cancelled
 
     var errorDescription: String? {
         switch self {
         case .noText: return "这块区域里没有识别到文字。"
         case let .failed(reason): return "文字识别失败：\(reason)"
+        case .timedOut: return "文字识别超时，请重试。"
+        case .cancelled: return "已取消识别。"
         }
+    }
+
+    /// 空结果不是故障：调用方通常只想提示"没字"，不想弹错误
+    var isEmptyResult: Bool {
+        if case .noText = self { return true }
+        return false
     }
 }
 

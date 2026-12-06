@@ -170,6 +170,14 @@ if let index = arguments.firstIndex(of: "--ocr-soak") {
     exit(OCRSoakSelfTest.run(Array(arguments[index...])))
 }
 
+if let index = arguments.firstIndex(of: "--ocr-timeout-test") {
+    exit(OCRSoakSelfTest.runTimeout(Array(arguments[index...])))
+}
+
+if let index = arguments.firstIndex(of: "--ocr-compare") {
+    exit(OCRSoakSelfTest.runCompare(Array(arguments[index...])))
+}
+
 if let index = arguments.firstIndex(of: "--gif-export") {
     exit(GIFStreamSelfTest.runService(Array(arguments[index...])))
 }
