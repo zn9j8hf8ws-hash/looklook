@@ -22,7 +22,7 @@ final class BeautifyWindowController: NSWindowController {
 
     init(base: CGImage) {
         self.base = base
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 880, height: 560),
                             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                             backing: .buffered, defer: false)
         panel.title = "截图美化"
@@ -33,6 +33,8 @@ final class BeautifyWindowController: NSWindowController {
         super.init(window: panel)
         buildUI()
         renderPreview()
+        panel.contentMinSize = NSSize(width: 620, height: 420)
+        panel.isMovableByWindowBackground = true
         panel.center()
         panel.delegate = self
     }
@@ -52,6 +54,11 @@ final class BeautifyWindowController: NSWindowController {
         let root = NSView()
 
         preview.imageScaling = .scaleProportionallyUpOrDown
+        // 预览图不能拿图片像素尺寸当最小宽度，否则窗口被顶到 1000+ 缩不下去
+        preview.setContentHuggingPriority(.init(1), for: .horizontal)
+        preview.setContentHuggingPriority(.init(1), for: .vertical)
+        preview.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        preview.setContentCompressionResistancePriority(.init(1), for: .vertical)
         preview.wantsLayer = true
         preview.layer?.cornerRadius = 10
         preview.layer?.backgroundColor = NSColor(white: 0.09, alpha: 1).cgColor
@@ -131,7 +138,7 @@ final class BeautifyWindowController: NSWindowController {
             controls.topAnchor.constraint(equalTo: root.topAnchor, constant: 24),
             controls.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
             controls.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -20),
-            controls.widthAnchor.constraint(equalToConstant: 220)
+            controls.widthAnchor.constraint(equalToConstant: 200)
         ])
         window.contentView = root
         updateSwatchSelection()
@@ -154,7 +161,7 @@ final class BeautifyWindowController: NSWindowController {
         slider.action = action
         slider.isContinuous = true
         slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        slider.widthAnchor.constraint(equalToConstant: 200).isActive = true
     }
 
     private func makeButton(_ title: String, action: Selector, emphasized: Bool = false) -> NSButton {

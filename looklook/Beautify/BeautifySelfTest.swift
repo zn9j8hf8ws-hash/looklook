@@ -34,18 +34,28 @@ enum BeautifySelfTest {
         // 工作区窗口本体：离屏渲染 contentView，不抓屏幕
         let controller = BeautifyWindowController(base: base)
         if let window = controller.window, let view = window.contentView {
-            window.setContentSize(NSSize(width: 1000, height: 720))
-            view.frame = CGRect(origin: .zero, size: NSSize(width: 1000, height: 720))
+            window.setContentSize(NSSize(width: 880, height: 560))
+            view.frame = CGRect(origin: .zero, size: NSSize(width: 880, height: 560))
             window.orderFrontRegardless()
             window.displayIfNeeded()
             view.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.2))
             if let data = renderView(view) {
                 try? data.write(to: url.appendingPathComponent("beautify-window.png"))
-                print("beautify-selftest: beautify-window.png 1000x720 -> ok")
+                print("beautify-selftest: beautify-window.png \(Int(view.bounds.width))x\(Int(view.bounds.height)) -> ok")
             } else {
                 print("beautify-selftest: beautify-window FAIL")
                 failures += 1
+            }
+        }
+        if let window = controller.window, let view = window.contentView {
+            window.setContentSize(NSSize(width: 620, height: 420))
+            view.frame = CGRect(origin: .zero, size: NSSize(width: 620, height: 420))
+            view.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            if let data = renderView(view) {
+                try? data.write(to: url.appendingPathComponent("beautify-window-min.png"))
+                print("beautify-selftest: beautify-window-min.png \(Int(view.bounds.width))x\(Int(view.bounds.height)) -> ok")
             }
         }
         controller.window?.orderOut(nil)
