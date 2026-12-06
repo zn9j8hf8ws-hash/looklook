@@ -161,8 +161,11 @@ final class StylePanel: NSPanel {
             root.addArrangedSubview(makeThicknessGroup())
             root.addArrangedSubview(makeBarSeparator())
         }
-        root.addArrangedSubview(makePrimaryRow())
-        root.addArrangedSubview(makeBarSeparator())
+        // 画笔和选择没有专属参数：别摆一个空胶囊，那就是一条白条，看着像坏了
+        if hasPrimaryControls {
+            root.addArrangedSubview(makePrimaryRow())
+            root.addArrangedSubview(makeBarSeparator())
+        }
         root.addArrangedSubview(makeColorArea())
         root.addArrangedSubview(makeEyedropperButton())
         root.addArrangedSubview(makeMoreButton())
@@ -284,6 +287,14 @@ final class StylePanel: NSPanel {
                             color: colorNSColor(style.color),
                             animated: true)
         onChange?(style)
+    }
+
+    /// 该工具在"粗细"和"颜色"之间还有没有专属参数（画笔、选择没有）
+    private var hasPrimaryControls: Bool {
+        switch tool {
+        case .rect, .arrow, .mosaic, .text, .number: return true
+        case .pen, .select: return false
+        }
     }
 
     /// 左：粗细（圆点大小）→ 中：该工具专属参数
@@ -679,6 +690,10 @@ final class StylePanel: NSPanel {
             ? NSFont.systemFont(ofSize: 11, weight: .semibold)
             : Theme.Typography.caption
         button.state = on ? .on : .off
+        // B 用 semibold、I 用 caption，系统按钮按字宽自适应会一大一小；钉成同宽
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 26).isActive = true
         button.onChange = { isOn in apply(isOn) }
         button.target = button
         button.action = #selector(ToggleButton.changed)

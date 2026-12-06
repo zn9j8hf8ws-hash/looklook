@@ -693,3 +693,8 @@ LOOKLOOK_SCROLL_DUMP=/tmp/lk-dump /Applications/LookLook.app/Contents/MacOS/look
 - 选中态：浅灰底（`Palette.toolbarActiveFill`，深色模式 16% 白）+ 墨色图标，蓝色只留给选区和主按钮。
 - 长截图：自绘 template 图（`ToolbarGlyph.scrollCapture`）：左边一页纸、右边一个向下的实心箭头，19pt 网格按 24×24 设计再缩放；按钮里再 ×1.12，不然细节糊。
 - **顺手抓到一个自检 bug**：`UISelfTest.write` 用「翻 CTM + `layer.render`」截图，位图图层会被上下镜像、文字不会——之前所有工具条自检图里的箭头都是反的（`arrow.up.right` 看着像 ↘），等于照错图验收了好几轮。改成 `cacheDisplay`，方向与屏幕一致。
+
+### 3.29 画笔参数条去掉空胶囊；B/I 钉同宽（2026-12-06）
+
+- 用户问"画笔二级条第二个选项一个长条白条是什么"——那是个 bug：画笔没有专属参数（`makePrimaryRow` 里 `case .pen: break`），但外层仍把它包进胶囊再插进条上，渲染出来就是一条空白胶囊。改成 `hasPrimaryControls` 判断，画笔/选择不再插这块，条宽从 438 收到 431。
+- 文字条 B/I 是加粗/斜体开关（`style.bold` / `style.italic`，`TextMetrics` 与渲染器都吃这两个值），之前 B 用 semibold、I 用 caption，系统按钮按字宽自适应，一个宽一个窄；钉成 26×26。
