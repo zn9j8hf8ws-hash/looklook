@@ -10,7 +10,7 @@ final class SelectionOverlayWindow: NSWindow {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
-        level = .screenSaver
+        level = CaptureLayer.level(offset: 0)
         // 整屏内容由覆盖层自己画满，设成不透明可消除拖动时的闪烁
         isOpaque = true
         backgroundColor = .black

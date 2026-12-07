@@ -19,7 +19,7 @@ final class ScrollCapturePreview: NSPanel {
                    backing: .buffered, defer: false)
         isFloatingPanel = true
         // 与范围框同级，压在提示条下面
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+        level = CaptureLayer.level(offset: 2)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true

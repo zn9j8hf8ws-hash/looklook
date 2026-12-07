@@ -108,6 +108,9 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         title = "looklook 设置 · v\(short) (\(build))"
         isReleasedWhenClosed = false
+        // NSPanel 默认 hidesOnDeactivate = true：切到别的 App 就自己躲起来，
+        // 和"只有 Esc / 叉号才关"冲突。截图时要能截到它，也不该自己消失
+        hidesOnDeactivate = false
         collectionBehavior = [.fullScreenAuxiliary]
         // 整窗毛玻璃：窗口自己不画底，交给背后的 vibrancy；卡片再压半透明亮面
         isOpaque = false
@@ -526,6 +529,35 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
         append(note("「⋯ 更多」固定在最右，不能隐藏也不能拖动：美化、文字识别、取色挂在它下面。被隐藏的工具只是不在条上出现，快捷键和双击选区照常工作；隐藏当前正在用的工具时，下次截图会回到「选择」。"))
 
+        append(sectionLabel("玻璃微调"))
+
+        append(note("这三个值只改工具条的纱层，不动背后的模糊。滑杆 100 = 各自上限，不是越大越好：浅底顶纱拉满会接近奶白块，中间调兜底拉满会让灰底页发白。改完即时生效，正在截图的工具条也会跟着变。"))
+
+        // 浅底顶纱：0…0.30，默认 0.06（落在 20）
+        append(row("浅底玻璃浓度", "往左更透：条面越接近纯模糊，0 = 只剩模糊。往右更实：白纱更重，100 = 0.30，接近奶白块。",
+                   control: slider(value: settings.toolbar.effectiveLightSheen / 0.30 * 100,
+                                   range: 0...100, format: "%.0f") { [weak self] value in
+            self?.update { $0.toolbar.toneLightSheen = value / 100 * 0.30 }
+        }))
+
+        // 深底烟熏：0…0.72，默认 0.36（落在 50）
+        append(row("深底压暗", "往左更透：烟熏变淡，白图标更贴玻璃，0 = 完全不压。往右更暗：100 = 0.72，深色板感最强（图标仍够亮）。",
+                   control: slider(value: settings.toolbar.effectiveDarkSmoke / 0.72 * 100,
+                                   range: 0...100, format: "%.0f") { [weak self] value in
+            self?.update { $0.toolbar.toneDarkSmoke = value / 100 * 0.72 }
+        }))
+
+        // 中间调兜底：0…0.50，默认 0.16（落在 32）
+        append(row("中间调兜底", "往左更透：灰底页不再补白纱，0 = 完全不补。往右更白：100 = 0.50，半亮背景会明显发白。",
+                   control: slider(value: settings.toolbar.effectiveFloorVeil / 0.50 * 100,
+                                   range: 0...100, format: "%.0f") { [weak self] value in
+            self?.update { $0.toolbar.toneFloorVeil = value / 100 * 0.50 }
+        }))
+
+        let resetGlass = NSButton(title: "恢复默认", target: self, action: #selector(resetGlassTone))
+        resetGlass.bezelStyle = .rounded
+        append(row("玻璃微调", "三项一起回到 0.06 / 0.36 / 0.16（= 0.4.2 定稿外观）。", control: resetGlass))
+
         append(sectionLabel("菜单栏"))
         let menuStyle = NSPopUpButton()
         menuStyle.addItems(withTitles: ["只显示图标", "图标与文字"])
@@ -908,6 +940,17 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let values = ["automatic", "below", "above"]
         let index = min(max(0, sender.indexOfSelectedItem), values.count - 1)
         update { $0.toolbar.styleBarPosition = values[index] }
+    }
+
+    @objc private func resetGlassTone() {
+        update {
+            $0.toolbar.toneLightSheen = 0.06
+            $0.toolbar.toneDarkSmoke = 0.36
+            $0.toolbar.toneFloorVeil = 0.16
+        }
+        // 必须重建页面：滑杆的位置和数值标签是构建时定的，只写设置不动 UI，
+        // 看起来就是"点了没反应"（同 resetToolbarOrder 的处理）
+        renderPage()
     }
 
     @objc private func changeMenuBarStyle(_ sender: NSPopUpButton) {

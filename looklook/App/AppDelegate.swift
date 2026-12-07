@@ -147,6 +147,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         button.toolTip = "looklook · 截图与标注"
     }
 
+    /// 已经叠到两层还按快捷键：不做弹窗，闪一下状态栏图标（200ms）就够了
+    func flashStatusIcon() {
+        guard let button = statusItem?.button else { return }
+        button.alphaValue = 0.25
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            button.alphaValue = 1
+        }
+    }
+
     @objc private func openSettings() {
         SettingsWindowController.shared.show()
     }

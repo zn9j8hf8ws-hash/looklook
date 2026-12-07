@@ -19,6 +19,8 @@ final class CaptureSession {
     let result: CaptureResult
     let settings: AppSettings
     let document: AnnotationDocument
+    /// 叠层截图里的层号：0 = 第一层，1 = 压在它上面的第二层
+    let layerDepth: Int
 
     private(set) var selection: CGRect?
     private(set) var hoverWindow: CGRect?
@@ -94,9 +96,10 @@ final class CaptureSession {
 
     private static let lastSelectionKey = "looklook.lastSelection"
 
-    init(result: CaptureResult, settings: AppSettings) {
+    init(result: CaptureResult, settings: AppSettings, layerDepth: Int = 0) {
         self.result = result
         self.settings = settings
+        self.layerDepth = layerDepth
         self.document = AnnotationDocument(canvasSize: .zero)
         document.onChange = { [weak self] in self?.refresh() }
         // 画笔/箭头从设置里的「全局默认样式」起步；其余工具沿用各工具的出厂默认。
@@ -166,7 +169,9 @@ final class CaptureSession {
         // 一进来就把键盘交给覆盖层：不设第一响应者时，还没按下鼠标拖过的那段时间 Esc 无人接收
         keyWindow?.makeFirstResponder(keyWindow?.contentView)
 
+        // 第二层不恢复上次选区：一进来就画出个框，正好盖住第一层的工具条
         if settings.capture.rememberLastSelection,
+           layerDepth == 0,
            let saved = Self.loadLastSelection(),
            let clamped = SelectionMath.clamped(saved, to: screenBounds) {
             selection = clamped
@@ -175,6 +180,24 @@ final class CaptureSession {
         } else {
             UserDefaults.standard.removeObject(forKey: Self.lastSelectionKey)
         }
+        refresh()
+    }
+
+    /// 上面那层退出后，把键盘和绘制权收回这一层：不重设第一响应者，Esc 会没人接
+    func resumeAfterUncover() {
+        guard !didFinish else { return }
+        // 每条工具条各判各的底片，回到这一层时按当前 frame 重铺一次即可
+        if let toolbar {
+            toolbar.applyBackdrop(ToolbarBackdrop.blurred(from: result,
+                                                          quartzRect: geometry.quartzRect(fromAppKit: toolbar.frame)))
+        }
+        if let stylePanel {
+            stylePanel.applyBackdrop(ToolbarBackdrop.blurred(from: result,
+                                                             quartzRect: geometry.quartzRect(fromAppKit: stylePanel.frame)))
+        }
+        let key = overlayWindows.first { $0.isKeyWindow } ?? overlayWindows.first
+        key?.makeKeyAndOrderFront(nil)
+        key?.makeFirstResponder(key?.contentView)
         refresh()
     }
 
@@ -2112,7 +2135,7 @@ final class CaptureSession {
         if let host = overlayWindows.first(where: { $0.isKeyWindow }) ?? overlayWindows.first {
             panel.beginSheetModal(for: host, completionHandler: handle)
         } else {
-            panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+            panel.level = CaptureLayer.level(offset: 1)
             panel.begin(completionHandler: handle)
         }
     }

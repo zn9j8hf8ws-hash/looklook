@@ -3,12 +3,15 @@ import AppKit
 /// 玻璃浓度换算：强度 0…1，0.5 为默认外观。
 /// 单独抽出来是为了能单测「默认值不变样」，避免调滑杆时把基准审美改掉。
 enum GlassTone {
-    static func glazeAlphas(isDark: Bool, intensity: Double) -> (top: Double, mid: Double, bottom: Double) {
+    /// - Parameter sheenBase: 浅底顶纱基数（设置里的「浅底玻璃浓度」），默认 0.06 = 定稿外观
+    static func glazeAlphas(isDark: Bool, intensity: Double,
+                            sheenBase: Double = 0.06) -> (top: Double, mid: Double, bottom: Double) {
         let s = max(0, min(1, intensity))
         if isDark {
             return (0.03 + 0.14 * s, 0.02 + 0.06 * s, 0.01 + 0.02 * s)
         }
-        return (0.06 + 0.40 * s, 0.02 + 0.16 * s, 0.01 + 0.06 * s)
+        let base = max(0, min(0.30, sheenBase))
+        return (base + 0.40 * s, 0.02 + 0.16 * s, 0.01 + 0.06 * s)
     }
 
     static func innerShadeAlpha(isDark: Bool, intensity: Double) -> Double {
@@ -51,8 +54,15 @@ final class ToolbarGlassView: NSView {
     private let radius: CGFloat
     private let material: NSVisualEffectView.Material
     private var intensity: Double = SettingsStore.shared.settings.toolbar.glassIntensity
-    /// 当前底片是否判定为"深底"（由 `BackdropToneState` 决定，两条共用）
+    /// 三处玻璃微调（设置页可改，改完即时重绘）
+    private var lightSheen: Double { SettingsStore.shared.settings.toolbar.effectiveLightSheen }
+    private var darkSmoke: Double { SettingsStore.shared.settings.toolbar.effectiveDarkSmoke }
+    private var floorVeilMax: Double { SettingsStore.shared.settings.toolbar.effectiveFloorVeil }
+    /// 当前底片是否判定为"深底"：每条工具条各判各的，
+    /// 主条压黑、副条压白是完全正常的情况，共用一份判定必然让其中一条错
     private var toneDark = false
+    /// 各自的滞回闸门，互不影响
+    private var gate = BackdropToneGate()
     /// 判定变化时回调给宿主（工具条据此切图标/分隔线/胶囊的明暗）
     var onToneResolved: ((Bool) -> Void)?
     /// 最近一次量到的底片亮度，兜底白纱按它算
@@ -152,13 +162,10 @@ final class ToolbarGlassView: NSView {
     }
 
     /// 铺一张模糊过的画面当玻璃底。传 nil 退回系统材质。
-    /// - Parameter updatesTone: true = 这次采样说了算（主工具条）；false = 直接跟随已定调（二级条）
-    func applyBackdrop(_ image: NSImage?, updatesTone: Bool = true) {
+    func applyBackdrop(_ image: NSImage?) {
         if let image {
             backdropLuminance = ToolbarBackdrop.meanLuminance(of: image)
-            toneDark = updatesTone
-                ? BackdropToneState.shared.resolve(luminance: backdropLuminance)
-                : BackdropToneState.shared.isDarkBackdrop
+            toneDark = gate.resolve(luminance: backdropLuminance)
             backdrop.image = image
             backdrop.isHidden = false
             effect.isHidden = true
@@ -185,12 +192,12 @@ final class ToolbarGlassView: NSView {
         let darkBackdrop = !backdrop.isHidden && toneDark
         let systemDark = backdrop.isHidden && isDark
         let dark = darkBackdrop || systemDark
-        let tone = GlassTone.glazeAlphas(isDark: systemDark, intensity: intensity)
+        let tone = GlassTone.glazeAlphas(isDark: systemDark, intensity: intensity, sheenBase: lightSheen)
 
         if darkBackdrop {
             // 深底套件：烟熏压暗 + 克制的顶光，白图标才立得住
             tintView.layer?.backgroundColor = ToolbarTone.smoke
-                .withAlphaComponent(ToolbarTone.smokeAlpha).cgColor
+                .withAlphaComponent(CGFloat(darkSmoke)).cgColor
             tintView.isHidden = false
             glaze.colors = [
                 NSColor.white.withAlphaComponent(ToolbarTone.sheenTop).cgColor,
@@ -233,7 +240,7 @@ final class ToolbarGlassView: NSView {
                 NSColor.clear.cgColor
             ]
             // 浅底兜底：中暗背景补一层冷白纱，亮度 160 以上完全不介入
-            let floor = backdrop.isHidden ? 0 : ToolbarTone.veilAlpha(for: backdropLuminance)
+            let floor = backdrop.isHidden ? 0 : ToolbarTone.veilAlpha(for: backdropLuminance, max: floorVeilMax)
             floorView.isHidden = floor <= 0
             floorView.layer?.backgroundColor = ToolbarTone.veilColor.withAlphaComponent(floor).cgColor
         }

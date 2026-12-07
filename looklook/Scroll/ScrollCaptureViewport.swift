@@ -16,7 +16,7 @@ final class ScrollCaptureViewport: NSPanel {
                    backing: .buffered, defer: false)
         isFloatingPanel = true
         // 比提示条低一级，保证提示条压在上面
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+        level = CaptureLayer.level(offset: 2)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false

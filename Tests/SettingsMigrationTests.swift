@@ -105,6 +105,25 @@ final class SettingsMigrationTests: XCTestCase {
         XCTAssertEqual(s.menuBar.iconStyle, "icon")
         XCTAssertEqual(s.annotation.penStyle, "standard")
         XCTAssertEqual(s.annotation.penWidth, 5, accuracy: 0.001)
+        // v9 新增：玻璃微调三项默认 = 0.4.2 定稿外观，老配置文件必须原样升级
+        XCTAssertEqual(s.schemaVersion, 9)
+        XCTAssertEqual(s.toolbar.effectiveLightSheen, 0.06, accuracy: 0.001)
+        XCTAssertEqual(s.toolbar.effectiveDarkSmoke, 0.36, accuracy: 0.001)
+        XCTAssertEqual(s.toolbar.effectiveFloorVeil, 0.16, accuracy: 0.001)
+    }
+
+    /// 玻璃微调越界：手改存档写 1.44 这种 alpha（>1 物理不成立）必须夹到上限
+    func testGlassToneValuesAreClamped() {
+        var settings = AppSettings()
+        settings.toolbar.toneLightSheen = 5.0
+        settings.toolbar.toneDarkSmoke = 1.44
+        settings.toolbar.toneFloorVeil = -0.3
+        XCTAssertEqual(settings.toolbar.effectiveLightSheen, 0.30, accuracy: 0.001)
+        XCTAssertEqual(settings.toolbar.effectiveDarkSmoke, 0.72, accuracy: 0.001)
+        XCTAssertEqual(settings.toolbar.effectiveFloorVeil, 0, accuracy: 0.001)
+
+        settings.toolbar.toneLightSheen = .nan
+        XCTAssertEqual(settings.toolbar.effectiveLightSheen, 0, accuracy: 0.001, "NaN 不能传进绘制层")
     }
 
     /// 手改配置写出非法值：按兜底值处理，不让截图/录屏走进未知分支

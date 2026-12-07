@@ -55,6 +55,7 @@
 		3FC92D3C9D969D4B36D774FC /* GIFSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 627A0C0726580A0EEAB6BBA5 /* GIFSelfTest.swift */; };
 		4033798A37CB294FC4D3957F /* ScrollCaptureHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF186BCEC2D03B46E2B904E1 /* ScrollCaptureHUD.swift */; };
 		40B5BF564F988C50EA14535E /* LongShotPinFit.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A2DD6A8CEA7010E9C5F9B1 /* LongShotPinFit.swift */; };
+		41ED27B222658FF0C29C256C /* CaptureLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7BAB166755D2A7810AA7F3 /* CaptureLayer.swift */; };
 		423378E5D6F9AEB13034A90B /* region-frame.png in Resources */ = {isa = PBXBuildFile; fileRef = FADD47FB0C50CD050BC092C9 /* region-frame.png */; };
 		455A01D0DBA8FCD2D69EB799 /* TableModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A3A26A3DF31BF70E8C73A1B /* TableModel.swift */; };
 		4592B61F451E58C65B2EC61E /* ThemeSheetSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B7A49B9BBC51B18B76CFCE3 /* ThemeSheetSelfTest.swift */; };
@@ -161,6 +162,7 @@
 		B4D67D5CFDE78277281A6039 /* ClipboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D250B05DFE4E50C612C550D /* ClipboardService.swift */; };
 		B6E09C25214FDAFD35BFB9B3 /* ViewCoordsSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88A50CAFCB91AD2F56A3E5A3 /* ViewCoordsSelfTest.swift */; };
 		B6E97A968D3343520F3E37BE /* RecordClickSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F877BBA45C218F432C2F941D /* RecordClickSelfTest.swift */; };
+		B870C98AB7C7E047277E4B47 /* CaptureLayerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 470EC6FF1B6DA5B4D33E7F4D /* CaptureLayerTests.swift */; };
 		B8B94D7D0AADAF9723582617 /* TextLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 392251FA4D96709B5B11DE2C /* TextLayout.swift */; };
 		B8FF47CB07D88B0F122E74BE /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 858CAC3F14E113A86A2F0C7E /* KeyboardShortcuts */; };
 		B93131BC24FCEFBED3720345 /* TableSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 605D5146CC93332323786903 /* TableSelfTest.swift */; };
@@ -288,6 +290,7 @@
 		44AFCFD144FFB58621A21B3C /* PinTableView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinTableView.swift; sourceTree = "<group>"; };
 		45CE5B7EC38FD63331329AF5 /* ScrollOffsetVerifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollOffsetVerifier.swift; sourceTree = "<group>"; };
 		46E9215F8A8E3C998049DB2E /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		470EC6FF1B6DA5B4D33E7F4D /* CaptureLayerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureLayerTests.swift; sourceTree = "<group>"; };
 		4B1AA8D4B81D7C5E419E931E /* AnnotationStyleP9Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationStyleP9Tests.swift; sourceTree = "<group>"; };
 		4CE06120DBF83EE5BF977829 /* BeautifyColorPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeautifyColorPickerView.swift; sourceTree = "<group>"; };
 		4D56D5DA8E66B692EE52EC9C /* RecordSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordSelfTest.swift; sourceTree = "<group>"; };
@@ -299,6 +302,7 @@
 		5B46589F5100770E6A7D51F9 /* LongShotChunkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotChunkTests.swift; sourceTree = "<group>"; };
 		5B7A49B9BBC51B18B76CFCE3 /* ThemeSheetSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeSheetSelfTest.swift; sourceTree = "<group>"; };
 		5D71DFA88CB2D9BF5BBB0B8F /* LongShotOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LongShotOCR.swift; sourceTree = "<group>"; };
+		5E7BAB166755D2A7810AA7F3 /* CaptureLayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureLayer.swift; sourceTree = "<group>"; };
 		5EA66E01FE29F53DC14AB797 /* HUDSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HUDSurface.swift; sourceTree = "<group>"; };
 		5F377172318E1E2BF3D80F95 /* AnnotationRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationRenderer.swift; sourceTree = "<group>"; };
 		5F81731A02F3E2461E2B7430 /* SelectionOverlayWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectionOverlayWindow.swift; sourceTree = "<group>"; };
@@ -537,6 +541,7 @@
 				A6AA8194720ED7303A57F362 /* BackdropCropAlignTests.swift */,
 				12AE2BC6407B09E0C2193F29 /* BeautifyRendererTests.swift */,
 				B26FDB5B650BCA2130241172 /* BeautifyStyleStoreTests.swift */,
+				470EC6FF1B6DA5B4D33E7F4D /* CaptureLayerTests.swift */,
 				0A9594FFEC103E10A487C840 /* ClickHighlightTests.swift */,
 				BA364957A30D1724593E882F /* ColorSamplerTests.swift */,
 				0ED1B0FFD537E1981D6378C6 /* ContrastCriteriaTests.swift */,
@@ -610,6 +615,7 @@
 			isa = PBXGroup;
 			children = (
 				F0B44401488FB46767B3CD8B /* CaptureController.swift */,
+				5E7BAB166755D2A7810AA7F3 /* CaptureLayer.swift */,
 				C8F91B86B7E3CBF65D924837 /* CaptureSession.swift */,
 				36DE37FE6437FDD60BCAB5DF /* CompositeComposer.swift */,
 				020BA6D8BBEA6638B39A19DB /* ScreenCapturer.swift */,
@@ -956,6 +962,7 @@
 				960EEC9E508E26EF74396F98 /* BackdropCropAlignTests.swift in Sources */,
 				D404BAE9AE748545AEB82B9E /* BeautifyRendererTests.swift in Sources */,
 				B219753F85A9BAC760303A4D /* BeautifyStyleStoreTests.swift in Sources */,
+				B870C98AB7C7E047277E4B47 /* CaptureLayerTests.swift in Sources */,
 				500E0F3B0943DDF04C8988A0 /* ClickHighlightTests.swift in Sources */,
 				6577D0881BD91ADAE514FFD8 /* ColorSamplerTests.swift in Sources */,
 				547AF0560154543E129FD52A /* ContrastCriteriaTests.swift in Sources */,
@@ -1013,6 +1020,7 @@
 				A32D833E21F9AAD67D25D195 /* BeautifyStyleStore.swift in Sources */,
 				329F85234E6C6D50A2974B3E /* BeautifyWindowController.swift in Sources */,
 				7629D0731FD467DCE07ED695 /* CaptureController.swift in Sources */,
+				41ED27B222658FF0C29C256C /* CaptureLayer.swift in Sources */,
 				A5A9DA06A987D17E960BFDA0 /* CapturePerfSelfTest.swift in Sources */,
 				DDE8754CEEF5B57938665586 /* CaptureSelfTest.swift in Sources */,
 				138F1C264C7419C6B8BB744B /* CaptureSession.swift in Sources */,

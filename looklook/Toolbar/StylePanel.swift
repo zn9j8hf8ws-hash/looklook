@@ -22,6 +22,12 @@ final class StylePanel: NSPanel {
     /// 粗细块常驻复用：滚轮一次一格只更新圆点直径，整条面板不重建
     private let thicknessView = ThicknessBlockView()
     private var hasBuiltOnce = false
+    /// 自己那份底片判定。主条压黑、副条压白是正常情况，不能共用一份结论
+    private var gate = BackdropToneGate()
+    /// nil = 还没铺过底片；铺完后记录当前墨色，只有它变了才重建
+    private var appliedTone: Bool?
+    /// 重建期间屏蔽重入：buildContent → onLayoutSize → 会话重新居中 → applyBackdrop
+    private var isRebuilding = false
 
     /// 两行十列，模仿 Snipaste 的成对色板。值与顺序冻结（D-090 / D-094），只许改排布不许改色
     static let palette: [[RGBAColor]] = [
@@ -75,7 +81,7 @@ final class StylePanel: NSPanel {
                    defer: false)
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 2)
+        level = CaptureLayer.level(offset: 2)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
@@ -188,11 +194,30 @@ final class StylePanel: NSPanel {
 
     /// 按第一行的宽度把第二行拉齐
     func applyBackdrop(_ image: NSImage?) {
-        // 判定由主工具条给出，这里只跟随：同一次截图两条必须同调
-        let dark = BackdropToneState.shared.isDarkBackdrop
-        contentView?.appearance = dark ? NSAppearance(named: .darkAqua) : nil
+        let dark: Bool
+        if let image {
+            dark = gate.resolve(luminance: ToolbarBackdrop.meanLuminance(of: image))
+        } else {
+            dark = contentView?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        }
+        contentView?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        // 图标与圆点的颜色是构建时解析并烘死的（contentTintColor / layer.backgroundColor），
+        // 只翻 appearance 不会回头重设。墨色一变就必须整条重建，并在该外观的上下文里构建，
+        // 否则夜间模式下会画出白图标压白玻璃
+        if appliedTone != dark, !isRebuilding {
+            appliedTone = dark
+            isRebuilding = true
+            defer { isRebuilding = false }
+            if let contentView {
+                contentView.effectiveAppearance.performAsCurrentDrawingAppearance { [weak self] in
+                    self?.buildContent()
+                }
+            } else {
+                buildContent()
+            }
+        }
         contentView?.subviews.compactMap { $0 as? ToolbarGlassView }
-            .forEach { $0.applyBackdrop(image, updatesTone: false) }
+            .forEach { $0.applyBackdrop(image) }
     }
 
     func setBarWidth(_ width: CGFloat) {
@@ -248,7 +273,8 @@ final class StylePanel: NSPanel {
         button.isBordered = false
         button.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "调整粗细")?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
-        button.contentTintColor = Theme.Palette.textSecondary
+        // 原来是 textSecondary：夜间建出来近白，翻到浅底后只剩 1.4:1，等于看不见
+        button.contentTintColor = Theme.Palette.textPrimary
         button.imagePosition = .imageOnly
         button.translatesAutoresizingMaskIntoConstraints = false
         button.widthAnchor.constraint(equalToConstant: 14).isActive = true
@@ -744,23 +770,48 @@ private final class ThicknessBlockView: NSView {
         heightAnchor.constraint(equalToConstant: Self.side).isActive = true
         wantsLayer = true
         // 不再用高饱和蓝底 + 红点角标：改成一块半透明玻璃底，和整条玻璃同色系
-        layer?.backgroundColor = Theme.Palette.sliderFill.cgColor
         layer?.cornerRadius = Theme.Radius.control
         layer?.borderWidth = 1
-        layer?.borderColor = Theme.Palette.toolbarActiveBorder.cgColor
         toolTip = "滚动滚轮调整粗细"
 
         dot.wantsLayer = true
-        dot.layer?.backgroundColor = Theme.Palette.textPrimary.cgColor
         addSubview(dot)
 
+        refreshTone()
         setDot(diameter: 5, animated: false)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    /// 这块是常驻复用的，颜色不能在建视图那一刻定死：夜间模式建出来是白点白底，
+    /// 底片变亮之后整块就成了白纸。每次外观变化重算一遍
+    private func refreshTone() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        effectiveAppearance.performAsCurrentDrawingAppearance { [self] in
+            let fill = dark ? Theme.Palette.sliderFill : NSColor.black.withAlphaComponent(0.06)
+            let border = dark ? Theme.Palette.toolbarActiveBorder : NSColor.black.withAlphaComponent(0.16)
+            let ink = dark ? ToolbarTone.inkLight : ToolbarTone.inkDark
+            layer?.backgroundColor = fill.cgColor
+            layer?.borderColor = border.cgColor
+            dot.layer?.backgroundColor = ink.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshTone()
+    }
+
+    /// 构建时可能还没进窗口树，那时 effectiveAppearance 跟的是 App（夜间＝白）；
+    /// 进树之后再算一次，确保用的是这一条自己的外观
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        refreshTone()
+    }
+
     func apply(value: Double, limit: Double, lineWidthStepped: Bool, color: NSColor, animated: Bool) {
+        refreshTone()
         let diameter: CGFloat
         if lineWidthStepped {
             // 线宽走开方映射：小号的差别看得见，大号也不至于撑满方块

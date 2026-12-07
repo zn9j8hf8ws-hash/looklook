@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 配置模型（P1 只落当前阶段真正用到的字段；P8 再补全，未用字段不提前造）
 
 struct AppSettings: Codable, Equatable {
-    var schemaVersion: Int = 8
+    var schemaVersion: Int = 9
     var general: GeneralSettings = .init()
     var appearance: AppearanceSettings = .init()
     var toolbar: ToolbarSettings = .init()
@@ -158,6 +158,28 @@ struct ToolbarSettings: Codable, Equatable {
     var styleBarPosition: String = "automatic"
     /// 鼠标悬停在工具按钮上是否显示名称
     var showHoverNames: Bool = true
+
+    // MARK: 玻璃微调（v9）
+    //
+    // 三个值都对应「设置里 0…100 的滑杆」，100 = 各自上限，初始位置按真实比例落，
+    // 不假装停在中间（0.06/0.30 = 20、0.36/0.72 = 50、0.16/0.50 = 32）。
+    /// 浅底顶纱基数：0 = 只剩模糊，0.30 = 接近奶白块。默认 0.06 = 定稿外观。
+    var toneLightSheen: Double = 0.06
+    /// 深底烟熏浓度：越高压得越暗，白图标越立。默认 0.36。
+    var toneDarkSmoke: Double = 0.36
+    /// 中间调兜底冷白纱上限：0 = 完全不补，0.50 = 明显发白。默认 0.16。
+    var toneFloorVeil: Double = 0.16
+
+    /// 越界的存档值直接夹到合法区间，不让绘制层拿到 1.44 这种 alpha
+    var effectiveLightSheen: Double { ToolbarSettings.clamp(toneLightSheen, 0, 0.30) }
+    var effectiveDarkSmoke: Double { ToolbarSettings.clamp(toneDarkSmoke, 0, 0.72) }
+    var effectiveFloorVeil: Double { ToolbarSettings.clamp(toneFloorVeil, 0, 0.50) }
+
+    private static func clamp(_ value: Double, _ lower: Double, _ upper: Double) -> Double {
+        guard value.isFinite else { return lower }
+        return min(upper, max(lower, value))
+    }
+
     init() {}
 
     /// 老配置文件可能缺字段：逐项 decodeIfPresent，缺的走默认值，别整段当成损坏
@@ -170,6 +192,9 @@ struct ToolbarSettings: Codable, Equatable {
         hidden = try container.decodeIfPresent([String].self, forKey: .hidden) ?? hidden
         styleBarPosition = try container.decodeIfPresent(String.self, forKey: .styleBarPosition) ?? styleBarPosition
         showHoverNames = try container.decodeIfPresent(Bool.self, forKey: .showHoverNames) ?? showHoverNames
+        toneLightSheen = try container.decodeIfPresent(Double.self, forKey: .toneLightSheen) ?? toneLightSheen
+        toneDarkSmoke = try container.decodeIfPresent(Double.self, forKey: .toneDarkSmoke) ?? toneDarkSmoke
+        toneFloorVeil = try container.decodeIfPresent(Double.self, forKey: .toneFloorVeil) ?? toneFloorVeil
     }
 
     var effectiveStyleBarPosition: String {
@@ -245,7 +270,7 @@ final class SettingsStore {
 
     static let shared = SettingsStore()
     /// 当前配置版本；老文件读进来后按版本补齐字段并升到这个值
-    static let currentSchemaVersion = 8
+    static let currentSchemaVersion = 9
 
     private let fileURL: URL
     private let queue = DispatchQueue(label: "com.looklook.settings")

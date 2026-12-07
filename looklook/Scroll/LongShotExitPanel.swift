@@ -22,7 +22,7 @@ final class LongShotExitPanel: NSPanel {
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isFloatingPanel = true
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 3)
+        level = CaptureLayer.level(offset: 3)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true

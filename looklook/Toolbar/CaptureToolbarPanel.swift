@@ -68,7 +68,7 @@ final class CaptureToolbarPanel: NSPanel {
                    defer: false)
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        level = CaptureLayer.level(offset: 1)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isOpaque = false
         backgroundColor = .clear
@@ -416,18 +416,14 @@ final class CaptureToolbarPanel: NSPanel {
 
     /// 铺真实模糊底：截图会话已经冻结了画面，裁工具条这一块模糊后铺进来
     func applyBackdrop(_ image: NSImage?) {
+        // 玻璃在自己的 applyBackdrop 里判完会回调 onToneResolved，这里不用再算一遍
         container?.subviews.compactMap { $0 as? ToolbarGlassView }.forEach { $0.applyBackdrop(image) }
-        applyBackdropTone()
-    }
-
-    /// 底片判定为深底时，整条内容切成浅色方案：图标、分隔线、选中胶囊
-    private func applyBackdropTone() {
-        applyTone(BackdropToneState.shared.isDarkBackdrop)
     }
 
     private func applyTone(_ dark: Bool) {
-        // 动态色（textPrimary / border / disabledText）都跟着 appearance 走，切一次全条一起翻
-        container?.appearance = dark ? NSAppearance(named: .darkAqua) : nil
+        // 外观两边都要显式给：浅底片传 nil 会退回 App 外观，
+        // 夜间模式下动态色全解析成白，白图标压白玻璃（0.4.2 实拍）
+        container?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         buttons.values.forEach { $0.lightContent = dark }
         selector.lightContent = dark
         buttons.values.forEach { $0.refreshChrome() }

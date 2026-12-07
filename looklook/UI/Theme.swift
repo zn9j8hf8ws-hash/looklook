@@ -345,11 +345,11 @@ enum ToolbarTone {
 
     static let veilColor = NSColor(srgbRed: 248 / 255, green: 250 / 255, blue: 253 / 255, alpha: 1)
 
-    /// 线性比例：L ≥ 160 为 0；L = 0 时取满 0.16
-    static func veilAlpha(for luminance: Double) -> CGFloat {
+    /// 线性比例：L ≥ 160 为 0；L = 0 时取满上限（默认 0.16，设置页可调 0…0.50）
+    static func veilAlpha(for luminance: Double, max maxAlpha: Double = veilMax) -> CGFloat {
         guard luminance < veilCeiling else { return 0 }
         let ratio = (veilCeiling - max(0, luminance)) / veilCeiling
-        return veilMax * CGFloat(ratio)
+        return CGFloat(max(0, min(0.50, maxAlpha))) * CGFloat(ratio)
     }
 
     // MARK: 深底套件（A）
@@ -364,6 +364,8 @@ enum ToolbarTone {
     static let innerBottomDark: CGFloat = 0.08
 
     static let inkLight = NSColor.white.withAlphaComponent(0.92)
+    /// 浅底上的墨色：压在白玻璃上约 12:1，不用纯黑，避免和阴影糊成一片
+    static let inkDark = NSColor(srgbRed: 29 / 255, green: 29 / 255, blue: 31 / 255, alpha: 1)
     static let separatorLight = NSColor.white.withAlphaComponent(0.18)
     static let pillFill = NSColor.white.withAlphaComponent(0.22)
     static let pillBorder = NSColor.white.withAlphaComponent(0.35)
@@ -420,29 +422,6 @@ struct BackdropToneGate {
         }
         isDarkBackdrop = next
         return next
-    }
-}
-
-/// 主工具条与二级参数条共享同一判定：谁先量到就定调，另一条直接读。
-@MainActor
-final class BackdropToneState {
-    static let shared = BackdropToneState()
-
-    private var gate = BackdropToneGate()
-    private(set) var isDarkBackdrop = false
-    private(set) var luminance: Double = 255
-
-    @discardableResult
-    func resolve(luminance value: Double) -> Bool {
-        luminance = value
-        isDarkBackdrop = gate.resolve(luminance: value)
-        return isDarkBackdrop
-    }
-
-    func reset() {
-        gate = BackdropToneGate()
-        isDarkBackdrop = false
-        luminance = 255
     }
 }
 
