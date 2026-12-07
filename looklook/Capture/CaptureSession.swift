@@ -1220,7 +1220,11 @@ final class CaptureSession {
                                                   reserveBelow: StylePanelLayout.gap + size.height,
                                                   preferred: preferred)
             let appKitFrame = geometry.appKitRect(fromQuartz: quartzFrame)
-            if appKitFrame != toolbar.frame { toolbar.setFrame(appKitFrame, display: true) }
+            if appKitFrame != toolbar.frame {
+                toolbar.setFrame(appKitFrame, display: true)
+                // 位置变了必须重裁：否则玻璃透出来的是旧位置的画面
+                toolbar.applyBackdrop(ToolbarBackdrop.blurred(from: result, quartzRect: quartzFrame))
+            }
         }
 
         // 工具条上沿高于选区下沿 = 它已经被翻到上方，二级条必须跟着上去；
@@ -1263,7 +1267,10 @@ final class CaptureSession {
         let frame = ToolbarLayout.frame(selection: selection, size: toolbar.frame.size,
                                         screens: screens, preferred: preferred)
         let appKitFrame = geometry.appKitRect(fromQuartz: frame)
-        if appKitFrame != toolbar.frame { toolbar.setFrame(appKitFrame, display: true) }
+        if appKitFrame != toolbar.frame {
+            toolbar.setFrame(appKitFrame, display: true)
+            toolbar.applyBackdrop(ToolbarBackdrop.blurred(from: result, quartzRect: frame))
+        }
     }
 
     /// 文字输入时按实际文字尺寸改对象矩形（不压撤销栈）

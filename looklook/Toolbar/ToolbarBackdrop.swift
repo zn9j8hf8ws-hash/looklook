@@ -38,9 +38,11 @@ enum ToolbarBackdrop {
         let scaleX = display.pixelSize.width / display.quartzFrame.width
         let scaleY = display.pixelSize.height / display.quartzFrame.height
 
-        // CGImage 的裁剪原点是左上角，quartz 是左下角，竖向要翻一次
+        // quartz 与 CGImage 裁剪都是「左上原点、y 向下」，同向，只做平移和缩放。
+        // 早先这里按 y-up 多翻了一次，结果工具条取到的是屏幕上下镜像的那块内容：
+        // 压在红图标上透出海水，离开红图标反而透出红晕（用户 2026-12-07 的 4 张实拍）。
         let pixelRect = CGRect(x: local.minX * scaleX,
-                               y: (display.quartzFrame.height - local.maxY) * scaleY,
+                               y: local.minY * scaleY,
                                width: local.width * scaleX,
                                height: local.height * scaleY).integral
         let bounds = CGRect(origin: .zero, size: display.pixelSize)

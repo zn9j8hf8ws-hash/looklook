@@ -125,6 +125,7 @@
 		939CC4CB72D7F6367374832D /* SeamAdjustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C926DAF792BB7A9E8620981 /* SeamAdjustTests.swift */; };
 		9430CFC50E7DF696D715AB0B /* style-mosaic.png in Resources */ = {isa = PBXBuildFile; fileRef = 08173B664E28BEA266EF9535 /* style-mosaic.png */; };
 		946977C72579E6B616806FB5 /* TrimTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6980A57AC3735F65541BEC78 /* TrimTimeline.swift */; };
+		960EEC9E508E26EF74396F98 /* BackdropCropAlignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6AA8194720ED7303A57F362 /* BackdropCropAlignTests.swift */; };
 		96C47DFB3B4F37480D4D3257 /* LongShotPinFitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A8D3A8310B46694E1C48764 /* LongShotPinFitTests.swift */; };
 		96CE6D9EBA47D5BBB2E80CDA /* AnnotatePadSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 162E1E703D26C5DF9C4E215F /* AnnotatePadSelfTest.swift */; };
 		97D70F87318CD9211D4DB4FC /* BeautifyStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 717F3DBFE013B380E07B16BD /* BeautifyStyle.swift */; };
@@ -349,6 +350,7 @@
 		A1997F4ED277993B2AD1BEE3 /* NamingTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamingTemplate.swift; sourceTree = "<group>"; };
 		A1C2AE02BD57958429E812EA /* CaptureSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSelfTest.swift; sourceTree = "<group>"; };
 		A1E593D8768016E8EA0CFE91 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
+		A6AA8194720ED7303A57F362 /* BackdropCropAlignTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackdropCropAlignTests.swift; sourceTree = "<group>"; };
 		A75276236631EEE6A74E5A7A /* fixed-sidebar.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "fixed-sidebar.html"; sourceTree = "<group>"; };
 		B00D7C319669EA19A2408F93 /* GIFStreamEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GIFStreamEncoder.swift; sourceTree = "<group>"; };
 		B08DB2410BD4E332DEA2B6B6 /* BeautifyStyleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeautifyStyleStore.swift; sourceTree = "<group>"; };
@@ -530,6 +532,7 @@
 				3BABC08AD42DF02DB4CF297E /* Fixtures */,
 				4B1AA8D4B81D7C5E419E931E /* AnnotationStyleP9Tests.swift */,
 				3F0767F9EDA3EA440E94328A /* AnnotationTests.swift */,
+				A6AA8194720ED7303A57F362 /* BackdropCropAlignTests.swift */,
 				12AE2BC6407B09E0C2193F29 /* BeautifyRendererTests.swift */,
 				B26FDB5B650BCA2130241172 /* BeautifyStyleStoreTests.swift */,
 				0A9594FFEC103E10A487C840 /* ClickHighlightTests.swift */,
@@ -947,6 +950,7 @@
 			files = (
 				6C53F8CDD90FBBE4929BB0DB /* AnnotationStyleP9Tests.swift in Sources */,
 				89E1315696D72C40DC417550 /* AnnotationTests.swift in Sources */,
+				960EEC9E508E26EF74396F98 /* BackdropCropAlignTests.swift in Sources */,
 				D404BAE9AE748545AEB82B9E /* BeautifyRendererTests.swift in Sources */,
 				B219753F85A9BAC760303A4D /* BeautifyStyleStoreTests.swift in Sources */,
 				500E0F3B0943DDF04C8988A0 /* ClickHighlightTests.swift in Sources */,
