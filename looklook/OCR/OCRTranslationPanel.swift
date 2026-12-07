@@ -165,6 +165,15 @@ final class OCRTranslationPanel: NSPanel {
     @objc private func settingsTapped() { onOpenSettings?() }
     @objc private func closeTapped() { onClose?() }
 
+    override func keyDown(with event: NSEvent) {
+        // 面板里没有文本输入，Esc 直接等价「关闭」；不走 cancelOperation 那条链，因为它依赖 interpretKeyEvents
+        if event.keyCode == 53 {
+            onClose?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         onClose?()
     }

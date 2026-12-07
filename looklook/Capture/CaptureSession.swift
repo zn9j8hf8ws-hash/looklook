@@ -161,6 +161,10 @@ final class CaptureSession {
             geometry.quartzRect(fromAppKit: $0.frame).contains(mouseQuartz)
         } ?? overlayWindows.first
         keyWindow?.makeKeyAndOrderFront(nil)
+        // 上一轮长截图的收尾条如果还在屏上，先收掉：它的 Esc 监听会抢走这次的键
+        ScrollCaptureController.shared.dismissExitPanel()
+        // 一进来就把键盘交给覆盖层：不设第一响应者时，还没按下鼠标拖过的那段时间 Esc 无人接收
+        keyWindow?.makeFirstResponder(keyWindow?.contentView)
 
         if settings.capture.rememberLastSelection,
            let saved = Self.loadLastSelection(),

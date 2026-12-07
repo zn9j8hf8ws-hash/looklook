@@ -26,7 +26,12 @@ final class RecordingController {
     private var audioSetup = RecordingSession.AudioSetup()
     private var regionFrame: RecordingRegionFrame?
     private var annotationPad: AnnotationPadWindow?
-    private var annotationMode = false
+    private var annotationMode = false {
+        didSet {
+            if annotationMode { installAnnotationEscapeMonitor() } else { removeAnnotationEscapeMonitor() }
+        }
+    }
+    private var annotationEscapeMonitor: Any?
     private var trimWindow: TrimWindow?
     private var tempURL: URL?
     private var exportHUD: ExportHUD?
@@ -540,6 +545,25 @@ final class RecordingController {
     /// 自检用：外部直接切标注态 / 拿到画布
     func toggleAnnotationModeForSelfTest() { toggleAnnotationMode() }
     var annotationPadForSelfTest: AnnotationPadWindow? { annotationPad }
+
+    /// 标注画布是 borderless 窗口，成不了 key，Esc 只能靠监听；只在标注态里装，免得吃掉别的 App 的 Esc
+    private func installAnnotationEscapeMonitor() {
+        guard annotationEscapeMonitor == nil else { return }
+        annotationEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, self.annotationMode, event.keyCode == 53 else { return event }
+                self.toggleAnnotationMode()
+                return nil
+            }
+        }
+    }
+
+    private func removeAnnotationEscapeMonitor() {
+        if let monitor = annotationEscapeMonitor {
+            NSEvent.removeMonitor(monitor)
+            annotationEscapeMonitor = nil
+        }
+    }
 
     /// 标注态开关：进去吃鼠标（可以画），出来把鼠标还给被录的应用
     private func toggleAnnotationMode() {

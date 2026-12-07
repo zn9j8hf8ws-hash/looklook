@@ -169,10 +169,14 @@ final class ScrollCaptureController {
         panel.onClose = { [weak self, weak panel] in
             panel?.orderOut(nil)
             self?.exitPanel = nil
+            // 收尾条是这轮的最后一个浮层，走了就把 Esc 还回去
+            self?.removeEscapeMonitor()
         }
         panel.placeNearCursor()
         panel.orderFrontRegardless()
         exitPanel = panel
+        // finish() 里已经摘过监听；收尾条不成 key（nonactivatingPanel），不重装就没人接 Esc
+        installEscapeMonitor()
     }
 
     // MARK: - 接缝纠错
@@ -202,6 +206,13 @@ final class ScrollCaptureController {
         seamEditor = editor
     }
 
+    /// 新一次截图开始时收回上一轮还挂在屏上的收尾条：它的 Esc 监听会抢走这次按键
+    func dismissExitPanel() {
+        guard let panel = exitPanel else { return }
+        exitPanel = nil
+        panel.onClose?()
+    }
+
     /// 贴图：按「不超过 0.9 屏高」等比缩小成点尺寸再贴，否则几千像素高的图会被屏幕夹成负坐标
     private func pin(image: CGImage, scale: CGFloat) {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
@@ -221,6 +232,11 @@ final class ScrollCaptureController {
             MainActor.assumeIsolated {
                 guard let self else { return event }
                 guard event.keyCode == 53 else { return event }
+                // 调接缝窗口在最上：Esc 只退它，长图已生成不动
+                if let editor = self.seamEditor {
+                    editor.escapeCancel()
+                    return nil
+                }
                 // 收尾条还在屏上：Esc 只关那张条，不动已经写好的文件
                 if let exitPanel = self.exitPanel {
                     exitPanel.onClose?()

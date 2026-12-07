@@ -99,7 +99,14 @@ final class LongShotSeamEditor: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// 外部（Esc 监听）调用：等同点「取消」
+    func escapeCancel() { cancelTapped() }
+
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            escapeCancel()
+            return
+        }
         guard !seams.isEmpty else { return super.keyDown(with: event) }
         let step = event.modifierFlags.contains(.shift) ? 10 : 1
         switch event.keyCode {

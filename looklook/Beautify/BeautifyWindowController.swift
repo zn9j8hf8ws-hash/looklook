@@ -26,7 +26,7 @@ final class BeautifyWindowController: NSWindowController {
 
     init(base: CGImage) {
         self.base = base
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 880, height: 560),
+        let panel = EscapablePanel(contentRect: NSRect(x: 0, y: 0, width: 880, height: 560),
                             styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                             backing: .buffered, defer: false)
         panel.title = "截图美化"
@@ -41,6 +41,11 @@ final class BeautifyWindowController: NSWindowController {
         panel.isMovableByWindowBackground = true
         panel.center()
         panel.delegate = self
+        panel.onEscape = { [weak self] in
+            // 取色器自己吃 Esc（先关取色器）；其余情况 Esc 关窗口
+            guard let self, self.colorPicker == nil else { return }
+            self.closeWorkspace()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

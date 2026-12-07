@@ -166,6 +166,7 @@
 		BD90FFFF2ED6C9DC09DB6871 /* SettingsWindowP9Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DCBB92889319234D190AD92 /* SettingsWindowP9Tests.swift */; };
 		BFB309461DDC414E891F1F4D /* ScrollTestPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24087744DE2E660619CA938C /* ScrollTestPage.swift */; };
 		C15C9BDD9DBFE29E659831DA /* PinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C239AB74F92A772C13281A8A /* PinTests.swift */; };
+		C2D679409D3E307917BCBB67 /* EscapablePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4FE10374EE301C412D677C2 /* EscapablePanel.swift */; };
 		C51D59A65A593665E2B13590 /* ScrollVerifierCanvasTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C987D9A831896656F305F1E /* ScrollVerifierCanvasTests.swift */; };
 		C62B48A9C98DCAE54E40721B /* StylePanelLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 846E777CBF2FD656AD79059C /* StylePanelLayoutTests.swift */; };
 		C66018DC69D196FB2D49D230 /* RecordingController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5A70D519EEC95F4B48877F /* RecordingController.swift */; };
@@ -371,6 +372,7 @@
 		C1E086184C4B1F795F062EA4 /* AnnotationSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotationSelfTest.swift; sourceTree = "<group>"; };
 		C21DEE5D21DD4D16E7B8E9DF /* RecordLiveShotSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordLiveShotSelfTest.swift; sourceTree = "<group>"; };
 		C239AB74F92A772C13281A8A /* PinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinTests.swift; sourceTree = "<group>"; };
+		C4FE10374EE301C412D677C2 /* EscapablePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EscapablePanel.swift; sourceTree = "<group>"; };
 		C6114C37DDDDC2AFAD48D2B9 /* ToolbarOcclusionSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarOcclusionSelfTest.swift; sourceTree = "<group>"; };
 		C66637A2431F910499B9A40E /* rule.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = rule.png; sourceTree = "<group>"; };
 		C8F91B86B7E3CBF65D924837 /* CaptureSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSession.swift; sourceTree = "<group>"; };
@@ -801,6 +803,7 @@
 			isa = PBXGroup;
 			children = (
 				52D3B0170B72779CCEA50F45 /* AppearanceRuntime.swift */,
+				C4FE10374EE301C412D677C2 /* EscapablePanel.swift */,
 				79DCF02DE490BF9064CF6E21 /* HairlineBorder.swift */,
 				5EA66E01FE29F53DC14AB797 /* HUDSurface.swift */,
 				720EA49C76119FE90A2BEAD1 /* SettingsWindow.swift */,
@@ -1011,6 +1014,7 @@
 				B4D67D5CFDE78277281A6039 /* ClipboardService.swift in Sources */,
 				22F2BE7CEC5900E607366881 /* ColorSampler.swift in Sources */,
 				FC2CC34A74F4A24B50C09F54 /* CompositeComposer.swift in Sources */,
+				C2D679409D3E307917BCBB67 /* EscapablePanel.swift in Sources */,
 				2C041CF287FE919AFEBD4B3A /* ExportHUD.swift in Sources */,
 				335F6451910616FAF4A580C7 /* GIFExportService.swift in Sources */,
 				C6E04411AC0E246791084869 /* GIFExporter.swift in Sources */,

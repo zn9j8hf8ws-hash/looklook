@@ -42,6 +42,15 @@ final class TrimWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
 
+    override func keyDown(with event: NSEvent) {
+        // Esc = 使用原片：不动已录的文件，比「丢弃」安全
+        if event.keyCode == 53 {
+            keepOriginal()
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     private func build() {
         let root = NSView()
         contentView = root

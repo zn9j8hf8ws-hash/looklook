@@ -24,5 +24,14 @@ final class SelectionOverlayWindow: NSWindow {
     }
 
     override var canBecomeKey: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        // 首响应者缺失（还没点过鼠标、或刚结束文字编辑）时窗口自己兜一层，别把 Esc 吞掉
+        if firstResponder == nil, let view = contentView {
+            view.keyDown(with: event)
+            return
+        }
+        super.keyDown(with: event)
+    }
     override var canBecomeMain: Bool { false }
 }
