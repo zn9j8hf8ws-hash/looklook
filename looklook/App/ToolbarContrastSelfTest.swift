@@ -6,15 +6,55 @@ import CoreGraphics
 /// 为什么不用离屏渲染：`NSVisualEffectView` 的毛玻璃是窗口服务器给的，离屏画出来只是块灰，
 /// 量出来的数没有意义。这里强制走「真窗口 + 真截屏」。
 ///
-/// 判据（D-089）：图标/边界 ≥ 3:1；普通文字 ≥ 4.5:1（工具条当前无文字，留作后续面板用）。
+/// 判据（D-089 / D-090）：
+/// - 图标 ≥ 3:1；普通文字 ≥ 4.5:1（工具条当前无文字，留作后续面板用）
+/// - 边界分档：3:1 是给"承载识别功能的控件轮廓"定的门槛，套到 1pt 装饰发丝线上会把白底玻璃逼成黑框。
+///   深色底片仍要 ≥3:1（必须压住深底）；近白底片只要求"看得见且克制"（1.15…1.6）；
+///   中间档背景本身变暗、亮边对比度天然上升，只设下界，设上界会误杀。
 @MainActor
 enum ToolbarContrastSelfTest {
 
     struct Result {
         let material: String
         let backdrop: String
+        let backdropLuminance: Double
         let iconContrast: Double
         let borderContrast: Double
+        var borderOK: Bool { ToolbarContrastSelfTest.borderCriterion(forBackdropLuminance: backdropLuminance)
+            .contains(borderContrast) }
+        var borderBand: BorderCriterion {
+            ToolbarContrastSelfTest.borderCriterion(forBackdropLuminance: backdropLuminance)
+        }
+        var iconOK: Bool { iconContrast >= 3.0 }
+        var ok: Bool { iconOK && borderOK }
+    }
+
+    /// 边界对比度的分档判据（见文件头 D-090）。`upper == nil` 表示只卡下界。
+    struct BorderCriterion {
+        let lower: Double
+        let upper: Double?
+
+        func contains(_ value: Double) -> Bool {
+            value >= lower && (upper.map { value <= $0 } ?? true)
+        }
+
+        var text: String {
+            guard let upper else { return String(format: "≥%.2f", lower) }
+            return String(format: "%.2f–%.2f", lower, upper)
+        }
+    }
+
+    nonisolated static func borderCriterion(forBackdropLuminance luminance: Double) -> BorderCriterion {
+        if luminance < 128 {
+            // 深色底片：边界必须立得住，仍是 3:1，上不封顶（越清楚越好）
+            return BorderCriterion(lower: 3.0, upper: nil)
+        }
+        if luminance >= 200 {
+            // 近白底片：白高光压在纯白上天然只有 1.2 左右，超过 1.6 就说明被调成黑框了
+            return BorderCriterion(lower: 1.15, upper: 1.6)
+        }
+        // 中间档：背景越深、亮边对比越大，只卡"别看不见"
+        return BorderCriterion(lower: 1.15, upper: nil)
     }
 
     static func run(directory: String) -> Int32 {
@@ -48,15 +88,18 @@ enum ToolbarContrastSelfTest {
                 let measured = measure(image: shot.image, panelFrame: shot.panelFrame,
                                        screenHeight: screen.frame.height, scale: scale,
                                        buttons: shot.buttons)
-                let ok = measured.icon >= 3.0 && measured.border >= 3.0
-                results.append(Result(material: materialName, backdrop: backdropName,
-                                      iconContrast: measured.icon, borderContrast: measured.border))
-                lines.append(String(format: "| %@ | %@ | %.2f:1 | %.2f:1 | %@ |",
+                let luminance = backdropLuminance(color)
+                let result = Result(material: materialName, backdrop: backdropName,
+                                    backdropLuminance: luminance,
+                                    iconContrast: measured.icon, borderContrast: measured.border)
+                results.append(result)
+                let bandText = result.borderBand.text
+                lines.append(String(format: "| %@ | %@ | %.2f:1 | %.2f:1（判据 %@） | %@ |",
                                     materialName, backdropName, measured.icon, measured.border,
-                                    ok ? "PASS" : "**FAIL**"))
-                print(String(format: "toolbar-contrast: %@/%@ icon=%.2f border=%.2f %@",
-                             materialName, backdropName, measured.icon, measured.border,
-                             ok ? "PASS" : "FAIL"))
+                                    bandText, result.ok ? "PASS" : "**FAIL**"))
+                print(String(format: "toolbar-contrast: %@/%@ L=%.0f icon=%.2f border=%.2f (需 %@) %@",
+                             materialName, backdropName, luminance, measured.icon, measured.border,
+                             bandText, result.ok ? "PASS" : "FAIL"))
             }
         }
 
@@ -69,9 +112,17 @@ enum ToolbarContrastSelfTest {
         try? lines.joined(separator: "\n").write(to: dir.appendingPathComponent("toolbar-contrast.md"),
                                                  atomically: true, encoding: .utf8)
 
-        let failures = results.filter { $0.iconContrast < 3.0 || $0.borderContrast < 3.0 }.count
+        let failures = results.filter { !$0.ok }.count
         print(failures == 0 ? "toolbar-contrast-selftest: PASS" : "toolbar-contrast-selftest: FAIL")
         return failures == 0 ? 0 : 1
+    }
+
+    /// 背景页的感知亮度（0–255），用来选边界判据的档位
+    private static func backdropLuminance(_ color: NSColor) -> Double {
+        let c = color.usingColorSpace(.deviceRGB) ?? color
+        return ToolbarTone.luminance(red: Double(c.redComponent) * 255,
+                                     green: Double(c.greenComponent) * 255,
+                                     blue: Double(c.blueComponent) * 255)
     }
 
     // MARK: - 抓图
