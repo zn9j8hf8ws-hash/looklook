@@ -494,6 +494,12 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             self?.update { $0.toolbar.iconSize = value }
         }))
 
+        append(row("玻璃强度", "越高越实、越低越透。默认 50 是当前外观；拖动立即生效，下次截图也保持。",
+                   control: slider(value: settings.toolbar.glassIntensity * 100, range: 0...100,
+                                   format: "%.0f") { [weak self] value in
+            self?.update { $0.toolbar.glassIntensity = value / 100 }
+        }))
+
         append(note("同一张截图内，各工具的参数各自记忆；新截图从这里的默认值重新开始。截图里临时调过的颜色、粗细和样式不会写回设置。"))
     }
 
@@ -660,6 +666,9 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         append(permissionRow("麦克风", granted: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
                              detail: "只在开启麦克风录制时用得到。",
                              action: #selector(openMicrophoneSettings)))
+        append(permissionRow("输入监控", granted: PermissionManager.hasInputMonitoringPermission,
+                             detail: "长截图靠它读滚轮，判断页面滚了多少。不给也能拼，只是退化成纯图像判定，周期性页面更容易拒判。",
+                             action: #selector(openInputMonitoringSettings)))
 
         let test = NSButton(title: "开始 5 秒检测", target: self, action: #selector(startHotkeyProbe))
         test.bezelStyle = .rounded
@@ -919,6 +928,10 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    @objc private func openInputMonitoringSettings() {
+        PermissionManager.openInputMonitoringSettings()
     }
 
     @objc private func openMicrophoneSettings() {

@@ -78,7 +78,7 @@ final class SettingsMigrationTests: XCTestCase {
         let store = SettingsStore(fileURL: url)
         let s = store.settings
 
-        XCTAssertEqual(s.schemaVersion, 6, "版本号要升上来")
+        XCTAssertEqual(s.schemaVersion, SettingsStore.currentSchemaVersion, "版本号要升上来")
         XCTAssertFalse(s.general.showPermissionWarnings, "老值不能丢")
         XCTAssertEqual(s.toolbar.iconSize, 32, accuracy: 0.001)
         XCTAssertEqual(s.capture.dimOpacity, 0.42, accuracy: 0.001)
@@ -93,6 +93,8 @@ final class SettingsMigrationTests: XCTestCase {
         XCTAssertEqual(s.recording.gifFPS, 10)
         XCTAssertEqual(s.recording.gifMaxWidth, 720)
         XCTAssertEqual(s.annotation.arrowPreset, "solidRounded", "默认箭头必须等于改版前外观")
+        // v7 新增：玻璃强度默认停在 0.5（= 旧外观）
+        XCTAssertEqual(s.toolbar.glassIntensity, 0.5, accuracy: 0.001)
         XCTAssertEqual(s.annotation.penStyle, "standard")
         XCTAssertEqual(s.annotation.penWidth, 5, accuracy: 0.001)
     }

@@ -15,6 +15,23 @@ enum PermissionManager {
         return CGRequestScreenCaptureAccess()
     }
 
+    /// 长截图的滚轮先验靠 CGEventTap 监听滚动，需要「输入监控」授权。
+    /// 不授权不报错，只是收不到事件、退化成纯图像判定。
+    static var hasInputMonitoringPermission: Bool {
+        CGPreflightListenEventAccess()
+    }
+
+    @discardableResult
+    static func requestInputMonitoringPermission() -> Bool {
+        if CGPreflightListenEventAccess() { return true }
+        return CGRequestListenEventAccess()
+    }
+
+    static func openInputMonitoringSettings() {
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
+        NSWorkspace.shared.open(url)
+    }
+
     static func openScreenRecordingSettings() {
         let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
         NSWorkspace.shared.open(url)

@@ -1,5 +1,29 @@
 import AppKit
 
+/// 玻璃浓度换算：强度 0…1，0.5 为默认外观。
+/// 单独抽出来是为了能单测「默认值不变样」，避免调滑杆时把基准审美改掉。
+enum GlassTone {
+    static func glazeAlphas(isDark: Bool, intensity: Double) -> (top: Double, mid: Double, bottom: Double) {
+        let s = max(0, min(1, intensity))
+        if isDark {
+            return (0.03 + 0.14 * s, 0.02 + 0.06 * s, 0.01 + 0.02 * s)
+        }
+        return (0.06 + 0.40 * s, 0.02 + 0.16 * s, 0.01 + 0.06 * s)
+    }
+
+    static func innerShadeAlpha(isDark: Bool, intensity: Double) -> Double {
+        let s = max(0, min(1, intensity))
+        return isDark ? 0.06 + 0.20 * s : 0.01 + 0.08 * s
+    }
+
+    /// 深色外观压在模糊底上的烟熏纱：强度越高越不透明，白图标才立得住
+    static func tintAlpha(isDark: Bool, intensity: Double) -> Double {
+        guard isDark else { return 0 }
+        let s = max(0, min(1, intensity))
+        return 0.26 + 0.40 * s
+    }
+}
+
 /// 「液态玻璃」浮层（macOS 15 没有 Liquid Glass 接口，这里用视觉特效 + 纱层 + 渐变高光模拟）。
 ///
 /// 组成：背后高斯模糊 → 半透明染色纱 → 顶部斜向光泽 → 极细渐变描边；
@@ -22,6 +46,7 @@ final class ToolbarGlassView: NSView {
 
     private let radius: CGFloat
     private let material: NSVisualEffectView.Material
+    private var intensity: Double = SettingsStore.shared.settings.toolbar.glassIntensity
 
     init(frame: NSRect, radius: CGFloat, material: NSVisualEffectView.Material) {
         self.radius = radius
@@ -63,6 +88,20 @@ final class ToolbarGlassView: NSView {
         borderView.autoresizingMask = [.width, .height]
         addSubview(borderView)
 
+        refreshAppearance()
+        NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged),
+                                               name: .looklookSettingsChanged, object: nil)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// 设置里拖动「玻璃强度」：不用重开截图，现有浮层立即跟着变
+    @objc private func settingsChanged() {
+        let next = SettingsStore.shared.settings.toolbar.glassIntensity
+        guard abs(next - intensity) > 0.0005 else { return }
+        intensity = next
         refreshAppearance()
     }
 
@@ -116,18 +155,19 @@ final class ToolbarGlassView: NSView {
 
     private func refreshAppearance() {
         let dark = isDark
-        tintView.layer?.backgroundColor = NSColor.black.withAlphaComponent(dark ? 0.46 : 0).cgColor
+        let tone = GlassTone.glazeAlphas(isDark: dark, intensity: intensity)
+        tintView.layer?.backgroundColor = NSColor.black
+            .withAlphaComponent(GlassTone.tintAlpha(isDark: dark, intensity: intensity)).cgColor
         tintView.isHidden = !(dark && !backdrop.isHidden)
-        // 上 0.32 → 中 0.14 → 下 0.06（深色模式更收敛，保持烟熏的通透）
-        // 材质本身已经带一层纱，光泽再按 0.32 铺就发奶白；这里压到 0.26 起、0.04 收，
-        // 保证顶部有反光、底部还能透出背后的颜色
+        // 顶亮底淡：默认强度（0.5）与改造前完全一致，滑杆只是在这个基准上加减
         glaze.colors = [
-            NSColor.white.withAlphaComponent(dark ? 0.10 : 0.26).cgColor,
-            NSColor.white.withAlphaComponent(dark ? 0.05 : 0.10).cgColor,
-            NSColor.white.withAlphaComponent(dark ? 0.02 : 0.04).cgColor
+            NSColor.white.withAlphaComponent(tone.top).cgColor,
+            NSColor.white.withAlphaComponent(tone.mid).cgColor,
+            NSColor.white.withAlphaComponent(tone.bottom).cgColor
         ]
+        let shade = GlassTone.innerShadeAlpha(isDark: dark, intensity: intensity)
         innerShade.colors = [
-            NSColor.black.withAlphaComponent(dark ? 0.16 : 0.05).cgColor,
+            NSColor.black.withAlphaComponent(shade).cgColor,
             NSColor.clear.cgColor,
             NSColor.clear.cgColor
         ]

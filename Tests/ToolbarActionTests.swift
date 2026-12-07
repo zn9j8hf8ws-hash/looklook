@@ -70,6 +70,39 @@ final class ToolbarActionTests: XCTestCase {
         XCTAssertEqual(effects.first?.blendingMode, .behindWindow)
     }
 
+    /// 玻璃强度：默认 0.5 必须等于改造前的固定值，否则一升级外观就变
+    func testGlassToneDefaultsMatchShippedLook() {
+        let light = GlassTone.glazeAlphas(isDark: false, intensity: 0.5)
+        XCTAssertEqual(light.top, 0.26, accuracy: 0.001)
+        XCTAssertEqual(light.mid, 0.10, accuracy: 0.001)
+        XCTAssertEqual(light.bottom, 0.04, accuracy: 0.001)
+        XCTAssertEqual(GlassTone.innerShadeAlpha(isDark: false, intensity: 0.5), 0.05, accuracy: 0.001)
+        XCTAssertEqual(GlassTone.tintAlpha(isDark: false, intensity: 0.5), 0, accuracy: 0.001)
+
+        let dark = GlassTone.glazeAlphas(isDark: true, intensity: 0.5)
+        XCTAssertEqual(dark.top, 0.10, accuracy: 0.001)
+        XCTAssertEqual(dark.mid, 0.05, accuracy: 0.001)
+        XCTAssertEqual(dark.bottom, 0.02, accuracy: 0.001)
+        XCTAssertEqual(GlassTone.innerShadeAlpha(isDark: true, intensity: 0.5), 0.16, accuracy: 0.001)
+        XCTAssertEqual(GlassTone.tintAlpha(isDark: true, intensity: 0.5), 0.46, accuracy: 0.001)
+    }
+
+    /// 强度单调：越大越实，且越界输入被夹住
+    func testGlassToneIsMonotonicAndClamped() {
+        let low = GlassTone.glazeAlphas(isDark: false, intensity: 0)
+        let high = GlassTone.glazeAlphas(isDark: false, intensity: 1)
+        XCTAssertLessThan(low.top, high.top)
+        XCTAssertLessThan(low.mid, high.mid)
+        XCTAssertLessThan(GlassTone.tintAlpha(isDark: true, intensity: 0),
+                          GlassTone.tintAlpha(isDark: true, intensity: 1))
+
+        let over = GlassTone.glazeAlphas(isDark: false, intensity: 3)
+        let one = GlassTone.glazeAlphas(isDark: false, intensity: 1)
+        XCTAssertEqual(over.top, one.top, accuracy: 0.001, "超过 1 要夹到 1")
+        let under = GlassTone.tintAlpha(isDark: true, intensity: -2)
+        XCTAssertEqual(under, GlassTone.tintAlpha(isDark: true, intensity: 0), accuracy: 0.001)
+    }
+
     @MainActor
     func testActiveButtonLeavesFillToSlidingHighlight() {
         // 按钮自己再填一层灰，会和滑动胶囊叠出深一块浅一块

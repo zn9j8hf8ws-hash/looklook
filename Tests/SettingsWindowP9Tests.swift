@@ -43,6 +43,24 @@ final class SettingsWindowP9Tests: XCTestCase {
         XCTAssertEqual(preset.shaft, .solid)
     }
 
+    /// 玻璃强度必须真的出现在标注页；诊断页必须列出四项权限（含输入监控）
+    func testAnnotatePageHasGlassIntensityAndDiagnosticsListInputMonitoring() {
+        let window = SettingsWindow()
+        window.select(page: .annotate)
+        let annotateTexts = textFields(in: window.contentView)
+        XCTAssertTrue(annotateTexts.contains("玻璃强度"), "标注页应有玻璃强度：\(annotateTexts)")
+
+        window.select(page: .diagnostics)
+        let diagTexts = textFields(in: window.contentView)
+        for permission in ["屏幕录制", "辅助功能", "麦克风", "输入监控"] {
+            XCTAssertTrue(diagTexts.contains(permission), "诊断页缺 \(permission)：\(diagTexts)")
+        }
+    }
+
+    private func textFields(in view: NSView?) -> [String] {
+        descendants(of: view).compactMap { ($0 as? NSTextField)?.stringValue }
+    }
+
     private func descendants(of view: NSView?) -> [NSView] {
         guard let view else { return [] }
         return [view] + view.subviews.flatMap { descendants(of: $0) }

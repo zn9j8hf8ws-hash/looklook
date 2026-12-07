@@ -33,6 +33,19 @@ enum SettingsSelfTest {
             } else {
                 failures.append("\(page.title) 页没截成")
             }
+
+            // 页面比窗口高时，默认这张只拍到上半屏；标注页新增了玻璃强度，得整页留一张证据
+            if page == .annotate, window.contentHeightForTesting > window.contentLayoutRect.height + 2 {
+                let saved = window.frame
+                window.setContentSize(NSSize(width: window.contentLayoutRect.width,
+                                             height: window.contentHeightForTesting))
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                let fullName = "settings-\(page.title)-full.png"
+                if let shot = await captureWindow(window, to: dir.appendingPathComponent(fullName)) {
+                    lines.append("  - 整页截图：`\(fullName)`（\(shot.width)×\(shot.height)）")
+                }
+                window.setFrame(saved, display: true)
+            }
         }
 
         // 改一项 → 从磁盘重新读 → 必须还是新值（走的是真实的原子写盘）

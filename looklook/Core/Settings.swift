@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 配置模型（P1 只落当前阶段真正用到的字段；P8 再补全，未用字段不提前造）
 
 struct AppSettings: Codable, Equatable {
-    var schemaVersion: Int = 6
+    var schemaVersion: Int = 7
     var general: GeneralSettings = .init()
     var toolbar: ToolbarSettings = .init()
     var capture: CaptureSettings = .init()
@@ -16,7 +16,7 @@ struct AppSettings: Codable, Equatable {
     /// 老配置文件没有 recording 字段，用 decodeIfPresent 补默认值，避免整份配置被当成损坏
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 6
+        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 7
         general = try container.decodeIfPresent(GeneralSettings.self, forKey: .general) ?? .init()
         toolbar = try container.decodeIfPresent(ToolbarSettings.self, forKey: .toolbar) ?? .init()
         capture = try container.decodeIfPresent(CaptureSettings.self, forKey: .capture) ?? .init()
@@ -105,6 +105,8 @@ struct GeneralSettings: Codable, Equatable {
 struct ToolbarSettings: Codable, Equatable {
     var showSelectionTool: Bool = true
     var iconSize: Double = 28
+    /// 玻璃强度 0…1：0 最透、1 最实。0.5 = 当前外观，滑杆默认停在中间。
+    var glassIntensity: Double = 0.5
     init() {}
 
     /// 老配置文件可能缺字段：逐项 decodeIfPresent，缺的走默认值，别整段当成损坏
@@ -112,6 +114,7 @@ struct ToolbarSettings: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         showSelectionTool = try container.decodeIfPresent(Bool.self, forKey: .showSelectionTool) ?? showSelectionTool
         iconSize = try container.decodeIfPresent(Double.self, forKey: .iconSize) ?? iconSize
+        glassIntensity = try container.decodeIfPresent(Double.self, forKey: .glassIntensity) ?? glassIntensity
     }
 }
 
@@ -183,7 +186,7 @@ final class SettingsStore {
 
     static let shared = SettingsStore()
     /// 当前配置版本；老文件读进来后按版本补齐字段并升到这个值
-    static let currentSchemaVersion = 6
+    static let currentSchemaVersion = 7
 
     private let fileURL: URL
     private let queue = DispatchQueue(label: "com.looklook.settings")
