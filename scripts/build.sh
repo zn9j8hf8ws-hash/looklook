@@ -32,7 +32,8 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   DIRTY="+dirty"
 fi
 
-echo "== 版本：0.4.0 ($COUNT) @${SHA}${DIRTY}  [$CONFIG]"
+VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | tr -dc '0-9.')
+echo "== 版本：${VERSION} ($COUNT) @${SHA}${DIRTY}  [$CONFIG]"
 
 xcodebuild -project looklook.xcodeproj \
            -scheme looklook \

@@ -18,7 +18,7 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.4.2"
+    MARKETING_VERSION: "0.4.3"
     # 构建号由 scripts/build.sh 按提交数注入；Xcode 里直接构建时为 0，表示未打戳
     CURRENT_PROJECT_VERSION: "0"
     CODE_SIGN_STYLE: Automatic
