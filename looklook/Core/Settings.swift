@@ -3,9 +3,11 @@ import Foundation
 // MARK: - 配置模型（P1 只落当前阶段真正用到的字段；P8 再补全，未用字段不提前造）
 
 struct AppSettings: Codable, Equatable {
-    var schemaVersion: Int = 7
+    var schemaVersion: Int = 8
     var general: GeneralSettings = .init()
+    var appearance: AppearanceSettings = .init()
     var toolbar: ToolbarSettings = .init()
+    var menuBar: MenuBarSettings = .init()
     var capture: CaptureSettings = .init()
     var output: OutputSettings = .init()
     var recording: RecordingSettings = .init()
@@ -18,12 +20,53 @@ struct AppSettings: Codable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 7
         general = try container.decodeIfPresent(GeneralSettings.self, forKey: .general) ?? .init()
+        appearance = try container.decodeIfPresent(AppearanceSettings.self, forKey: .appearance) ?? .init()
         toolbar = try container.decodeIfPresent(ToolbarSettings.self, forKey: .toolbar) ?? .init()
+        menuBar = try container.decodeIfPresent(MenuBarSettings.self, forKey: .menuBar) ?? .init()
         capture = try container.decodeIfPresent(CaptureSettings.self, forKey: .capture) ?? .init()
         output = try container.decodeIfPresent(OutputSettings.self, forKey: .output) ?? .init()
         recording = try container.decodeIfPresent(RecordingSettings.self, forKey: .recording) ?? .init()
         annotation = try container.decodeIfPresent(AnnotationDefaults.self, forKey: .annotation) ?? .init()
     }
+}
+
+/// 外观：皮肤、透明与动效。三项「跟随系统 / 始终 / 关闭」的口径一致：
+/// system 读系统辅助功能开关，always 强制开，never 强制关。
+struct AppearanceSettings: Codable, Equatable {
+    /// system / light / dark
+    var theme: String = "system"
+    /// system / always / never
+    var reduceTransparency: String = "system"
+    /// system / always / never
+    var reduceMotion: String = "system"
+    /// 用系统强调色代替内置蓝色（默认关，开了一并影响选区边框与选中态）
+    var followSystemAccent: Bool = false
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        theme = try container.decodeIfPresent(String.self, forKey: .theme) ?? theme
+        reduceTransparency = try container.decodeIfPresent(String.self, forKey: .reduceTransparency) ?? reduceTransparency
+        reduceMotion = try container.decodeIfPresent(String.self, forKey: .reduceMotion) ?? reduceMotion
+        followSystemAccent = try container.decodeIfPresent(Bool.self, forKey: .followSystemAccent) ?? followSystemAccent
+    }
+
+    var effectiveTheme: String { ["system", "light", "dark"].contains(theme) ? theme : "system" }
+    var effectiveReduceTransparency: String { ["system", "always", "never"].contains(reduceTransparency) ? reduceTransparency : "system" }
+    var effectiveReduceMotion: String { ["system", "always", "never"].contains(reduceMotion) ? reduceMotion : "system" }
+}
+
+/// 菜单栏图标：只图标（默认）/ 图标 + 文字；两种都带悬停提示。
+struct MenuBarSettings: Codable, Equatable {
+    var iconStyle: String = "icon"
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        iconStyle = try container.decodeIfPresent(String.self, forKey: .iconStyle) ?? iconStyle
+    }
+
+    var showsTitle: Bool { iconStyle == "iconAndText" }
 }
 
 /// 标注的「全局默认值」：只放画笔和箭头两类，其余工具沿用 `AnnotationStyle.default(for:)`。
@@ -107,6 +150,14 @@ struct ToolbarSettings: Codable, Equatable {
     var iconSize: Double = 28
     /// 玻璃强度 0…1：0 最透、1 最实。0.5 = 当前外观，滑杆默认停在中间。
     var glassIntensity: Double = 0.5
+    /// 工具顺序（`ToolbarAction.rawValue`）。空数组 = 出厂顺序；未知 id 解码时忽略。
+    var order: [String] = []
+    /// 被隐藏的工具（同上）。「更多」不在此列，它永远在。
+    var hidden: [String] = []
+    /// 二级参数条位置：automatic / below / above
+    var styleBarPosition: String = "automatic"
+    /// 鼠标悬停在工具按钮上是否显示名称
+    var showHoverNames: Bool = true
     init() {}
 
     /// 老配置文件可能缺字段：逐项 decodeIfPresent，缺的走默认值，别整段当成损坏
@@ -115,6 +166,14 @@ struct ToolbarSettings: Codable, Equatable {
         showSelectionTool = try container.decodeIfPresent(Bool.self, forKey: .showSelectionTool) ?? showSelectionTool
         iconSize = try container.decodeIfPresent(Double.self, forKey: .iconSize) ?? iconSize
         glassIntensity = try container.decodeIfPresent(Double.self, forKey: .glassIntensity) ?? glassIntensity
+        order = try container.decodeIfPresent([String].self, forKey: .order) ?? order
+        hidden = try container.decodeIfPresent([String].self, forKey: .hidden) ?? hidden
+        styleBarPosition = try container.decodeIfPresent(String.self, forKey: .styleBarPosition) ?? styleBarPosition
+        showHoverNames = try container.decodeIfPresent(Bool.self, forKey: .showHoverNames) ?? showHoverNames
+    }
+
+    var effectiveStyleBarPosition: String {
+        ["automatic", "below", "above"].contains(styleBarPosition) ? styleBarPosition : "automatic"
     }
 }
 
@@ -186,7 +245,7 @@ final class SettingsStore {
 
     static let shared = SettingsStore()
     /// 当前配置版本；老文件读进来后按版本补齐字段并升到这个值
-    static let currentSchemaVersion = 7
+    static let currentSchemaVersion = 8
 
     private let fileURL: URL
     private let queue = DispatchQueue(label: "com.looklook.settings")

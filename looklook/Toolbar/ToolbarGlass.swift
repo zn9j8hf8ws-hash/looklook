@@ -40,6 +40,8 @@ final class ToolbarGlassView: NSView {
     private let tintView = NSView()
     private let glazeView = NSView()
     private let glaze = CAGradientLayer()
+    /// 「减弱透明」时压在玻璃上的实底纱：保留背后的模糊，只加约 30% 的底，不是换成灰块
+    private let veilView = NSView()
     /// 底部内阴影：玻璃是块有厚度的板，底缘要压一点暗，否则在纯白界面上就是一条白带
     private let innerShade = CAGradientLayer()
     private let borderView: ToolbarGlassBorderView
@@ -72,11 +74,12 @@ final class ToolbarGlassView: NSView {
         tintView.isHidden = true
         addSubview(tintView)
 
-        // 中层光泽：顶部最亮，往下收敛到很淡，别铺成一层奶白
+        // 中层光泽：左上受光、右下收敛，和设置窗的 135° 微渐变同一套光照方向。
+        // 竖条上曾经是"顶亮到底淡"，换成对角后整块玻璃才有受光面/背光面，不像一条白带
         glazeView.wantsLayer = true
         glaze.locations = [0, 0.55, 1]
-        glaze.startPoint = CGPoint(x: 0.5, y: 1.0)
-        glaze.endPoint = CGPoint(x: 0.5, y: 0.0)
+        glaze.startPoint = CGPoint(x: 0.0, y: 1.0)
+        glaze.endPoint = CGPoint(x: 1.0, y: 0.0)
         glazeView.layer?.addSublayer(glaze)
         glazeView.layer?.addSublayer(innerShade)
         innerShade.locations = [0, 0.55, 1]
@@ -84,6 +87,10 @@ final class ToolbarGlassView: NSView {
         innerShade.endPoint = CGPoint(x: 0.5, y: 1.0)
         glazeView.isHidden = true      // 没有模糊底时，系统材质本身就是一层纱，不再叠光泽
         addSubview(glazeView)
+
+        veilView.wantsLayer = true
+        veilView.isHidden = true
+        addSubview(veilView)
 
         borderView.autoresizingMask = [.width, .height]
         addSubview(borderView)
@@ -97,10 +104,9 @@ final class ToolbarGlassView: NSView {
         NotificationCenter.default.removeObserver(self)
     }
 
-    /// 设置里拖动「玻璃强度」：不用重开截图，现有浮层立即跟着变
+    /// 设置里拖动「玻璃强度」或改「减弱透明」：不用重开截图，现有浮层立即跟着变
     @objc private func settingsChanged() {
         let next = SettingsStore.shared.settings.toolbar.glassIntensity
-        guard abs(next - intensity) > 0.0005 else { return }
         intensity = next
         refreshAppearance()
     }
@@ -114,6 +120,7 @@ final class ToolbarGlassView: NSView {
         backdrop.frame = bounds
         tintView.frame = bounds
         glazeView.frame = bounds
+        veilView.frame = bounds
         borderView.frame = bounds
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -160,10 +167,14 @@ final class ToolbarGlassView: NSView {
             .withAlphaComponent(GlassTone.tintAlpha(isDark: dark, intensity: intensity)).cgColor
         tintView.isHidden = !(dark && !backdrop.isHidden)
         // 顶亮底淡：默认强度（0.5）与改造前完全一致，滑杆只是在这个基准上加减
+        // 尾部掺一点冷灰（242,245,250）：纯白收到尾巴上会发闷，冷调才有玻璃的"凉感"
+        let sheenEnd = isDark
+            ? NSColor.white
+            : NSColor(srgbRed: 242 / 255, green: 245 / 255, blue: 250 / 255, alpha: 1)
         glaze.colors = [
             NSColor.white.withAlphaComponent(tone.top).cgColor,
             NSColor.white.withAlphaComponent(tone.mid).cgColor,
-            NSColor.white.withAlphaComponent(tone.bottom).cgColor
+            sheenEnd.withAlphaComponent(tone.bottom).cgColor
         ]
         let shade = GlassTone.innerShadeAlpha(isDark: dark, intensity: intensity)
         innerShade.colors = [
@@ -173,6 +184,12 @@ final class ToolbarGlassView: NSView {
         ]
         borderView.isDark = dark
         borderView.needsDisplay = true
+
+        // 减弱透明：只在有真模糊底时加纱；没有底（系统材质）再加就成灰块了
+        let veil = AppearanceRuntime.veilAlpha
+        veilView.isHidden = veil <= 0 || backdrop.isHidden
+        veilView.layer?.backgroundColor = (dark ? NSColor.black : NSColor.white)
+            .withAlphaComponent(veil).cgColor
     }
 }
 
@@ -208,13 +225,16 @@ final class ToolbarGlassBorderView: NSView {
         ctx.clip(using: .evenOdd)
 
         // 顶部亮、底部暗的 1pt 渐变环：不用死灰线，玻璃才有厚度而不是画了个框
-        let bottom = NSColor.white.withAlphaComponent(isDark ? 0.10 : 0.18)
-        let top = NSColor.white.withAlphaComponent(isDark ? 0.45 : 0.65)
+        let bottom = NSColor.white.withAlphaComponent(isDark ? 0.06 : 0.30)
+        let top = NSColor.white.withAlphaComponent(isDark ? 0.28 : 0.95)
         NSGradient(starting: bottom, ending: top)?.draw(in: bounds, angle: 90)
         ctx.restoreGState()
 
-        // 最外侧再压一道极淡的轮廓，浅色背景上才不会糊掉边界
-        (isDark ? NSColor.white.withAlphaComponent(0.12) : NSColor.black.withAlphaComponent(0.10)).setStroke()
+        // 最外侧冷灰发丝线：白底上咬住边界，不靠投影虚化（设置窗 windowOutline 同色）
+        let outline = isDark
+            ? NSColor.black.withAlphaComponent(0.40)
+            : NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.09)
+        outline.setStroke()
         outer.lineWidth = 1
         outer.stroke()
     }

@@ -7,11 +7,12 @@ import SwiftUI
 /// 设置页：左侧分组导航，右侧内容。
 /// 只放真的会生效的项——每个开关在代码里都有消费点，不做摆设。
 enum SettingsPage: Int, CaseIterable {
-    case general, shortcuts, capture, annotate, output, recording, diagnostics
+    case general, appearance, shortcuts, capture, annotate, output, recording, diagnostics
 
     var title: String {
         switch self {
         case .general: return "通用"
+        case .appearance: return "外观"
         case .shortcuts: return "快捷键"
         case .capture: return "截图"
         case .annotate: return "标注"
@@ -23,7 +24,7 @@ enum SettingsPage: Int, CaseIterable {
 
     var group: String {
         switch self {
-        case .general, .shortcuts: return "常用"
+        case .general, .appearance, .shortcuts: return "常用"
         case .capture, .annotate, .output, .recording: return "功能"
         case .diagnostics: return "高级"
         }
@@ -33,6 +34,7 @@ enum SettingsPage: Int, CaseIterable {
     var icon: String {
         switch self {
         case .general: return "gearshape"
+        case .appearance: return "circle.lefthalf.filled"
         case .shortcuts: return "keyboard"
         case .capture: return "viewfinder"
         case .annotate: return "pencil.tip"
@@ -45,9 +47,10 @@ enum SettingsPage: Int, CaseIterable {
     var subtitle: String {
         switch self {
         case .general: return "开机启动、权限提醒和配置文件位置。"
+        case .appearance: return "皮肤、透明与动效，以及工具条上放什么、怎么排。"
         case .shortcuts: return "截图与录制的全局快捷键。改完立即生效。"
         case .capture: return "框选截图时的样子，以及截完之后做什么。"
-        case .annotate: return "画笔和箭头的默认样式，以及截图后那条工具条。"
+        case .annotate: return "画笔和箭头的默认样式。"
         case .output: return "保存格式、命名规则和默认目录。"
         case .recording: return "录制屏幕时的声音、鼠标、帧率和导出参数。"
         case .diagnostics: return "系统权限状态、版本号与快捷键自检。"
@@ -66,6 +69,9 @@ final class SettingsWindowController {
         if window == nil { window = SettingsWindow() }
         window?.select(page: page)
         window?.center()
+        // 整窗玻璃：标题栏也要让出背景，否则顶上会留一条不透明的灰带
+        window?.titlebarAppearsTransparent = true
+        window?.titlebarSeparatorStyle = .none
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -87,20 +93,27 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     private var entries: [Entry] = []
     private let sidebar = NSTableView()
     private let scrollView = NSScrollView()
-    private let content = NSStackView()
+    private let content = SettingsContentStack()
     private var currentPage: SettingsPage = .general
     private var textTargets: [TextFieldTarget] = []
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 720, height: 700),
-                   styleMask: [.titled, .closable, .miniaturizable],
+                   styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
+        // 自检直接开窗、不走 AppDelegate，主题也要在这里落一次，截图才和真机一致
+        AppearanceRuntime.apply()
         // 标题带版本号：装的是哪一版一眼可辨，省得靠"感觉像旧的"判断
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
         title = "looklook 设置 · v\(short) (\(build))"
         isReleasedWhenClosed = false
         collectionBehavior = [.fullScreenAuxiliary]
+        // 整窗毛玻璃：窗口自己不画底，交给背后的 vibrancy；卡片再压半透明亮面
+        isOpaque = false
+        backgroundColor = .clear
+        titlebarAppearsTransparent = true
+        hasShadow = true
         buildSidebarEntries()
         buildLayout()
         select(page: .general)
@@ -143,12 +156,52 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let root = NSView()
         contentView = root
 
+        // 背景从下往上：系统 vibrancy（透出桌面）→ 一层纱（压住花纹）→ 侧栏/内容
+        let backdrop = NSVisualEffectView()
+        backdrop.material = .underWindowBackground
+        backdrop.blendingMode = .behindWindow
+        backdrop.state = .active
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(backdrop)
+
+        // 冷调底板：压住花纹，纯白背景上也不会发灰
+        let base = NSBox()
+        base.boxType = .custom
+        base.borderWidth = 0
+        base.fillColor = Theme.Palette.glassBase
+        base.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(base)
+
+        // 玻璃自身的受光面：左上亮 → 右下暗，脱离背景色彩也有光泽
+        let sheen = GlassSurfaceView()
+        sheen.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(sheen)
+
+        NSLayoutConstraint.activate([
+            backdrop.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            backdrop.topAnchor.constraint(equalTo: root.topAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            base.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            base.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            base.topAnchor.constraint(equalTo: root.topAnchor),
+            base.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            sheen.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sheen.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            sheen.topAnchor.constraint(equalTo: root.topAnchor),
+            sheen.bottomAnchor.constraint(equalTo: root.bottomAnchor)
+        ])
+
         sidebar.dataSource = self
         sidebar.delegate = self
         sidebar.headerView = nil
         sidebar.rowHeight = 30
-        sidebar.selectionHighlightStyle = .regular
-        sidebar.style = .sourceList
+        // 系统在 source-list 表里画的那块胶囊颜色写死、改不了不透明度，
+        // 关掉它，选中态由 SettingsSidebarRowView 自己画
+        sidebar.selectionHighlightStyle = .none
+        // 不能用 .sourceList：那个样式会在行视图之上再盖一块系统胶囊，
+        // 颜色和不透明度都改不了；.plain 下选中态完全由 SettingsSidebarRowView 画
+        sidebar.style = .plain
         sidebar.backgroundColor = .clear
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("page"))
         sidebar.addTableColumn(column)
@@ -157,6 +210,8 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         sidebarScroll.documentView = sidebar
         sidebarScroll.hasVerticalScroller = true
         sidebarScroll.drawsBackground = false
+        sidebarScroll.contentView.drawsBackground = false
+        sidebarScroll.backgroundColor = .clear
         sidebarScroll.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(sidebarScroll)
 
@@ -173,18 +228,23 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         scrollView.documentView = document
         scrollView.hasVerticalScroller = true
         scrollView.drawsBackground = false
+        // NSScrollView 的 clip view 自己还有一层不透明底色，只关 scrollView 不够，
+        // 否则整窗玻璃只有侧栏透、内容区是一块白板
+        scrollView.contentView.drawsBackground = false
+        scrollView.backgroundColor = .clear
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(scrollView)
 
         NSLayoutConstraint.activate([
             sidebarScroll.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
-            sidebarScroll.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            // fullSizeContentView 让玻璃一直铺到标题栏下面；顶部让出红绿灯的高度
+            sidebarScroll.topAnchor.constraint(equalTo: root.topAnchor, constant: 30),
             sidebarScroll.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             sidebarScroll.widthAnchor.constraint(equalToConstant: 160),
 
             scrollView.leadingAnchor.constraint(equalTo: sidebarScroll.trailingAnchor, constant: 4),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+            scrollView.topAnchor.constraint(equalTo: root.topAnchor, constant: 30),
             scrollView.bottomAnchor.constraint(equalTo: root.bottomAnchor),
 
             document.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
@@ -192,6 +252,17 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             content.leadingAnchor.constraint(equalTo: document.leadingAnchor),
             content.trailingAnchor.constraint(equalTo: document.trailingAnchor),
             content.bottomAnchor.constraint(equalTo: document.bottomAnchor)
+        ])
+
+        // 最外圈 1pt 高光压在所有内容之上：玻璃的"厚度"靠这一道
+        let edge = SettingsWindowEdgeView()
+        edge.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(edge)
+        NSLayoutConstraint.activate([
+            edge.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            edge.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            edge.topAnchor.constraint(equalTo: root.topAnchor),
+            edge.bottomAnchor.constraint(equalTo: root.bottomAnchor)
         ])
     }
 
@@ -221,7 +292,8 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             cell.addSubview(label)
             NSLayoutConstraint.activate([
                 label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 10),
-                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor)
+                label.centerYAnchor.constraint(equalTo: cell.centerYAnchor,
+                                               constant: sectionLabelOffset(for: row))
             ])
         case .page(let page):
             label.stringValue = page.title
@@ -245,11 +317,30 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         return cell
     }
 
+    /// `.sourceList` 的分组行是 19pt、前面还留 13pt 的空档；`.plain` 没有这个节奏。
+    /// 为了让整栏和以前逐像素对齐，这里用行高把空档补出来：首组 10+19，其余 13+19。
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        guard case .section = entries[row] else { return 30 }
+        return row == 0 ? 29 : 32
+    }
+
+    /// 首组之上补了 10pt、其余组之上补了 13pt，文字得压回分组行自己的那 19pt 里
+    private func sectionLabelOffset(for row: Int) -> CGFloat {
+        row == 0 ? -5 : -6.5
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let view = SettingsSidebarRowView()
+        view.rowIndex = row
+        return view
+    }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
         let row = sidebar.selectedRow
         guard entries.indices.contains(row), case .page(let page) = entries[row] else { return }
         guard page != currentPage else { return }
         currentPage = page
+        sidebar.enumerateAvailableRowViews { view, _ in view.needsDisplay = true }
         renderPage()
     }
 
@@ -273,6 +364,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
         switch currentPage {
         case .general: buildGeneral(settings)
+        case .appearance: buildAppearance(settings)
         case .shortcuts: buildShortcuts()
         case .capture: buildCapture(settings)
         case .annotate: buildAnnotate(settings)
@@ -311,21 +403,19 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     // MARK: 各页
 
     private func buildGeneral(_ settings: AppSettings) {
-        let login = NSSwitch()
+        let login = GlassSwitch()
         login.state = LoginItem.isEnabled ? .on : .off
         login.target = self
         login.action = #selector(toggleLoginItem(_:))
         append(row("开机时自动启动", "跟着登录项一起起来，不弹 Dock 图标。", control: login))
         append(note("当前状态：\(LoginItem.statusText)"))
 
-        // 只做说明，不做下拉：全项目没有 NSApp.appearance 赋值，主题色是动态 NSColor，
-        // 天然跟随系统。做成只有一项的选择器就是假设置。
-        let appearance = NSTextField(labelWithString: "跟随 macOS 系统")
-        appearance.font = .systemFont(ofSize: 12)
-        appearance.textColor = .secondaryLabelColor
-        append(row("外观", "深色/浅色跟着系统走，覆盖层和设置页用同一套动态配色。", control: appearance))
+        // 外观项已经收进独立「外观」页，这里只留一个入口，不摆两套互相打架的说明
+        let appearanceButton = NSButton(title: "打开外观…", target: self, action: #selector(openAppearancePage))
+        appearanceButton.bezelStyle = .rounded
+        append(row("外观", "主题、透明与动效、工具条顺序都在「外观」页。", control: appearanceButton))
 
-        let warnings = NSSwitch()
+        let warnings = GlassSwitch()
         warnings.state = settings.general.showPermissionWarnings ? .on : .off
         warnings.target = self
         warnings.action = #selector(togglePermissionWarnings(_:))
@@ -359,6 +449,92 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         """
     }
 
+    private func buildAppearance(_ settings: AppSettings) {
+        let a = settings.appearance
+
+        append(sectionLabel("皮肤"))
+        let theme = NSPopUpButton()
+        theme.addItems(withTitles: ["跟随系统", "浅色", "深色"])
+        theme.selectItem(at: ["system", "light", "dark"].firstIndex(of: a.effectiveTheme) ?? 0)
+        theme.target = self
+        theme.action = #selector(changeTheme(_:))
+        append(row("主题", "整个 App 一起变：工具条、截图遮罩、设置页。改完立即生效。", control: theme))
+
+        append(row("工具条通透度", "越高越透，默认 50。只影响工具条和二级参数条，不动设置窗口。",
+                   control: slider(value: (1 - settings.toolbar.glassIntensity) * 100, range: 0...100,
+                                   format: "%.0f") { [weak self] value in
+            self?.update { $0.toolbar.glassIntensity = 1 - value / 100 }
+        }))
+
+        let transparency = NSPopUpButton()
+        transparency.addItems(withTitles: ["跟随系统", "始终开启", "关闭"])
+        transparency.selectItem(at: ["system", "always", "never"].firstIndex(of: a.effectiveReduceTransparency) ?? 0)
+        transparency.target = self
+        transparency.action = #selector(changeReduceTransparency(_:))
+        append(row("减弱透明", "保留背后的模糊，只压一层约 30% 的底——还看得出是玻璃，不是换成灰块。", control: transparency))
+
+        let motion = NSPopUpButton()
+        motion.addItems(withTitles: ["跟随系统", "始终开启", "关闭"])
+        motion.selectItem(at: ["system", "always", "never"].firstIndex(of: a.effectiveReduceMotion) ?? 0)
+        motion.target = self
+        motion.action = #selector(changeReduceMotion(_:))
+        append(row("减弱动态效果", "关掉工具条高亮滑动和面板的滑动进场。", control: motion))
+
+        let accent = GlassSwitch()
+        accent.state = a.followSystemAccent ? .on : .off
+        accent.target = self
+        accent.action = #selector(toggleSystemAccent(_:))
+        append(row("跟随系统强调色", "默认关，用内置蓝色。开了以后选区边框和选中态跟着「系统设置 → 外观」的强调色。", control: accent))
+
+        append(sectionLabel("工具条"))
+        let selection = GlassSwitch()
+        selection.state = settings.toolbar.showSelectionTool ? .on : .off
+        selection.target = self
+        selection.action = #selector(toggleSelectionTool(_:))
+        append(row("显示选择工具", "工具条最左的箭头（选中已有标注）。", control: selection))
+
+        append(row("图标大小", "工具条按钮的点尺寸。", control: slider(value: settings.toolbar.iconSize, range: 22...36,
+                                                                 format: "%.0f pt") { [weak self] value in
+            self?.update { $0.toolbar.iconSize = value }
+        }))
+
+        let hover = GlassSwitch()
+        hover.state = settings.toolbar.showHoverNames ? .on : .off
+        hover.target = self
+        hover.action = #selector(toggleHoverNames(_:))
+        append(row("悬停显示工具名称", "关掉后鼠标停上去不再弹文字气泡。", control: hover))
+
+        let position = NSPopUpButton()
+        position.addItems(withTitles: ["自动（跟选区避让）", "固定下方", "固定上方"])
+        position.selectItem(at: ["automatic", "below", "above"].firstIndex(of: settings.toolbar.effectiveStyleBarPosition) ?? 0)
+        position.target = self
+        position.action = #selector(changeStyleBarPosition(_:))
+        append(row("二级参数条位置", "固定后不再自动翻边；上方/下方放不下时会贴屏幕边，不会跑出屏幕。", control: position))
+
+        let resetOrder = NSButton(title: "恢复默认排列", target: self, action: #selector(resetToolbarOrder))
+        resetOrder.bezelStyle = .rounded
+        append(row("工具顺序与显示", "拖动行换位置，右侧开关控制是否出现在工具条上；至少保留一个。", control: resetOrder))
+
+        let order = ToolbarOrderView(order: settings.toolbar.order, hidden: settings.toolbar.hidden)
+        order.onChange = { [weak self] ids, hidden in
+            self?.update {
+                $0.toolbar.order = ids
+                $0.toolbar.hidden = hidden
+            }
+        }
+        append(order)
+
+        append(note("「⋯ 更多」固定在最右，不能隐藏也不能拖动：美化、文字识别、取色挂在它下面。被隐藏的工具只是不在条上出现，快捷键和双击选区照常工作；隐藏当前正在用的工具时，下次截图会回到「选择」。"))
+
+        append(sectionLabel("菜单栏"))
+        let menuStyle = NSPopUpButton()
+        menuStyle.addItems(withTitles: ["只显示图标", "图标与文字"])
+        menuStyle.selectItem(at: settings.menuBar.showsTitle ? 1 : 0)
+        menuStyle.target = self
+        menuStyle.action = #selector(changeMenuBarStyle(_:))
+        append(row("菜单栏图标", "默认只显示图标；两种样式鼠标停上去都会显示名称。", control: menuStyle))
+    }
+
     private func buildShortcuts() {
         observeShortcutChanges()
         append(row("截图", "框选、标注、贴图都从这里进。", control: shortcutRecorder(.capture)))
@@ -382,7 +558,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     }
 
     private func buildCapture(_ settings: AppSettings) {
-        let dim = NSSwitch()
+        let dim = GlassSwitch()
         dim.state = settings.capture.dimOutsideSelection ? .on : .off
         dim.target = self
         dim.action = #selector(toggleDim(_:))
@@ -393,31 +569,31 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             self?.update { $0.capture.dimOpacity = value }
         }))
 
-        let anchors = NSSwitch()
+        let anchors = GlassSwitch()
         anchors.state = settings.capture.showAnchors ? .on : .off
         anchors.target = self
         anchors.action = #selector(toggleAnchors(_:))
         append(row("选区四角角标", "拖边和拖角时的着力点。", control: anchors))
 
-        let size = NSSwitch()
+        let size = GlassSwitch()
         size.state = settings.capture.showSizeHint ? .on : .off
         size.target = self
         size.action = #selector(toggleSizeHint(_:))
         append(row("显示尺寸", "选区旁边实时显示宽×高（点）。", control: size))
 
-        let window = NSSwitch()
+        let window = GlassSwitch()
         window.state = settings.capture.autoDetectWindow ? .on : .off
         window.target = self
         window.action = #selector(toggleAutoWindow(_:))
         append(row("自动识别窗口", "鼠标靠近窗口时按窗口边缘吸附。", control: window))
 
-        let cursor = NSSwitch()
+        let cursor = GlassSwitch()
         cursor.state = settings.capture.captureMouseCursor ? .on : .off
         cursor.target = self
         cursor.action = #selector(toggleCaptureCursor(_:))
         append(row("把鼠标指针也截进去", "默认不截，避免截图里多一个箭头。", control: cursor))
 
-        let sound = NSSwitch()
+        let sound = GlassSwitch()
         sound.state = settings.capture.playSoundOnCopy ? .on : .off
         sound.target = self
         sound.action = #selector(toggleCopySound(_:))
@@ -434,7 +610,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
         // 只在「复制」「贴图」下有意义：保存本身就是存盘，不用再存一份
         if ["copy", "pin"].contains(settings.capture.effectiveAfterCaptureAction) {
-            let alongside = NSSwitch()
+            let alongside = GlassSwitch()
             alongside.state = settings.capture.saveCopyAlongside ? .on : .off
             alongside.target = self
             alongside.action = #selector(toggleSaveAlongside(_:))
@@ -482,25 +658,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             self?.refreshAnnotationPreviews()
         }))
 
-        append(sectionLabel("工具条"))
-        let selection = NSSwitch()
-        selection.state = settings.toolbar.showSelectionTool ? .on : .off
-        selection.target = self
-        selection.action = #selector(toggleSelectionTool(_:))
-        append(row("显示选择工具", "工具条上的箭头（选中已有标注）。", control: selection))
-
-        append(row("图标大小", "工具条按钮的点尺寸。", control: slider(value: settings.toolbar.iconSize, range: 22...36,
-                                                                 format: "%.0f pt") { [weak self] value in
-            self?.update { $0.toolbar.iconSize = value }
-        }))
-
-        append(row("玻璃强度", "越高越实、越低越透。默认 50 是当前外观；拖动立即生效，下次截图也保持。",
-                   control: slider(value: settings.toolbar.glassIntensity * 100, range: 0...100,
-                                   format: "%.0f") { [weak self] value in
-            self?.update { $0.toolbar.glassIntensity = value / 100 }
-        }))
-
-        append(note("同一张截图内，各工具的参数各自记忆；新截图从这里的默认值重新开始。截图里临时调过的颜色、粗细和样式不会写回设置。"))
+        append(note("同一张截图内，各工具的参数各自记忆；新截图从这里的默认值重新开始。截图里临时调过的颜色、粗细和样式不会写回设置。工具条长什么样，去「外观」页调。"))
     }
 
     private func penSample(_ a: AnnotationDefaults) -> AnnotationStyle {
@@ -600,25 +758,25 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         fps.action = #selector(changeFrameRate(_:))
         append(row("帧率", "15 帧快速动作会顿，60 帧文件大约翻倍。改完下次录制生效。", control: fps))
 
-        let system = NSSwitch()
+        let system = GlassSwitch()
         system.state = settings.recording.systemAudio ? .on : .off
         system.target = self
         system.action = #selector(toggleSystemAudio(_:))
         append(row("录制系统声音", "录讲解、视频声需要它。", control: system))
 
-        let mic = NSSwitch()
+        let mic = GlassSwitch()
         mic.state = settings.recording.microphone ? .on : .off
         mic.target = self
         mic.action = #selector(toggleMicrophone(_:))
         append(row("录制麦克风", "和系统声音一起开会叠成回声，一般二选一。", control: mic))
 
-        let cursor = NSSwitch()
+        let cursor = GlassSwitch()
         cursor.state = settings.recording.showCursor ? .on : .off
         cursor.target = self
         cursor.action = #selector(toggleRecordCursor(_:))
         append(row("显示鼠标指针", "演示操作时建议开。", control: cursor))
 
-        let click = NSSwitch()
+        let click = GlassSwitch()
         click.state = settings.recording.clickHighlight ? .on : .off
         click.target = self
         click.action = #selector(toggleClickHighlight(_:))
@@ -693,7 +851,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
     // MARK: 动作
 
-    @objc private func toggleLoginItem(_ sender: NSSwitch) {
+    @objc private func toggleLoginItem(_ sender: GlassSwitch) {
         let wanted = sender.state == .on
         if let error = LoginItem.set(wanted) {
             sender.state = wanted ? .off : .on
@@ -707,21 +865,66 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         update { $0.general.launchAtLogin = wanted }
     }
 
-    @objc private func togglePermissionWarnings(_ sender: NSSwitch) {
+    @objc private func togglePermissionWarnings(_ sender: GlassSwitch) {
         update { $0.general.showPermissionWarnings = sender.state == .on }
     }
 
-    @objc private func toggleDim(_ sender: NSSwitch) { update { $0.capture.dimOutsideSelection = sender.state == .on } }
-    @objc private func toggleAnchors(_ sender: NSSwitch) { update { $0.capture.showAnchors = sender.state == .on } }
-    @objc private func toggleSizeHint(_ sender: NSSwitch) { update { $0.capture.showSizeHint = sender.state == .on } }
-    @objc private func toggleAutoWindow(_ sender: NSSwitch) { update { $0.capture.autoDetectWindow = sender.state == .on } }
-    @objc private func toggleCaptureCursor(_ sender: NSSwitch) { update { $0.capture.captureMouseCursor = sender.state == .on } }
-    @objc private func toggleCopySound(_ sender: NSSwitch) { update { $0.capture.playSoundOnCopy = sender.state == .on } }
-    @objc private func toggleSelectionTool(_ sender: NSSwitch) { update { $0.toolbar.showSelectionTool = sender.state == .on } }
-    @objc private func toggleSystemAudio(_ sender: NSSwitch) { update { $0.recording.systemAudio = sender.state == .on } }
-    @objc private func toggleMicrophone(_ sender: NSSwitch) { update { $0.recording.microphone = sender.state == .on } }
-    @objc private func toggleRecordCursor(_ sender: NSSwitch) { update { $0.recording.showCursor = sender.state == .on } }
-    @objc private func toggleClickHighlight(_ sender: NSSwitch) { update { $0.recording.clickHighlight = sender.state == .on } }
+    @objc private func toggleDim(_ sender: GlassSwitch) { update { $0.capture.dimOutsideSelection = sender.state == .on } }
+    @objc private func toggleAnchors(_ sender: GlassSwitch) { update { $0.capture.showAnchors = sender.state == .on } }
+    @objc private func toggleSizeHint(_ sender: GlassSwitch) { update { $0.capture.showSizeHint = sender.state == .on } }
+    @objc private func toggleAutoWindow(_ sender: GlassSwitch) { update { $0.capture.autoDetectWindow = sender.state == .on } }
+    @objc private func toggleCaptureCursor(_ sender: GlassSwitch) { update { $0.capture.captureMouseCursor = sender.state == .on } }
+    @objc private func toggleCopySound(_ sender: GlassSwitch) { update { $0.capture.playSoundOnCopy = sender.state == .on } }
+    @objc private func toggleSelectionTool(_ sender: GlassSwitch) { update { $0.toolbar.showSelectionTool = sender.state == .on } }
+
+    @objc private func changeTheme(_ sender: NSPopUpButton) {
+        let values = ["system", "light", "dark"]
+        let index = min(max(0, sender.indexOfSelectedItem), values.count - 1)
+        update { $0.appearance.theme = values[index] }
+        AppearanceRuntime.apply()
+    }
+
+    @objc private func changeReduceTransparency(_ sender: NSPopUpButton) {
+        let values = ["system", "always", "never"]
+        let index = min(max(0, sender.indexOfSelectedItem), values.count - 1)
+        update { $0.appearance.reduceTransparency = values[index] }
+    }
+
+    @objc private func changeReduceMotion(_ sender: NSPopUpButton) {
+        let values = ["system", "always", "never"]
+        let index = min(max(0, sender.indexOfSelectedItem), values.count - 1)
+        update { $0.appearance.reduceMotion = values[index] }
+    }
+
+    @objc private func toggleSystemAccent(_ sender: GlassSwitch) {
+        update { $0.appearance.followSystemAccent = sender.state == .on }
+    }
+
+    @objc private func toggleHoverNames(_ sender: GlassSwitch) {
+        update { $0.toolbar.showHoverNames = sender.state == .on }
+    }
+
+    @objc private func changeStyleBarPosition(_ sender: NSPopUpButton) {
+        let values = ["automatic", "below", "above"]
+        let index = min(max(0, sender.indexOfSelectedItem), values.count - 1)
+        update { $0.toolbar.styleBarPosition = values[index] }
+    }
+
+    @objc private func changeMenuBarStyle(_ sender: NSPopUpButton) {
+        update { $0.menuBar.iconStyle = sender.indexOfSelectedItem == 1 ? "iconAndText" : "icon" }
+    }
+
+    @objc private func resetToolbarOrder() {
+        update {
+            $0.toolbar.order = []
+            $0.toolbar.hidden = []
+        }
+        renderPage()
+    }
+    @objc private func toggleSystemAudio(_ sender: GlassSwitch) { update { $0.recording.systemAudio = sender.state == .on } }
+    @objc private func toggleMicrophone(_ sender: GlassSwitch) { update { $0.recording.microphone = sender.state == .on } }
+    @objc private func toggleRecordCursor(_ sender: GlassSwitch) { update { $0.recording.showCursor = sender.state == .on } }
+    @objc private func toggleClickHighlight(_ sender: GlassSwitch) { update { $0.recording.clickHighlight = sender.state == .on } }
 
     @objc private func changeFormat(_ sender: NSPopUpButton) {
         update { $0.output.imageFormat = sender.indexOfSelectedItem == 1 ? "jpg" : "png" }
@@ -753,7 +956,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         renderPage()
     }
 
-    @objc private func toggleSaveAlongside(_ sender: NSSwitch) {
+    @objc private func toggleSaveAlongside(_ sender: GlassSwitch) {
         update { $0.capture.saveCopyAlongside = sender.state == .on }
     }
 
@@ -801,6 +1004,13 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         case .general:
             LoginItem.set(false)
             update { $0.general = GeneralSettings() }
+        case .appearance:
+            update {
+                $0.appearance = AppearanceSettings()
+                $0.toolbar = ToolbarSettings()
+                $0.menuBar = MenuBarSettings()
+            }
+            AppearanceRuntime.apply()
         case .shortcuts:
             KeyboardShortcuts.reset(.capture, .record)
         case .capture:
@@ -808,7 +1018,6 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         case .annotate:
             update {
                 $0.annotation = AnnotationDefaults()
-                $0.toolbar = ToolbarSettings()
             }
         case .output:
             update { $0.output = OutputSettings() }
@@ -918,6 +1127,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     }
 
     @objc private func openDiagnostics() { select(page: .diagnostics) }
+    @objc private func openAppearancePage() { select(page: .appearance) }
 
     private var probeLabel: NSTextField?
     private var probeMonitor: Any?
@@ -1046,8 +1256,8 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
     private func slider(value: Double, range: ClosedRange<Double>, format: String,
                         onChange: @escaping (Double) -> Void) -> NSView {
-        let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound,
-                              target: nil, action: nil)
+        let slider = GlassSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound,
+                                 target: nil, action: nil)
         // 滑杆允许被压缩：行里还有 224pt 说明和数值标签，宽度钉死会把窗口顶宽
         let sliderWidth = slider.widthAnchor.constraint(equalToConstant: 150)
         sliderWidth.priority = .defaultHigh
@@ -1196,6 +1406,8 @@ final class SettingsCardView: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
+        // 双层投影由外层 SettingsContentStack 统一画：卡片自己 draw 里的 NSShadow 会被
+        // view 边界裁掉，CALayer 又只能挂一层影
         stack.orientation = .vertical
         stack.alignment = .width
         stack.spacing = 0
@@ -1236,13 +1448,62 @@ final class SettingsCardView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25),
                                 xRadius: Theme.Radius.panel, yRadius: Theme.Radius.panel)
-        Theme.Palette.elevated.setFill()
+        Theme.Palette.cardFill.setFill()
         path.fill()
-        Theme.Palette.border.setStroke()
-        path.lineWidth = 1
+        // 0.5pt 亮边：白底上靠它把卡片边咬出来
+        Theme.Palette.cardEdge.setStroke()
+        path.lineWidth = 0.5
         path.stroke()
+    }
+}
+
+/// 设置页的内容栈：在卡片底下统一画两层投影。
+///
+/// 影必须画在卡片「下面」，而卡片自己是半透明面，NSShadow 又会被子视图边界裁掉，
+/// 所以放到父栈的 draw 里，并且把卡片内部挖空——只让影落在卡片外圈。
+final class SettingsContentStack: NSStackView {
+
+    override func layout() {
+        super.layout()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        for card in arrangedSubviews.compactMap({ $0 as? SettingsCardView }) {
+            let rect = card.convert(card.bounds, to: self)
+            guard rect.insetBy(dx: -30, dy: -30).intersects(dirtyRect) else { continue }
+            drawShadow(around: rect)
+        }
+    }
+
+    private func drawShadow(around rect: NSRect) {
+        let path = NSBezierPath(roundedRect: rect, xRadius: Theme.Radius.panel, yRadius: Theme.Radius.panel)
+
+        NSGraphicsContext.saveGraphicsState()
+        // 挖掉卡片内部：影只留在外侧，卡片自己的半透明面才不会被二次压暗
+        let clip = NSBezierPath(rect: bounds)
+        clip.windingRule = .evenOdd
+        clip.append(path)
+        clip.addClip()
+
+        drawPass(path, color: Theme.Palette.cardShadowTight, offset: 1, blur: 3)
+        drawPass(path, color: Theme.Palette.cardShadowWide, offset: 8, blur: 22)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func drawPass(_ path: NSBezierPath, color: NSColor, offset: CGFloat, blur: CGFloat) {
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = color
+        shadow.shadowBlurRadius = blur
+        shadow.shadowOffset = NSSize(width: 0, height: -offset)
+        shadow.set()
+        // 填充只用来投影，内部已被裁掉，颜色不参与显示
+        NSColor.white.setFill()
+        path.fill()
+        NSGraphicsContext.restoreGraphicsState()
     }
 }
 
@@ -1254,9 +1515,400 @@ final class SeparatorLine: NSView {
     }
 }
 
+// MARK: - 液态控件
+
+/// 设置页的滑杆：轨道 4pt 不变，已填充改成半透明高亮，圆柄加 1pt 白圈和一点扩散影。
+/// 只重画，不接管交互——NSSlider 自己的拖拽/键盘逻辑原样保留。
+final class GlassSlider: NSSlider {
+
+    private let railHeight: CGFloat = 4
+    /// 系统默认圆柄 18pt，这里保持一致，只换材质
+    private let knobDiameter: CGFloat = 18
+
+    override func draw(_ dirtyRect: NSRect) {
+        let knob = min(knobDiameter, bounds.height)
+        let y = bounds.midY
+        let rail = NSRect(x: knob / 2, y: y - railHeight / 2,
+                          width: max(bounds.width - knob, railHeight), height: railHeight)
+
+        Theme.Palette.sliderRail.setFill()
+        NSBezierPath(roundedRect: rail, xRadius: railHeight / 2, yRadius: railHeight / 2).fill()
+
+        let span = max(maxValue - minValue, 0.0001)
+        let progress = CGFloat(min(max((doubleValue - minValue) / span, 0), 1))
+        let filledWidth = rail.width * progress
+        if filledWidth > 0.5 {
+            let filled = NSRect(x: rail.minX, y: rail.minY,
+                                width: max(filledWidth, railHeight), height: railHeight)
+            Theme.Palette.sliderRailFilled.setFill()
+            NSBezierPath(roundedRect: filled, xRadius: railHeight / 2, yRadius: railHeight / 2).fill()
+        }
+
+        let knobRect = NSRect(x: rail.minX + filledWidth - knob / 2, y: y - knob / 2,
+                              width: knob, height: knob)
+
+        // 影只铺在圆柄外侧，别把圆柄画成实心块
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.16)
+        shadow.shadowBlurRadius = 4
+        shadow.shadowOffset = NSSize(width: 0, height: -1)
+        shadow.set()
+        NSColor.white.setFill()
+        NSBezierPath(ovalIn: knobRect).fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let ring = NSBezierPath(ovalIn: knobRect.insetBy(dx: 0.5, dy: 0.5))
+        NSColor.white.withAlphaComponent(0.85).setStroke()
+        ring.lineWidth = 1
+        ring.stroke()
+    }
+}
+
+/// 设置页的开关：轨道半透明强调色 + 1pt 内高光，圆点纯白带 1pt 轻影。
+///
+/// 不复用 `NSSwitch`：系统开关的底在非 key window 下会自己变灰、还带一圈聚焦环，
+/// 从外面盖图层压不住。这里整块自绘，点击只需翻转 state 再发一次 action。
+class GlassSwitch: NSControl {
+
+    var state: NSControl.StateValue = .off {
+        didSet { refresh(animated: true) }
+    }
+
+    private let track = CALayer()
+    private let knob = CALayer()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        track.masksToBounds = true
+        layer?.addSublayer(track)
+        knob.shadowColor = NSColor.black.cgColor
+        knob.shadowOpacity = 0.12
+        knob.shadowRadius = 1
+        knob.shadowOffset = CGSize(width: 0, height: -0.5)
+        layer?.addSublayer(knob)
+        refresh(animated: false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override var intrinsicContentSize: NSSize {
+        // 和系统开关同档位，列表里的 .mini 才不会突然变胖
+        switch controlSize {
+        case .mini: return NSSize(width: 32, height: 18)
+        case .small: return NSSize(width: 34, height: 20)
+        default: return NSSize(width: 38, height: 22)
+        }
+    }
+    override var acceptsFirstResponder: Bool { true }
+
+    override func layout() {
+        super.layout()
+        refresh(animated: false)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refresh(animated: false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        state = state == .on ? .off : .on
+        sendAction(action, to: target)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // 空格切换，和系统开关的手感对齐
+        guard event.charactersIgnoringModifiers == " " else { return super.keyDown(with: event) }
+        state = state == .on ? .off : .on
+        sendAction(action, to: target)
+    }
+
+    private func refresh(animated: Bool) {
+        guard let host = layer, bounds.width > 2, bounds.height > 2 else { return }
+        let height = bounds.height - 2
+        let trackRect = CGRect(x: 0, y: 1, width: bounds.width, height: height)
+        let knobDiameter = height - 4
+        let isOn = state == .on
+        let knobX = isOn ? bounds.width - knobDiameter - 2 : 2
+
+        var trackColor = NSColor.clear
+        var rim = NSColor.clear
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            trackColor = isOn ? Theme.Palette.switchTrackOn : Theme.Palette.switchTrackOff
+            rim = isOn ? Theme.Palette.switchRim : .clear
+        }
+
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(animated ? 0.16 : 0)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        track.frame = trackRect
+        track.cornerRadius = height / 2
+        track.backgroundColor = trackColor.cgColor
+        track.borderWidth = isOn ? 1 : 0
+        track.borderColor = rim.cgColor
+        knob.frame = CGRect(x: knobX, y: (bounds.height - knobDiameter) / 2,
+                            width: knobDiameter, height: knobDiameter)
+        knob.cornerRadius = knobDiameter / 2
+        knob.backgroundColor = NSColor.white.cgColor
+        CATransaction.commit()
+        _ = host
+    }
+
+    override func accessibilityValue() -> Any? { state == .on ? 1 : 0 }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .checkBox }
+}
+
+/// 窗口的玻璃面：左上 → 右下的微渐变，玻璃自带受光/背光，不靠背景给色
+final class GlassSurfaceView: NSView {
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let gradient = NSGradient(starting: Theme.Palette.glassTop,
+                                        ending: Theme.Palette.glassBottom) else { return }
+        gradient.draw(in: bounds, angle: -45)
+    }
+}
+
+/// 窗口边缘的双层描边：
+/// 外圈 0.5pt 冷灰发丝线（白底上把边界咬住），内圈 1pt 垂直渐变高光（模拟曲面折射）。
+/// 都按窗口圆角走，否则方角会从圆角玻璃外壳里露出来。
+final class SettingsWindowEdgeView: NSView {
+
+    private let radius: CGFloat = 10
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // 外轮廓：贴最外沿，0.5pt
+        let outlineWidth: CGFloat = 0.5
+        let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: outlineWidth / 2, dy: outlineWidth / 2),
+                                   xRadius: radius, yRadius: radius)
+        Theme.Palette.windowOutline.setStroke()
+        outline.lineWidth = outlineWidth
+        outline.stroke()
+
+        // 内高光：从外框内侧起 1pt，垂直渐变
+        let inset = outlineWidth
+        let highlightWidth: CGFloat = 1
+        let outer = NSBezierPath(roundedRect: bounds.insetBy(dx: inset, dy: inset),
+                                 xRadius: radius - inset, yRadius: radius - inset)
+        let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: inset + highlightWidth,
+                                                            dy: inset + highlightWidth),
+                                 xRadius: radius - inset - highlightWidth,
+                                 yRadius: radius - inset - highlightWidth)
+        let ring = NSBezierPath()
+        ring.windingRule = .evenOdd
+        ring.append(outer)
+        ring.append(inner)
+
+        NSGraphicsContext.saveGraphicsState()
+        ring.addClip()
+        NSGradient(starting: Theme.Palette.windowInnerTop,
+                   ending: Theme.Palette.windowInnerBottom)?.draw(in: bounds, angle: -90)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
+/// 侧栏选中底托：只调低不透明度，位置和圆角沿用系统那一块
+final class SettingsSidebarRowView: NSTableRowView {
+
+    /// 行号由 `rowViewForRow` 注入：`.plain` 表里 `isSelected` 也不一定及时刷新，
+    /// 选中态一律拿 `selectedRow` 现场比对，避免底托跟不上点选。
+    var rowIndex: Int = -1
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let table = superview as? NSTableView, table.selectedRow == rowIndex else { return }
+        let rect = bounds.insetBy(dx: 10, dy: 0)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+        Theme.Palette.sidebarSelectionFill.setFill()
+        path.fill()
+        Theme.Palette.sidebarSelectionBorder.setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+    }
+}
+
 /// 顶部对齐的容器：设置页内容永远从顶端往下排
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
+}
+
+// MARK: - 工具条顺序/显隐编辑
+
+/// 外观页里的工具列表：按住行拖动换位置，右侧开关控制显隐。
+/// 用 NSTableView 而不是一堆堆叠行，是因为拖拽重排是它自带的能力，不用手写命中判定。
+final class ToolbarOrderView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+
+    private let table = NSTableView()
+    private let scroll = NSScrollView()
+    private var ids: [String] = []
+    private var hiddenIDs: Set<String> = []
+    var onChange: (([String], [String]) -> Void)?
+
+    private let rowHeight: CGFloat = 30
+
+    init(order: [String], hidden: [String]) {
+        super.init(frame: .zero)
+        self.ids = ToolbarOrder.normalizedOrder(order)
+        self.hiddenIDs = Set(hidden)
+        translatesAutoresizingMaskIntoConstraints = false
+
+        table.dataSource = self
+        table.delegate = self
+        table.headerView = nil
+        table.rowHeight = rowHeight
+        table.intercellSpacing = .zero
+        table.backgroundColor = .clear
+        table.selectionHighlightStyle = .none
+        table.style = .plain
+        table.registerForDraggedTypes([.string])
+        table.setDraggingSourceOperationMask(.move, forLocal: true)
+        table.draggingDestinationFeedbackStyle = .gap
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("tool"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+
+        scroll.documentView = table
+        scroll.hasVerticalScroller = false
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+
+        // 和上面的设置卡片同一张脸：半透明亮面 + 发丝边，列表才不会像浮在页面上
+        let box = NSBox()
+        box.boxType = .custom
+        box.cornerRadius = Theme.Radius.panel
+        box.borderWidth = 1
+        box.borderColor = Theme.Palette.border
+        box.fillColor = Theme.Palette.cardFill
+        box.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(box)
+        addSubview(scroll)
+        NSLayoutConstraint.activate([
+            box.leadingAnchor.constraint(equalTo: leadingAnchor),
+            box.trailingAnchor.constraint(equalTo: trailingAnchor),
+            box.topAnchor.constraint(equalTo: topAnchor),
+            box.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            scroll.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: CGFloat(ids.count) * rowHeight + 18)
+    }
+
+    // MARK: 数据
+
+    func numberOfRows(in tableView: NSTableView) -> Int { ids.count }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard ids.indices.contains(row), let action = ToolbarAction(rawValue: ids[row]) else { return nil }
+        let cell = NSTableCellView()
+
+        let handle = NSImageView()
+        handle.image = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .regular))
+        handle.contentTintColor = .tertiaryLabelColor
+        handle.translatesAutoresizingMaskIntoConstraints = false
+
+        let icon = NSImageView()
+        icon.image = NSImage(systemSymbolName: action.symbolName, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 12, weight: .regular))
+        icon.contentTintColor = .secondaryLabelColor
+        icon.translatesAutoresizingMaskIntoConstraints = false
+
+        let label = NSTextField(labelWithString: action.accessibilityLabel)
+        label.font = Theme.Typography.body
+        label.translatesAutoresizingMaskIntoConstraints = false
+
+        let toggle = ToolbarOrderSwitch()
+        toggle.toolID = action.rawValue
+        toggle.state = hiddenIDs.contains(action.rawValue) ? .off : .on
+        toggle.controlSize = .mini
+        toggle.target = self
+        toggle.action = #selector(toggleVisibility(_:))
+        toggle.setAccessibilityLabel("在工具条上显示\(action.accessibilityLabel)")
+        toggle.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.addSubview(handle)
+        cell.addSubview(icon)
+        cell.addSubview(label)
+        cell.addSubview(toggle)
+        NSLayoutConstraint.activate([
+            handle.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            handle.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            handle.widthAnchor.constraint(equalToConstant: 14),
+            icon.leadingAnchor.constraint(equalTo: handle.trailingAnchor, constant: 8),
+            icon.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 18),
+            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            toggle.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            toggle.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: toggle.leadingAnchor, constant: -8)
+        ])
+        return cell
+    }
+
+    // MARK: 拖拽
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard ids.indices.contains(row) else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(ids[row], forType: .string)
+        return item
+    }
+
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo,
+                   proposedRow row: Int, proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        guard dropOperation == .above else { return [] }
+        return .move
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo,
+                   row: Int, dropOperation: NSTableView.DropOperation) -> Bool {
+        guard let id = info.draggingPasteboard.string(forType: .string),
+              let from = ids.firstIndex(of: id) else { return false }
+        let target = row > from ? row - 1 : row
+        ids = ToolbarOrder.move(order: ids, from: from, to: target)
+        table.reloadData()
+        onChange?(ids, ids.filter { hiddenIDs.contains($0) })
+        return true
+    }
+
+    @objc private func toggleVisibility(_ sender: ToolbarOrderSwitch) {
+        guard let id = sender.toolID else { return }
+        if sender.state == .off {
+            // 全隐会让工具条剩一条空玻璃，最后一个可见项不允许关
+            guard hiddenIDs.count + 1 < ids.count else {
+                sender.state = .on
+                NSSound.beep()
+                return
+            }
+            hiddenIDs.insert(id)
+        } else {
+            hiddenIDs.remove(id)
+        }
+        onChange?(ids, ids.filter { hiddenIDs.contains($0) })
+    }
+}
+
+private final class ToolbarOrderSwitch: GlassSwitch {
+    var toolID: String?
 }
 
 // MARK: - 控件回调载体

@@ -95,6 +95,14 @@ final class SettingsMigrationTests: XCTestCase {
         XCTAssertEqual(s.annotation.arrowPreset, "solidRounded", "默认箭头必须等于改版前外观")
         // v7 新增：玻璃强度默认停在 0.5（= 旧外观）
         XCTAssertEqual(s.toolbar.glassIntensity, 0.5, accuracy: 0.001)
+        // v8 新增：外观 / 工具条布局 / 菜单栏，全部走默认
+        XCTAssertEqual(s.appearance.effectiveTheme, "system")
+        XCTAssertEqual(s.appearance.effectiveReduceTransparency, "system")
+        XCTAssertEqual(s.toolbar.order, [])
+        XCTAssertEqual(s.toolbar.hidden, [])
+        XCTAssertEqual(s.toolbar.effectiveStyleBarPosition, "automatic")
+        XCTAssertTrue(s.toolbar.showHoverNames)
+        XCTAssertEqual(s.menuBar.iconStyle, "icon")
         XCTAssertEqual(s.annotation.penStyle, "standard")
         XCTAssertEqual(s.annotation.penWidth, 5, accuracy: 0.001)
     }

@@ -86,6 +86,28 @@ final class ToolbarLayoutTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(above.y, aboveToolbar.maxY)         // 压在工具条上方
     }
 
+    /// 用户固定「二级条在上方」：即使下方空间够，工具条也必须去上方
+    func testFixedAboveNeverFlipsBackBelow() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let selection = CGRect(x: 600, y: 300, width: 200, height: 100)
+        let frame = ToolbarLayout.frame(selection: selection, size: CGSize(width: 420, height: 34),
+                                        screens: [screen], preferred: .above)
+        XCTAssertLessThanOrEqual(frame.maxY, selection.minY - ToolbarLayout.gap + 0.001)
+    }
+
+    /// 固定「下方」：即使给二级条预留的高度不够，也不像自动模式那样翻上去
+    func testFixedBelowDoesNotFlipEvenWhenTight() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let selection = CGRect(x: 600, y: 500, width: 200, height: 60)
+        let size = CGSize(width: 420, height: 34)
+        let automatic = ToolbarLayout.frame(selection: selection, size: size, screens: [screen],
+                                            reserveBelow: 400)
+        let fixed = ToolbarLayout.frame(selection: selection, size: size, screens: [screen],
+                                        reserveBelow: 400, preferred: .below)
+        XCTAssertLessThan(automatic.minY, selection.minY, "自动模式应翻到上方")
+        XCTAssertEqual(fixed.minY, selection.maxY + ToolbarLayout.gap, accuracy: 0.001)
+    }
+
     func testToolbarSizeCountsSeparatorsOnce() {
         let actions = ToolbarAction.defaultActions
         let computed = CaptureToolbarPanel.size(for: actions, iconSize: 28)

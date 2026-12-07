@@ -2,12 +2,12 @@
 
 macOS 截图 / 标注 / OCR / 长截图 / 录屏工具。菜单栏常驻、没有主窗口，一个全局快捷键完成「框选 → 标注 → 长截图 / OCR / 录屏 / 贴图 / 保存」。
 
-- 当前版本 **`0.4.0 (150)`**，**254 项单元测试**通过
+- 当前版本 **`0.4.1 (157)`**，**264 项单元测试**通过
 - 纯原生：Swift + AppKit，图像处理 / OCR / 编码全部走系统框架
 - 无网络：源码里没有 `URLSession`，OCR、标注、拼接都在本机完成；翻译只用系统本地语言包
 - 界面材质自绘：macOS 15 没有 Liquid Glass 接口，工具条的「液态玻璃」是自己搭的
 
-下载在 [Releases](https://github.com/zn9j8hf8ws-hash/looklook/releases)，版本变化见 [CHANGELOG.md](CHANGELOG.md)，当日改动见 [docs/DAILY_2026-12-06.md](docs/DAILY_2026-12-06.md)。
+下载在 [Releases](https://github.com/zn9j8hf8ws-hash/looklook/releases)，版本变化见 [CHANGELOG.md](CHANGELOG.md)，当日改动见 [docs/DAILY_2026-12-07.md](docs/DAILY_2026-12-07.md)。
 
 ---
 
@@ -38,7 +38,8 @@ Release 里提供四种文件：
 | 贴图 | 截图钉屏、缩放透明度、鼠标穿透、多贴图管理 |
 | 美化 | 背景 / 比例 / 留白 / 圆角 / 阴影，导出分享图 |
 | 取色 | 屏幕取色、8× 放大镜、最近使用色 |
-| 工具 | 菜单栏常驻、全局快捷键、七页设置、开机启动 |
+| 工具 | 菜单栏常驻、全局快捷键、八页设置、开机启动 |
+| 外观 | 主题（跟随系统/浅/深）、工具条通透度、减弱透明与动效、强调色、工具顺序与显隐、二级条位置、菜单栏图标样式 |
 
 ---
 
@@ -152,14 +153,15 @@ macOS 15 没有 Liquid Glass 接口，工具条与参数条的玻璃是自绘的
 
 ### 11. 设置
 
-左侧七页，开关点一下就存，文本输入停手 400ms 后存：
+左侧八页，开关点一下就存，文本输入停手 400ms 后存：
 
 | 页 | 内容 |
 |---|---|
 | 通用 | 开机启动、权限提醒 |
+| 外观 | 主题、工具条通透度、减弱透明与动效、强调色；工具顺序与显隐（可拖拽）、图标大小、二级条位置、菜单栏图标样式 |
 | 快捷键 | 截图 / 录屏快捷键录制，撞车校验 |
 | 截图 | 选区外变暗与浓度、吸附、尺寸提示、窗口检测、复制音效、截取指针 |
-| 标注 | 每种工具的默认样式（笔型 / 箭头预设 / 颜色 / 线宽）、工具条图标大小与玻璃强度，真实预览 |
+| 标注 | 每种工具的默认样式（笔型 / 箭头预设 / 颜色 / 线宽），真实预览 |
 | 输出 | PNG / JPEG、JPEG 质量、命名模板（`{date}` `{time}` `{index}` `{app}` `{title}`）、默认保存文件夹 |
 | 录屏 | 系统声音、麦克风、鼠标指针、点击高亮、帧率、GIF 参数 |
 | 权限与诊断 | 四项权限真实状态（屏幕录制 / 辅助功能 / 麦克风 / 输入监控）、快捷键自检 |
@@ -214,6 +216,16 @@ macOS 15 没有 Liquid Glass 接口，工具条与参数条的玻璃是自绘的
 - **录制与识别**：GIF 默认流式编码；OCR 超时取消
 - 构建号从 `131` 走到 `150`，装机验收
 
+### 2026-12-07 — `0.4.1 (157)`，264 项测试
+
+设置窗口从系统默认样子改成和工具条同一族的玻璃，外观项收进新页。
+
+- **外观页（第 8 页）**：主题 / 工具条通透度 / 减弱透明 / 减弱动态效果 / 跟随系统强调色；工具顺序与显隐（10 行拖拽 + 逐项开关）、图标大小、悬停名称、二级条位置（自动 / 固定上 / 固定下）；菜单栏图标只图标 / 图标加文字
+- **整窗玻璃**：`vibrancy → 冷调底板 → 对角受光面 → 侧栏/内容` 四层；侧栏改自绘选中胶囊（`.sourceList` 会压系统胶囊，改不动）、开关改自绘 `GlassSwitch`（系统 `NSSwitch` 非 key window 下自动变灰）
+- **材质**：135° 微渐变 + 外圈冷灰发丝线 + 内圈 1pt 渐变高光 + 双层投影（紧贴 3pt / 悬浮 22pt，由父级栈统一画）
+- **工具条跟进**：光泽改对角受光、内圈高光提亮、外圈改冷灰；`GlassTone` 与滑杆语义不动，默认 50 手感不变
+- **自检**：`LOOKLOOK_GLASS_PLAIN=white|black` 两种底片，专验白网页 / 深色编辑器
+
 ### 2026-12-07 — `0.4.0`（构建号按提交数派生）
 
 - **设置补项**：诊断页补「输入监控」权限（长截图滚轮先验依赖它，之前只有截图时的一条 HUD 提示）；标注页补「玻璃强度」滑杆，0–100，默认 50 = 现有外观，拖动立即生效
@@ -258,7 +270,7 @@ xcodebuild -project looklook.xcodeproj -scheme looklook -configuration Debug \
   -derivedDataPath build/DerivedData -destination 'platform=macOS' test
 ```
 
-254 项，覆盖标注渲染、设置迁移、OCR 命中策略、长截图对齐与去重、录屏切片、工具条顺序与玻璃层数等。
+264 项，覆盖标注渲染、设置迁移、OCR 命中策略、长截图对齐与去重、录屏切片、工具条顺序与玻璃层数等。
 
 ## 自检
 
@@ -273,7 +285,8 @@ $APP --selftest-annotate  /tmp/anno          # 标注渲染，预览/导出一�
 $APP --selftest-ui        /tmp/ui            # 工具条与参数条逐工具出图
 $APP --selftest-glass     /tmp/glass         # 液态玻璃压在彩色页/白纸上的效果（浅色 + 深色）
 $APP --selftest-beautify  /tmp/beautify      # 美化工作区
-$APP --selftest-settings  /tmp/settings      # 设置七页渲染 + 配置落盘
+$APP --selftest-settings  /tmp/settings      # 设置八页渲染 + 配置落盘
+LOOKLOOK_GLASS_PLAIN=white $APP --selftest-settings /tmp/w   # 纯白底玻璃证据（black = 纯黑底）
 $APP --selftest-ocr       Tests/Fixtures/ocr /tmp/ocr
 $APP --selftest-scroll    /tmp/scroll        # 长截图拼接
 $APP --selftest-translate "Hello world"      # 系统翻译（需已装语言包）
@@ -299,7 +312,8 @@ project.yml     工程定义（真相源）
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md) 版本变更
-- [docs/DAILY_2026-12-06.md](docs/DAILY_2026-12-06.md) 单日改动汇总
+- [docs/DAILY_2026-12-07.md](docs/DAILY_2026-12-07.md) 单日改动汇总（外观页、整窗玻璃、材质参数）
+- [docs/DAILY_2026-12-06.md](docs/DAILY_2026-12-06.md) 前一日改动汇总
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 使用手册
 - [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 验收标准与本机实测
 - [docs/DECISIONS.md](docs/DECISIONS.md) 技术决策（D-001 起）

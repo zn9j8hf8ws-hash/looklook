@@ -87,6 +87,38 @@ final class ToolbarActionTests: XCTestCase {
         XCTAssertEqual(GlassTone.tintAlpha(isDark: true, intensity: 0.5), 0.46, accuracy: 0.001)
     }
 
+    /// 排序数据与定稿工具条必须一致，否则改顺序就等于偷偷改了默认外观
+    func testDefaultOrderMatchesShippedToolbar() {
+        XCTAssertEqual(ToolbarOrder.defaultInlineIDs, CaptureToolbarPanel.inlineTools.map(\.rawValue))
+        XCTAssertEqual(ToolbarOrder.visibleActions(order: [], hidden: []), CaptureToolbarPanel.inlineTools)
+    }
+
+    func testOrderFillsMissingAndDropsUnknown() {
+        let normalized = ToolbarOrder.normalizedOrder(["save", "pin", "erase-everything", "save"])
+        XCTAssertEqual(Array(normalized.prefix(2)), ["save", "pin"])
+        XCTAssertEqual(normalized.count, ToolbarOrder.defaultInlineIDs.count)
+        XCTAssertEqual(Set(normalized), Set(ToolbarOrder.defaultInlineIDs))
+    }
+
+    func testHiddenToolsAreRemovedButNeverAll() {
+        let visible = ToolbarOrder.visibleActions(order: [], hidden: ["mosaic", "record"])
+        XCTAssertFalse(visible.contains(.mosaic))
+        XCTAssertFalse(visible.contains(.record))
+        XCTAssertEqual(visible.count, 8)
+
+        // 全隐时保底留一个，不能画出一条空玻璃
+        let fallback = ToolbarOrder.visibleActions(order: [], hidden: ToolbarOrder.defaultInlineIDs)
+        XCTAssertEqual(fallback.count, 1)
+        XCTAssertEqual(fallback.first, .rect)
+    }
+
+    func testMoveReordersWithoutLosingItems() {
+        let moved = ToolbarOrder.move(order: [], from: 0, to: 3)
+        XCTAssertEqual(moved[3], "rect")
+        XCTAssertEqual(moved.count, ToolbarOrder.defaultInlineIDs.count)
+        XCTAssertEqual(Set(moved), Set(ToolbarOrder.defaultInlineIDs))
+    }
+
     /// 强度单调：越大越实，且越界输入被夹住
     func testGlassToneIsMonotonicAndClamped() {
         let low = GlassTone.glazeAlphas(isDark: false, intensity: 0)

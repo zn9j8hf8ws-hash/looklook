@@ -41,6 +41,9 @@ final class CaptureToolbarPanel: NSPanel {
     static var groups: [[ToolbarAction]] { [toolGroup, markGroup, actionGroup, resultGroup] }
 
     private let iconSize: CGFloat
+    /// 本次真正画出来的内联工具（顺序由外观设置决定，已过滤隐藏项）
+    private let inlineActions: [ToolbarAction]
+    private let showsSelector: Bool
     private var buttons: [ToolbarAction: ToolbarButton] = [:]
     private let selector = ToolSelectorButton()
     private let stack = NSStackView()
@@ -52,9 +55,11 @@ final class CaptureToolbarPanel: NSPanel {
     /// 通过左侧选择块切换工具（与点图标走同一条分发）
     var onToolSelect: ((ToolbarAction) -> Void)?
 
-    init(actions: [ToolbarAction], iconSize: CGFloat) {
+    init(actions: [ToolbarAction], iconSize: CGFloat, includeSelector: Bool = true) {
         self.iconSize = iconSize
-        let size = Self.size(for: actions, iconSize: iconSize)
+        self.inlineActions = Self.inlineList(from: actions)
+        self.showsSelector = includeSelector
+        let size = Self.size(for: actions, iconSize: iconSize, includeSelector: includeSelector)
         super.init(contentRect: CGRect(origin: .zero, size: size),
                    styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered,
@@ -78,19 +83,45 @@ final class CaptureToolbarPanel: NSPanel {
         CGSize(width: max(30, iconSize + 6), height: Theme.Metrics.toolbarButtonSize.height)
     }
 
-    /// 第一行自然宽度：选择块 + 各组按钮 + 更多 + 每组前后各一条竖线
-    static func size(for actions: [ToolbarAction], iconSize: CGFloat) -> CGSize {
+    /// 只保留会在第一行出现的工具，顺序按传入的来（未知/更多里的动作直接丢掉）
+    static func inlineList(from actions: [ToolbarAction]) -> [ToolbarAction] {
+        let allowed = Set(inlineTools)
+        return actions.filter { allowed.contains($0) }
+    }
+
+    /// 相邻两个工具跨组才画竖线，外加「最右一条」和「选择块后一条」。
+    /// 默认顺序下应恰好是 5 条，和定稿版一致（有测试钉住）。
+    static func separators(for inline: [ToolbarAction], includeSelector: Bool) -> Int {
+        guard !inline.isEmpty else { return includeSelector ? 1 : 0 }
+        var count = includeSelector ? 1 : 0
+        for pair in zip(inline, inline.dropFirst()) where layoutGroup(for: pair.0) != layoutGroup(for: pair.1) {
+            count += 1
+        }
+        return count + 1   // 「更多」前面那条
+    }
+
+    private static func layoutGroup(for action: ToolbarAction) -> Int {
+        if toolGroup.contains(action) { return 0 }
+        if markGroup.contains(action) { return 1 }
+        if actionGroup.contains(action) { return 2 }
+        if resultGroup.contains(action) { return 3 }
+        return 4
+    }
+
+    /// 第一行自然宽度：选择块 + 各组按钮 + 更多 + 竖线
+    static func size(for actions: [ToolbarAction], iconSize: CGFloat, includeSelector: Bool = true) -> CGSize {
+        // 空列表是「按默认工具条算宽度」的旧约定（二级条收起时用来还原第一行）
+        let inline = actions.isEmpty ? inlineTools : inlineList(from: actions)
         let button = buttonSize(for: iconSize).width
-        let selectorWidth = Theme.Metrics.toolSelectorSize.width
+        let selectorWidth = includeSelector ? Theme.Metrics.toolSelectorSize.width : 0
         let moreWidth = Theme.Metrics.toolbarButtonSize.width
         let itemSpacing = Self.itemSpacing
-        // 选择块｜组1｜组2｜组3｜组4｜更多：每两个相邻块之间一条线，共 5 条
-        let separators = CGFloat(groups.count + 1) * separatorWidth
-        let items = selectorWidth + CGFloat(inlineTools.count) * button + moreWidth
-        // 子视图 = 选择块 + 按钮 + 分隔线 + 更多 + 弹性空隙
-        let subviews = 1 + inlineTools.count + groups.count + 1 + 1
-        let gaps = CGFloat(subviews - 1) * itemSpacing
-        let width = padding * 2 + items + separators + gaps
+        let lines = CGFloat(separators(for: inline, includeSelector: includeSelector))
+        let items = selectorWidth + CGFloat(inline.count) * button + moreWidth
+        // 子视图 = 选择块 + 按钮 + 分隔线 + 弹性空隙 + 更多
+        let subviews = (includeSelector ? 1 : 0) + inline.count + Int(lines) + 2
+        let gaps = CGFloat(max(0, subviews - 1)) * itemSpacing
+        let width = padding * 2 + items + lines * separatorWidth + gaps
         return CGSize(width: ceil(width), height: height)
     }
 
@@ -119,16 +150,25 @@ final class CaptureToolbarPanel: NSPanel {
         container.addSubview(highlight)
 
         stack.addArrangedSubview(selector)
+        selector.isHidden = !showsSelector
         selector.target = self
         selector.action = #selector(selectToolTapped)
 
-        for group in Self.groups {
+        // 顺序来自设置：相邻工具跨组才加线，用户把同组工具排在一起就不会出现双线
+        if showsSelector && !inlineActions.isEmpty {
             stack.addArrangedSubview(makeSeparator())
-            for action in group {
-                stack.addArrangedSubview(makeButton(for: action))
-            }
         }
-        stack.addArrangedSubview(makeSeparator())
+        var previous: ToolbarAction?
+        for action in inlineActions {
+            if let previous, Self.layoutGroup(for: previous) != Self.layoutGroup(for: action) {
+                stack.addArrangedSubview(makeSeparator())
+            }
+            stack.addArrangedSubview(makeButton(for: action))
+            previous = action
+        }
+        if showsSelector || !inlineActions.isEmpty {
+            stack.addArrangedSubview(makeSeparator())
+        }
 
         // 弹性空隙：两行要求同宽，宽出来的部分放在最后，让「更多」贴右边
         let spacer = NSView()
@@ -191,7 +231,8 @@ final class CaptureToolbarPanel: NSPanel {
         button.target = self
         button.action = #selector(buttonTapped(_:))
         button.tag = ToolbarAction.allCases.firstIndex(of: action) ?? 0
-        button.toolTip = action.accessibilityLabel
+        // 悬停名称可关：关掉仅去掉气泡，VoiceOver 的名称保留
+        button.toolTip = SettingsStore.shared.settings.toolbar.showHoverNames ? action.accessibilityLabel : nil
         button.setAccessibilityLabel(action.accessibilityLabel)
         button.translatesAutoresizingMaskIntoConstraints = false
 
@@ -313,10 +354,16 @@ final class CaptureToolbarPanel: NSPanel {
     /// 把胶囊移到当前工具下面。返回 false 表示这一轮拿不到有效 frame。
     @discardableResult
     private func positionHighlight(animated: Bool) -> Bool {
+        // 减弱动态效果：直接落位，不做滑动和回弹
+        let animated = animated && !AppearanceRuntime.isReduceMotionOn
         guard let container else { return false }
         var target: NSView?
         if let action = currentToolAction {
-            target = action == .select ? selector : buttons[action]
+            if action == .select {
+                target = showsSelector ? selector : nil
+            } else {
+                target = buttons[action]
+            }
         }
         guard let target, !target.frame.isEmpty else {
             if highlight.alphaValue != 0 {

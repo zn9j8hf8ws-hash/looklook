@@ -1028,15 +1028,19 @@ final class CaptureSession {
 
         var actions: [ToolbarAction] = []
         if settings.toolbar.showSelectionTool { actions.append(.select) }
-        actions.append(contentsOf: ToolbarAction.defaultActions)
-
-        let panel = CaptureToolbarPanel(actions: actions, iconSize: CGFloat(settings.toolbar.iconSize))
+        // 顺序与显隐来自外观设置：紧凑成一条，只保留真正要画的内联工具
+        actions.append(contentsOf: ToolbarOrder.visibleActions(order: settings.toolbar.order,
+                                                              hidden: settings.toolbar.hidden))
+        let panel = CaptureToolbarPanel(actions: actions,
+                                        iconSize: CGFloat(settings.toolbar.iconSize),
+                                        includeSelector: settings.toolbar.showSelectionTool)
         panel.onAction = { [weak self] action in self?.handle(action: action) }
         panel.onToolSelect = { [weak self] action in self?.pickToolFromMenu(action) }
         panel.updateActiveAction(currentTool.toolbarAction)
         let size = panel.frame.size
         let screens = result.displays.map(\.quartzFrame)
-        let quartzFrame = ToolbarLayout.frame(selection: selection, size: size, screens: screens)
+        let quartzFrame = ToolbarLayout.frame(selection: selection, size: size, screens: screens,
+                                              preferred: StyleBarPosition(rawValue: settings.toolbar.effectiveStyleBarPosition) ?? .automatic)
         panel.setFrame(geometry.appKitRect(fromQuartz: quartzFrame), display: true)
         panel.applyBackdrop(ToolbarBackdrop.blurred(from: result, quartzRect: quartzFrame))
         panel.orderFrontRegardless()
@@ -1177,16 +1181,22 @@ final class CaptureSession {
         // 进场：从工具条一侧轻轻滑出 + 渐显，别硬生生"啪"地出现
         let finalFrame = panel.frame
         let towardToolbar: CGFloat = (toolbar?.frame.midY ?? finalFrame.midY) > finalFrame.midY ? 8 : -8
-        var startFrame = finalFrame
-        startFrame.origin.y += towardToolbar
-        panel.setFrame(startFrame, display: false)
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.18
-            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
-            panel.animator().alphaValue = 1
-            panel.animator().setFrame(finalFrame, display: true)
+        if AppearanceRuntime.isReduceMotionOn {
+            panel.alphaValue = 1
+            panel.setFrame(finalFrame, display: true)
+            panel.orderFrontRegardless()
+        } else {
+            var startFrame = finalFrame
+            startFrame.origin.y += towardToolbar
+            panel.setFrame(startFrame, display: false)
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                panel.animator().alphaValue = 1
+                panel.animator().setFrame(finalFrame, display: true)
+            }
         }
         stylePanel = panel
     }
@@ -1199,16 +1209,21 @@ final class CaptureSession {
 
         if let toolbar {
             let screens = result.displays.map(\.quartzFrame)
+            let preferred = StyleBarPosition(rawValue: settings.toolbar.effectiveStyleBarPosition) ?? .automatic
             let quartzFrame = ToolbarLayout.frame(selection: selection,
                                                   size: toolbar.frame.size,
                                                   screens: screens,
-                                                  reserveBelow: StylePanelLayout.gap + size.height)
+                                                  reserveBelow: StylePanelLayout.gap + size.height,
+                                                  preferred: preferred)
             let appKitFrame = geometry.appKitRect(fromQuartz: quartzFrame)
             if appKitFrame != toolbar.frame { toolbar.setFrame(appKitFrame, display: true) }
         }
 
-        // 工具条上沿高于选区下沿 = 它已经被翻到上方，二级条必须跟着上去
-        let side: PanelSide = (toolbar?.frame.maxY ?? 0) > appKitSelection.minY + 1 ? .above : .below
+        // 工具条上沿高于选区下沿 = 它已经被翻到上方，二级条必须跟着上去；
+        // 用户固定了方向时，工具条和二级条一起固定，不再看空间
+        let preferred = StyleBarPosition(rawValue: settings.toolbar.effectiveStyleBarPosition) ?? .automatic
+        let side: PanelSide = preferred.side
+            ?? ((toolbar?.frame.maxY ?? 0) > appKitSelection.minY + 1 ? .above : .below)
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) }?.frame ?? appKitSelection
         let reference = toolbar?.frame ?? appKitSelection
         var origin = CGPoint(x: reference.midX - size.width / 2,
@@ -1240,7 +1255,9 @@ final class CaptureSession {
     private func restoreToolbarPlacement() {
         guard let selection, let toolbar else { return }
         let screens = result.displays.map(\.quartzFrame)
-        let frame = ToolbarLayout.frame(selection: selection, size: toolbar.frame.size, screens: screens)
+        let preferred = StyleBarPosition(rawValue: settings.toolbar.effectiveStyleBarPosition) ?? .automatic
+        let frame = ToolbarLayout.frame(selection: selection, size: toolbar.frame.size,
+                                        screens: screens, preferred: preferred)
         let appKitFrame = geometry.appKitRect(fromQuartz: frame)
         if appKitFrame != toolbar.frame { toolbar.setFrame(appKitFrame, display: true) }
     }
@@ -1351,7 +1368,8 @@ final class CaptureSession {
         stylePanel?.close()
         stylePanel = nil
         if wasVisible {
-            let natural = CaptureToolbarPanel.size(for: [], iconSize: CGFloat(settings.toolbar.iconSize)).width
+            let natural = CaptureToolbarPanel.size(for: [], iconSize: CGFloat(settings.toolbar.iconSize),
+                                                   includeSelector: settings.toolbar.showSelectionTool).width
             toolbar?.setBarWidth(natural)
             restoreToolbarPlacement()
         }

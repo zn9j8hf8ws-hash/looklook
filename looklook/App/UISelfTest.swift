@@ -19,6 +19,25 @@ enum UISelfTest {
             failures += 1
         }
 
+        // 自定义顺序 + 隐藏：证明设置页改的东西真的画到了条上，不是只存在 JSON 里
+        do {
+            let order = ["save", "pin", "record", "scrollCapture", "number",
+                         "mosaic", "text", "pen", "arrow", "rect"]
+            let visible = ToolbarOrder.visibleActions(order: order, hidden: ["mosaic"])
+            let custom = CaptureToolbarPanel(actions: visible, iconSize: iconSize, includeSelector: false)
+            if let view = custom.contentView,
+               write(view, to: directoryURL.appendingPathComponent("toolbar-custom.png")) {
+                print("ui-selftest: toolbar-custom \(visible.count) tools -> ok")
+            } else {
+                print("ui-selftest: toolbar-custom FAIL")
+                failures += 1
+            }
+            if visible.contains(.mosaic) {
+                print("ui-selftest: toolbar-custom 没有过滤隐藏项 FAIL")
+                failures += 1
+            }
+        }
+
         // 两行同宽预览：验收要看的「两行悬浮条」整体效果（真实面板 view 离屏合成）
         do {
             // write() 会把 contentView 借给临时窗口，这里必须用新面板，别复用在上面渲染过的实例

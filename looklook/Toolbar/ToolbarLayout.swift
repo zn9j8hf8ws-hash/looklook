@@ -7,6 +7,21 @@ enum PanelSide {
     case above
 }
 
+/// 用户在外观设置里指定的二级条方向；automatic = 按空间自动翻边
+enum StyleBarPosition: String {
+    case automatic
+    case below
+    case above
+
+    var side: PanelSide? {
+        switch self {
+        case .automatic: return nil
+        case .below: return .below
+        case .above: return .above
+        }
+    }
+}
+
 enum ToolbarLayout {
 
     static let gap: CGFloat = 8
@@ -17,11 +32,13 @@ enum ToolbarLayout {
     ///   - size: 工具条尺寸（点）
     ///   - screens: 各屏幕的可用区域（quartz 全局点坐标）
     /// - Parameter reserveBelow: 工具条下方还要给二级条留的高度；留不够就整体翻到上方
+    /// - Parameter preferred: 用户固定了二级条方向时，工具条必须跟着固定，不再自动翻边
     static func frame(selection: CGRect,
                       size: CGSize,
                       screens: [CGRect],
                       gap: CGFloat = ToolbarLayout.gap,
-                      reserveBelow: CGFloat = 0) -> CGRect {
+                      reserveBelow: CGFloat = 0,
+                      preferred: StyleBarPosition = .automatic) -> CGRect {
         guard let screen = targetScreen(for: selection, screens: screens) else {
             return CGRect(x: selection.minX, y: selection.maxY + gap, width: size.width, height: size.height)
         }
@@ -30,13 +47,20 @@ enum ToolbarLayout {
         var x = selection.minX
         var y = selection.maxY + gap
 
-        // 下方放不下（含二级条要占的高度）→ 翻到上方
-        if y + size.height + reserveBelow > screen.maxY - margin {
+        switch preferred {
+        case .below:
+            y = selection.maxY + gap
+        case .above:
             y = selection.minY - gap - size.height
-        }
-        // 上方也放不下 → 贴选区底部内侧
-        if y < screen.minY + margin {
-            y = max(screen.minY + margin, min(selection.maxY - gap - size.height, screen.maxY - margin - size.height))
+        case .automatic:
+            // 下方放不下（含二级条要占的高度）→ 翻到上方
+            if y + size.height + reserveBelow > screen.maxY - margin {
+                y = selection.minY - gap - size.height
+            }
+            // 上方也放不下 → 贴选区底部内侧
+            if y < screen.minY + margin {
+                y = max(screen.minY + margin, min(selection.maxY - gap - size.height, screen.maxY - margin - size.height))
+            }
         }
         // 右侧越界 → 右对齐；仍然越界 → 贴左边界
         if x + size.width > screen.maxX - margin {

@@ -9,10 +9,10 @@ import XCTest
 @MainActor
 final class SettingsWindowP9Tests: XCTestCase {
 
-    func testPagesAreTheSevenAgreedGroups() {
+    func testPagesAreTheAgreedGroups() {
         XCTAssertEqual(SettingsPage.allCases.map(\.title),
-                       ["通用", "快捷键", "截图", "标注", "输出", "录屏", "权限与诊断"])
-        XCTAssertFalse(SettingsPage.allCases.contains { $0.title == "工具条" }, "工具条应并入标注页")
+                       ["通用", "外观", "快捷键", "截图", "标注", "输出", "录屏", "权限与诊断"])
+        XCTAssertFalse(SettingsPage.allCases.contains { $0.title == "工具条" }, "工具条应并进外观页，不单开一页")
     }
 
     func testEveryPageRendersContent() {
@@ -43,18 +43,36 @@ final class SettingsWindowP9Tests: XCTestCase {
         XCTAssertEqual(preset.shaft, .solid)
     }
 
-    /// 玻璃强度必须真的出现在标注页；诊断页必须列出四项权限（含输入监控）
-    func testAnnotatePageHasGlassIntensityAndDiagnosticsListInputMonitoring() {
+    /// 外观项必须收在外观页；标注页不再重复摆工具条设置；诊断页列四项权限
+    func testAppearancePageOwnsToolbarAndDiagnosticsListInputMonitoring() {
         let window = SettingsWindow()
+        window.select(page: .appearance)
+        let appearanceTexts = textFields(in: window.contentView)
+        for item in ["主题", "工具条通透度", "减弱透明", "工具条", "菜单栏图标"] {
+            XCTAssertTrue(appearanceTexts.contains(item), "外观页缺 \(item)：\(appearanceTexts)")
+        }
+
         window.select(page: .annotate)
         let annotateTexts = textFields(in: window.contentView)
-        XCTAssertTrue(annotateTexts.contains("玻璃强度"), "标注页应有玻璃强度：\(annotateTexts)")
+        XCTAssertFalse(annotateTexts.contains("工具条通透度"), "工具条设置不该再留在标注页")
 
         window.select(page: .diagnostics)
         let diagTexts = textFields(in: window.contentView)
         for permission in ["屏幕录制", "辅助功能", "麦克风", "输入监控"] {
             XCTAssertTrue(diagTexts.contains(permission), "诊断页缺 \(permission)：\(diagTexts)")
         }
+    }
+
+    /// 整窗毛玻璃的结构：窗口不画底，背后垫一层 behind-window vibrancy。
+    /// 像素级效果只能真机看，这里至少保证「不是又改回了实底窗口」。
+    func testSettingsWindowIsWholeWindowGlass() {
+        let window = SettingsWindow()
+        XCTAssertFalse(window.isOpaque)
+        XCTAssertEqual(window.backgroundColor.alphaComponent, 0, accuracy: 0.001)
+        let effects = descendants(of: window.contentView).compactMap { $0 as? NSVisualEffectView }
+        XCTAssertTrue(effects.contains {
+            $0.material == .underWindowBackground && $0.blendingMode == .behindWindow
+        }, "整窗玻璃需要一层 behind-window 的 underWindowBackground")
     }
 
     private func textFields(in view: NSView?) -> [String] {

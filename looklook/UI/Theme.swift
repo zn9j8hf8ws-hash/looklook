@@ -4,8 +4,10 @@ import AppKit
 /// 蓝色选区边框与锚点、深色尺寸标签、浅色毛玻璃工具条。
 enum Theme {
 
-    /// 选区边框 / 锚点主色
-    static let selectionBlue = NSColor(srgbRed: 0.184, green: 0.596, blue: 0.965, alpha: 1)
+    /// 选区边框 / 锚点主色。开了「跟随系统强调色」就换成系统色。
+    static var selectionBlue: NSColor {
+        AppearanceRuntime.followsSystemAccent ? .controlAccentColor : NSColor(srgbRed: 0.184, green: 0.596, blue: 0.965, alpha: 1)
+    }
 
     static let selectionBorderWidth: CGFloat = 1.5
     static let anchorDiameter: CGFloat = 7
@@ -118,6 +120,99 @@ extension Theme {
                 ? NSColor(srgbRed: 0.278, green: 0.278, blue: 0.290, alpha: 0.96)
                 : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.99, alpha: 0.96)
         }
+
+        /// 整窗毛玻璃上的卡片：亮白高透光面，浮在偏冷的玻璃底板上
+        static let cardFill = NSColor(name: "cardFill") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.12)
+                : NSColor.white.withAlphaComponent(0.48)
+        }
+        /// 整窗毛玻璃的冷调底板：压住花纹，纯白背景下也不会显灰
+        static let glassBase = NSColor(name: "glassBase") { appearance in
+            appearance.isDark
+                ? NSColor.black.withAlphaComponent(0.24)
+                : NSColor(srgbRed: 240 / 255, green: 243 / 255, blue: 248 / 255, alpha: 0.18)
+        }
+        /// 玻璃自身的受光渐变：左上亮、右下暗，不依赖背景色彩也有厚度
+        static let glassTop = NSColor(name: "glassTop") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 38 / 255, green: 42 / 255, blue: 52 / 255, alpha: 0.72)
+                : NSColor.white.withAlphaComponent(0.38)
+        }
+        static let glassBottom = NSColor(name: "glassBottom") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 24 / 255, green: 27 / 255, blue: 34 / 255, alpha: 0.82)
+                : NSColor(srgbRed: 242 / 255, green: 245 / 255, blue: 250 / 255, alpha: 0.26)
+        }
+        /// 外轮廓：冷灰发丝线，白底上把边界咬住，不靠投影虚化
+        static let windowOutline = NSColor(name: "windowOutline") { appearance in
+            appearance.isDark
+                ? NSColor.black.withAlphaComponent(0.45)
+                : NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.09)
+        }
+        /// 内层折射高光：贴外框内侧 1pt，顶亮底暗
+        static let windowInnerTop = NSColor(name: "windowInnerTop") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.28)
+                : NSColor.white.withAlphaComponent(0.95)
+        }
+        static let windowInnerBottom = NSColor(name: "windowInnerBottom") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.06)
+                : NSColor.white.withAlphaComponent(0.30)
+        }
+
+        /// 卡片的 0.5pt 极细亮边
+        static let cardEdge = NSColor(name: "cardEdge") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.20)
+                : NSColor.white.withAlphaComponent(0.90)
+        }
+        /// 双层投影：紧贴边缘的一层 + 悬浮扩散的一层（冷调）
+        static let cardShadowTight = NSColor(name: "cardShadowTight") { appearance in
+            appearance.isDark
+                ? NSColor.black.withAlphaComponent(0.30)
+                : NSColor.black.withAlphaComponent(0.06)
+        }
+        static let cardShadowWide = NSColor(name: "cardShadowWide") { appearance in
+            appearance.isDark
+                ? NSColor.black.withAlphaComponent(0.40)
+                : NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.10)
+        }
+        /// 侧栏选中底托：和卡片同一块亮白玻璃
+        static let sidebarSelectionFill = NSColor(name: "sidebarSelectionFill") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.14)
+                : NSColor.white.withAlphaComponent(0.52)
+        }
+        static let sidebarSelectionBorder = NSColor(name: "sidebarSelectionBorder") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.22)
+                : NSColor.white.withAlphaComponent(0.90)
+        }
+        /// 滑杆：已填充高亮 / 未填充灰槽
+        static let sliderRail = NSColor(name: "sliderRail") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.16)
+                : NSColor(white: 0.5, alpha: 0.18)
+        }
+        static let sliderRailFilled = NSColor(name: "sliderRailFilled") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.55)
+                : NSColor.white.withAlphaComponent(0.85)
+        }
+        /// 开关：开=强调色 0.80，关=灰 0.20，内圈一道 1pt 浅高光
+        static let switchTrackOn = NSColor(name: "switchTrackOn") { appearance in
+            appearance.isDark
+                ? NSColor(srgbRed: 0.243, green: 0.639, blue: 0.984, alpha: 0.80)
+                : NSColor(srgbRed: 0.184, green: 0.596, blue: 0.965, alpha: 0.80)
+        }
+        static let switchTrackOff = NSColor(name: "switchTrackOff") { appearance in
+            appearance.isDark
+                ? NSColor.white.withAlphaComponent(0.16)
+                : NSColor(white: 0.5, alpha: 0.20)
+        }
+        static let switchRim = NSColor.white.withAlphaComponent(0.25)
 
         static let textPrimary = NSColor.labelColor
         static let textSecondary = NSColor.secondaryLabelColor

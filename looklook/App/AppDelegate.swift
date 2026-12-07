@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        // 主题先落地，再建状态栏和窗口，避免第一帧闪一下系统色
+        AppearanceRuntime.apply()
         setupStatusItem()
         HotkeyCenter.shared.start(capture: {
             CaptureController.shared.trigger()
@@ -20,7 +22,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         })
         // 设置窗口改了录屏那几个开关，菜单勾选要跟着变，不然两边显示不一致
         NotificationCenter.default.addObserver(forName: .looklookSettingsChanged, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.syncMenuStates() }
+            Task { @MainActor in
+                // 主题/减弱透明是全局的，跟着设置一起重算
+                AppearanceRuntime.apply()
+                self?.applyStatusItemStyle()
+                self?.syncMenuStates()
+            }
         }
         Log.app.info("looklook launched")
     }
@@ -46,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.toolTip = "looklook"
             button.setAccessibilityLabel("looklook")
         }
+        applyStatusItemStyle(item)
 
         let menu = NSMenu()
         let captureItem = NSMenuItem(title: "截屏　⌥L", action: #selector(capture), keyEquivalent: "")
@@ -127,6 +135,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         item.menu = menu
         statusItem = item
+    }
+
+    /// 菜单栏图标样式：只图标（默认）/ 图标 + 文字。两种都挂悬停提示。
+    private func applyStatusItemStyle(_ explicit: NSStatusItem? = nil) {
+        guard let item = explicit ?? statusItem, let button = item.button else { return }
+        let showsTitle = SettingsStore.shared.settings.menuBar.showsTitle
+        button.title = showsTitle ? "looklook" : ""
+        button.imagePosition = showsTitle ? .imageLeading : .imageOnly
+        button.font = .systemFont(ofSize: 12, weight: .regular)
+        button.toolTip = "looklook · 截图与标注"
     }
 
     @objc private func openSettings() {
