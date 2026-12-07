@@ -50,6 +50,8 @@ final class CaptureToolbarPanel: NSPanel {
     /// 当前工具的浅灰底：整块一个视图，切换时在按钮之间滑动，而不是每个按钮各闪一下
     private let highlight = NSView()
     private var container: NSView?
+    /// 分隔线：深底模式要整体换成浅色，得留着引用
+    private var separatorLines: [NSView] = []
 
     var onAction: ((ToolbarAction) -> Void)?
     /// 通过左侧选择块切换工具（与点图标走同一条分发）
@@ -134,6 +136,10 @@ final class CaptureToolbarPanel: NSPanel {
         self.container = container
 
         ToolbarChrome.addBackground(to: container, size: size, backdrop: Self.backdrop)
+        // 玻璃自己判完明暗再回调：不管是会话铺底还是离屏自检铺底，图标都跟着一起翻
+        (container.subviews.compactMap { $0 as? ToolbarGlassView }).forEach { glass in
+            glass.onToneResolved = { [weak self] dark in self?.applyTone(dark) }
+        }
 
         stack.orientation = .horizontal
         stack.alignment = .centerY
@@ -284,6 +290,7 @@ final class CaptureToolbarPanel: NSPanel {
         let line = NSView()
         line.wantsLayer = true
         line.layer?.backgroundColor = Theme.Palette.border.cgColor
+        separatorLines.append(line)
         line.translatesAutoresizingMaskIntoConstraints = false
         holder.addSubview(line)
         NSLayoutConstraint.activate([
@@ -410,6 +417,28 @@ final class CaptureToolbarPanel: NSPanel {
     /// 铺真实模糊底：截图会话已经冻结了画面，裁工具条这一块模糊后铺进来
     func applyBackdrop(_ image: NSImage?) {
         container?.subviews.compactMap { $0 as? ToolbarGlassView }.forEach { $0.applyBackdrop(image) }
+        applyBackdropTone()
+    }
+
+    /// 底片判定为深底时，整条内容切成浅色方案：图标、分隔线、选中胶囊
+    private func applyBackdropTone() {
+        applyTone(BackdropToneState.shared.isDarkBackdrop)
+    }
+
+    private func applyTone(_ dark: Bool) {
+        // 动态色（textPrimary / border / disabledText）都跟着 appearance 走，切一次全条一起翻
+        container?.appearance = dark ? NSAppearance(named: .darkAqua) : nil
+        buttons.values.forEach { $0.lightContent = dark }
+        selector.lightContent = dark
+        buttons.values.forEach { $0.refreshChrome() }
+        selector.refreshChrome()
+
+        highlight.layer?.backgroundColor = (dark ? ToolbarTone.pillFill : Theme.Palette.toolbarActiveFill).cgColor
+        highlight.layer?.borderColor = (dark ? ToolbarTone.pillBorder : Theme.Palette.toolbarActiveBorder).cgColor
+        highlight.layer?.borderWidth = dark ? 0.5 : 1
+        for line in separatorLines {
+            line.layer?.backgroundColor = (dark ? ToolbarTone.separatorLight : Theme.Palette.border).cgColor
+        }
     }
 
     /// 按钮在屏幕坐标中的位置，供样式面板吸附
@@ -425,6 +454,11 @@ final class CaptureToolbarPanel: NSPanel {
 final class ToolSelectorButton: NSButton {
 
     var isActive = false {
+        didSet { refreshChrome() }
+    }
+
+    /// 深底模式：箭头图标改浅色
+    var lightContent = false {
         didSet { refreshChrome() }
     }
 
@@ -450,7 +484,7 @@ final class ToolSelectorButton: NSButton {
         // 选中底交给工具条上的滑动胶囊，这里永远透明
         layer?.cornerRadius = Theme.Metrics.barButtonRadius
         layer?.backgroundColor = NSColor.clear.cgColor
-        contentTintColor = Theme.Palette.textPrimary
+        contentTintColor = lightContent ? ToolbarTone.inkLight : Theme.Palette.textPrimary
     }
 
     @available(*, unavailable)

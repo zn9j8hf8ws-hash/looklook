@@ -44,11 +44,19 @@ final class ToolbarGlassView: NSView {
     private let veilView = NSView()
     /// 底部内阴影：玻璃是块有厚度的板，底缘要压一点暗，否则在纯白界面上就是一条白带
     private let innerShade = CAGradientLayer()
+    /// 浅底兜底：中暗底片上按亮度补一层 0…0.16 的冷白纱，避免直接压成黑块
+    private let floorView = NSView()
     private let borderView: ToolbarGlassBorderView
 
     private let radius: CGFloat
     private let material: NSVisualEffectView.Material
     private var intensity: Double = SettingsStore.shared.settings.toolbar.glassIntensity
+    /// 当前底片是否判定为"深底"（由 `BackdropToneState` 决定，两条共用）
+    private var toneDark = false
+    /// 判定变化时回调给宿主（工具条据此切图标/分隔线/胶囊的明暗）
+    var onToneResolved: ((Bool) -> Void)?
+    /// 最近一次量到的底片亮度，兜底白纱按它算
+    private var backdropLuminance: Double = 255
 
     init(frame: NSRect, radius: CGFloat, material: NSVisualEffectView.Material) {
         self.radius = radius
@@ -88,6 +96,10 @@ final class ToolbarGlassView: NSView {
         glazeView.isHidden = true      // 没有模糊底时，系统材质本身就是一层纱，不再叠光泽
         addSubview(glazeView)
 
+        floorView.wantsLayer = true
+        floorView.isHidden = true
+        addSubview(floorView)
+
         veilView.wantsLayer = true
         veilView.isHidden = true
         addSubview(veilView)
@@ -120,6 +132,7 @@ final class ToolbarGlassView: NSView {
         backdrop.frame = bounds
         tintView.frame = bounds
         glazeView.frame = bounds
+        floorView.frame = bounds
         veilView.frame = bounds
         borderView.frame = bounds
         CATransaction.begin()
@@ -139,20 +152,27 @@ final class ToolbarGlassView: NSView {
     }
 
     /// 铺一张模糊过的画面当玻璃底。传 nil 退回系统材质。
-    func applyBackdrop(_ image: NSImage?) {
+    /// - Parameter updatesTone: true = 这次采样说了算（主工具条）；false = 直接跟随已定调（二级条）
+    func applyBackdrop(_ image: NSImage?, updatesTone: Bool = true) {
         if let image {
+            backdropLuminance = ToolbarBackdrop.meanLuminance(of: image)
+            toneDark = updatesTone
+                ? BackdropToneState.shared.resolve(luminance: backdropLuminance)
+                : BackdropToneState.shared.isDarkBackdrop
             backdrop.image = image
             backdrop.isHidden = false
             effect.isHidden = true
             glazeView.isHidden = false
-            tintView.isHidden = !isDark
         } else {
+            toneDark = isDark
+            backdropLuminance = isDark ? 0 : 255
             backdrop.image = nil
             backdrop.isHidden = true
             effect.isHidden = false
             glazeView.isHidden = true
-            tintView.isHidden = true
         }
+        refreshAppearance()
+        onToneResolved?(toneDark)
     }
 
     /// 离屏自检用：窗口后模糊在离屏位图里取不到，改成"窗口内"才能看到背后的彩页
@@ -161,28 +181,65 @@ final class ToolbarGlassView: NSView {
     }
 
     private func refreshAppearance() {
-        let dark = isDark
-        let tone = GlassTone.glazeAlphas(isDark: dark, intensity: intensity)
-        tintView.layer?.backgroundColor = NSColor.black
-            .withAlphaComponent(GlassTone.tintAlpha(isDark: dark, intensity: intensity)).cgColor
-        tintView.isHidden = !(dark && !backdrop.isHidden)
-        // 顶亮底淡：默认强度（0.5）与改造前完全一致，滑杆只是在这个基准上加减
-        // 尾部掺一点冷灰（242,245,250）：纯白收到尾巴上会发闷，冷调才有玻璃的"凉感"
-        let sheenEnd = isDark
-            ? NSColor.white
-            : NSColor(srgbRed: 242 / 255, green: 245 / 255, blue: 250 / 255, alpha: 1)
-        glaze.colors = [
-            NSColor.white.withAlphaComponent(tone.top).cgColor,
-            NSColor.white.withAlphaComponent(tone.mid).cgColor,
-            sheenEnd.withAlphaComponent(tone.bottom).cgColor
-        ]
-        let shade = GlassTone.innerShadeAlpha(isDark: dark, intensity: intensity)
-        innerShade.colors = [
-            NSColor.black.withAlphaComponent(shade).cgColor,
-            NSColor.clear.cgColor,
-            NSColor.clear.cgColor
-        ]
-        borderView.isDark = dark
+        // 有底片时以「底片判定的明暗」为准；没有底片（退回系统材质）时才看 App 外观
+        let darkBackdrop = !backdrop.isHidden && toneDark
+        let systemDark = backdrop.isHidden && isDark
+        let dark = darkBackdrop || systemDark
+        let tone = GlassTone.glazeAlphas(isDark: systemDark, intensity: intensity)
+
+        if darkBackdrop {
+            // 深底套件：烟熏压暗 + 克制的顶光，白图标才立得住
+            tintView.layer?.backgroundColor = ToolbarTone.smoke
+                .withAlphaComponent(ToolbarTone.smokeAlpha).cgColor
+            tintView.isHidden = false
+            glaze.colors = [
+                NSColor.white.withAlphaComponent(ToolbarTone.sheenTop).cgColor,
+                NSColor.white.withAlphaComponent(ToolbarTone.sheenTop * 0.5).cgColor,
+                NSColor.white.withAlphaComponent(ToolbarTone.sheenBottom).cgColor
+            ]
+            // 深底上不再加底部内阴影，否则底缘会糊成一条黑边
+            innerShade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor]
+            floorView.isHidden = true
+        } else if systemDark {
+            tintView.layer?.backgroundColor = NSColor.black
+                .withAlphaComponent(GlassTone.tintAlpha(isDark: true, intensity: intensity)).cgColor
+            tintView.isHidden = !(systemDark && !backdrop.isHidden)
+            glaze.colors = [
+                NSColor.white.withAlphaComponent(tone.top).cgColor,
+                NSColor.white.withAlphaComponent(tone.mid).cgColor,
+                NSColor.white.withAlphaComponent(tone.bottom).cgColor
+            ]
+            let shade = GlassTone.innerShadeAlpha(isDark: true, intensity: intensity)
+            innerShade.colors = [
+                NSColor.black.withAlphaComponent(shade).cgColor,
+                NSColor.clear.cgColor,
+                NSColor.clear.cgColor
+            ]
+            floorView.isHidden = true
+        } else {
+            tintView.isHidden = true
+            // 顶亮底淡：默认强度（0.5）与改造前完全一致，滑杆只是在这个基准上加减
+            // 尾部掺一点冷灰（242,245,250）：纯白收到尾巴上会发闷，冷调才有玻璃的"凉感"
+            let sheenEnd = NSColor(srgbRed: 242 / 255, green: 245 / 255, blue: 250 / 255, alpha: 1)
+            glaze.colors = [
+                NSColor.white.withAlphaComponent(tone.top).cgColor,
+                NSColor.white.withAlphaComponent(tone.mid).cgColor,
+                sheenEnd.withAlphaComponent(tone.bottom).cgColor
+            ]
+            let shade = GlassTone.innerShadeAlpha(isDark: false, intensity: intensity)
+            innerShade.colors = [
+                NSColor.black.withAlphaComponent(shade).cgColor,
+                NSColor.clear.cgColor,
+                NSColor.clear.cgColor
+            ]
+            // 浅底兜底：中暗背景补一层冷白纱，亮度 160 以上完全不介入
+            let floor = backdrop.isHidden ? 0 : ToolbarTone.veilAlpha(for: backdropLuminance)
+            floorView.isHidden = floor <= 0
+            floorView.layer?.backgroundColor = ToolbarTone.veilColor.withAlphaComponent(floor).cgColor
+        }
+
+        borderView.isDark = systemDark
+        borderView.toneDark = darkBackdrop
         borderView.needsDisplay = true
 
         // 减弱透明：只在有真模糊底时加纱；没有底（系统材质）再加就成灰块了
@@ -197,6 +254,8 @@ final class ToolbarGlassView: NSView {
 final class ToolbarGlassBorderView: NSView {
 
     var isDark = false
+    /// 底片判定为深底：换成深底套件的描边（更弱的高光 + 更重的压边）
+    var toneDark = false
     private let radius: CGFloat
 
     init(radius: CGFloat) {
@@ -225,17 +284,21 @@ final class ToolbarGlassBorderView: NSView {
         ctx.clip(using: .evenOdd)
 
         // 顶部亮、底部暗的 1pt 渐变环：不用死灰线，玻璃才有厚度而不是画了个框
-        let bottom = NSColor.white.withAlphaComponent(isDark ? 0.06 : 0.30)
-        let top = NSColor.white.withAlphaComponent(isDark ? 0.28 : 0.95)
+        let bottom = NSColor.white.withAlphaComponent(
+            toneDark ? ToolbarTone.innerBottomDark : (isDark ? 0.06 : 0.30))
+        let top = NSColor.white.withAlphaComponent(
+            toneDark ? ToolbarTone.innerTopDark : (isDark ? 0.28 : 0.95))
         NSGradient(starting: bottom, ending: top)?.draw(in: bounds, angle: 90)
         ctx.restoreGState()
 
         // 最外侧冷灰发丝线：白底上咬住边界，不靠投影虚化（设置窗 windowOutline 同色）
-        let outline = isDark
-            ? NSColor.black.withAlphaComponent(0.40)
-            : NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.09)
+        let outline = toneDark
+            ? NSColor.black.withAlphaComponent(ToolbarTone.outlineDark)
+            : (isDark
+               ? NSColor.black.withAlphaComponent(0.40)
+               : NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.09))
         outline.setStroke()
-        outer.lineWidth = 1
+        outer.lineWidth = toneDark ? ToolbarTone.outlineDarkWidth : 1
         outer.stroke()
     }
 }

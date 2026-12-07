@@ -321,6 +321,131 @@ extension Theme {
     }
 }
 
+/// 工具条「底片亮度自适应」的全部参数与判定。
+///
+/// 为什么需要：工具条的玻璃底是「它自己背后那块像素」的模糊拷贝（`ToolbarBackdrop`），
+/// 底片可以是纯白网页，也可以是黑猫毛。图标颜色如果只跟 App 外观走，遇到黑底就是黑图标压黑玻璃，
+/// 对比度掉到 1.8:1。这里把「怎么看底片」「暗底怎么画」集中成一组常量，逻辑与绘制分开，便于单测。
+enum ToolbarTone {
+
+    // MARK: 判定阈值（带滞回）
+
+    /// 低于它 → 深底模式
+    static let darkEnter: Double = 118
+    /// 高于它 → 浅底模式
+    static let lightEnter: Double = 138
+    /// 第一次见到底片时按这个分界（滞回区间中点）
+    static let initialCut: Double = 128
+    /// 浅底兜底纱只在这个亮度以下才开始加，160 以上维持定稿外观
+    static let veilCeiling: Double = 160
+    /// 兜底纱最大不透明度
+    static let veilMax: CGFloat = 0.16
+
+    // MARK: 浅底兜底（B）
+
+    static let veilColor = NSColor(srgbRed: 248 / 255, green: 250 / 255, blue: 253 / 255, alpha: 1)
+
+    /// 线性比例：L ≥ 160 为 0；L = 0 时取满 0.16
+    static func veilAlpha(for luminance: Double) -> CGFloat {
+        guard luminance < veilCeiling else { return 0 }
+        let ratio = (veilCeiling - max(0, luminance)) / veilCeiling
+        return veilMax * CGFloat(ratio)
+    }
+
+    // MARK: 深底套件（A）
+
+    static let smoke = NSColor(srgbRed: 22 / 255, green: 25 / 255, blue: 32 / 255, alpha: 1)
+    static let smokeAlpha: CGFloat = 0.36
+    static let sheenTop: CGFloat = 0.16
+    static let sheenBottom: CGFloat = 0.04
+    static let outlineDark: CGFloat = 0.42
+    static let outlineDarkWidth: CGFloat = 0.5
+    static let innerTopDark: CGFloat = 0.30
+    static let innerBottomDark: CGFloat = 0.08
+
+    static let inkLight = NSColor.white.withAlphaComponent(0.92)
+    static let separatorLight = NSColor.white.withAlphaComponent(0.18)
+    static let pillFill = NSColor.white.withAlphaComponent(0.22)
+    static let pillBorder = NSColor.white.withAlphaComponent(0.35)
+
+    // MARK: 判据（供单测）
+
+    /// 感知亮度，0–255
+    static func luminance(red: Double, green: Double, blue: Double) -> Double {
+        0.299 * red + 0.587 * green + 0.114 * blue
+    }
+
+    /// 条面合成后的亮度估算：底片 → 烟熏/白纱 → 顶部光泽
+    static func faceLuminance(backdrop: Double, isDarkBackdrop: Bool) -> Double {
+        if isDarkBackdrop {
+            let smoked = smokeAlpha * luminance(red: 22, green: 25, blue: 32) + (1 - smokeAlpha) * backdrop
+            // 135° 渐变取均值当代表值
+            let sheen = (sheenTop + sheenBottom) / 2
+            return (1 - sheen) * smoked + sheen * 255
+        }
+        let veil = veilAlpha(for: backdrop)
+        return (1 - veil) * backdrop + veil * luminance(red: 248, green: 250, blue: 253)
+    }
+
+    /// 图标与条面的 WCAG 对比度
+    static func contrast(backdrop: Double, isDarkBackdrop: Bool) -> Double {
+        let face = relativeLuminance(faceLuminance(backdrop: backdrop, isDarkBackdrop: isDarkBackdrop))
+        let ink = isDarkBackdrop ? relativeLuminance(255 * 0.92) : relativeLuminance(29)
+        let hi = max(face, ink), lo = min(face, ink)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
+    static func relativeLuminance(_ value0to255: Double) -> Double {
+        let c = max(0, min(1, value0to255 / 255))
+        return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+}
+
+/// 滞回闸门：避免亮度在阈值附近抖动时图标来回闪。
+struct BackdropToneGate {
+    private(set) var isDarkBackdrop: Bool?
+
+    mutating func resolve(luminance: Double) -> Bool {
+        let next: Bool
+        if let current = isDarkBackdrop {
+            if luminance < ToolbarTone.darkEnter {
+                next = true
+            } else if luminance > ToolbarTone.lightEnter {
+                next = false
+            } else {
+                next = current        // 滞回区间：维持原状态
+            }
+        } else {
+            next = luminance < ToolbarTone.initialCut
+        }
+        isDarkBackdrop = next
+        return next
+    }
+}
+
+/// 主工具条与二级参数条共享同一判定：谁先量到就定调，另一条直接读。
+@MainActor
+final class BackdropToneState {
+    static let shared = BackdropToneState()
+
+    private var gate = BackdropToneGate()
+    private(set) var isDarkBackdrop = false
+    private(set) var luminance: Double = 255
+
+    @discardableResult
+    func resolve(luminance value: Double) -> Bool {
+        luminance = value
+        isDarkBackdrop = gate.resolve(luminance: value)
+        return isDarkBackdrop
+    }
+
+    func reset() {
+        gate = BackdropToneGate()
+        isDarkBackdrop = false
+        luminance = 255
+    }
+}
+
 private extension NSAppearance {
     var isDark: Bool {
         bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

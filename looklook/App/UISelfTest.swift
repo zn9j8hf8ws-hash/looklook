@@ -336,9 +336,26 @@ enum UISelfTest {
         return ok ? 0 : 1
     }
 
-    /// 模拟网页：左半彩色大图、右半白纸 + 深色文字条
+    /// 模拟网页：左半彩色大图、右半白纸 + 深色文字条；
+    /// LOOKLOOK_GLASS_PAGE=dark 时换成"半屏纯黑 + 半屏白字页"，专门验深底套件
     private static func makePageImage(size: NSSize) -> NSImage? {
-        NSImage(size: size, flipped: false) { rect in
+        if ProcessInfo.processInfo.environment["LOOKLOOK_GLASS_PAGE"] == "dark" {
+            return NSImage(size: size, flipped: false) { rect in
+                NSColor(srgbRed: 0.04, green: 0.04, blue: 0.05, alpha: 1).setFill()
+                NSRect(x: 0, y: 0, width: rect.width * 0.62, height: rect.height).fill()
+                NSColor.white.setFill()
+                NSRect(x: rect.width * 0.62, y: 0, width: rect.width * 0.38, height: rect.height).fill()
+                for i in 0..<9 {
+                    let bar = NSRect(x: rect.width * 0.62 + 24,
+                                     y: 24 + CGFloat(i) * 30,
+                                     width: i % 3 == 2 ? 150 : 240, height: 10)
+                    NSColor.black.withAlphaComponent(0.45).setFill()
+                    bar.fill()
+                }
+                return true
+            }
+        }
+        return NSImage(size: size, flipped: false) { rect in
             NSColor.white.setFill()
             rect.fill()
             if let gradient = NSGradient(colors: [.systemPink, .systemTeal, .systemYellow]) {

@@ -14,6 +14,9 @@ final class ScrollCaptureController {
     private var preview: ScrollCapturePreview?
     private var exitPanel: LongShotExitPanel?
     private var region: CGRect = .zero
+    /// Esc 的本地监听：长截图期间没有任何窗口能成为 key（HUD/范围框都是 borderless 非激活面板），
+    /// 键盘事件原本无处可去，按 Esc 等于石沉大海。用 local monitor 接住，不抢焦点、不影响滚轮进目标 App。
+    private var escapeMonitor: Any?
 
     private init() {}
 
@@ -68,6 +71,7 @@ final class ScrollCaptureController {
 
         session.start()
         self.session = session
+        installEscapeMonitor()
         Log.capture.info("scroll capture begin: \(Int(region.width))x\(Int(region.height))")
     }
 
@@ -80,6 +84,7 @@ final class ScrollCaptureController {
         let scale = session.scale
         session.stop()
         self.session = nil
+        removeEscapeMonitor()
         hud?.orderOut(nil)
         hud = nil
         viewport?.orderOut(nil)
@@ -210,7 +215,33 @@ final class ScrollCaptureController {
         exitPanel?.onClose?()
     }
 
+    private func installEscapeMonitor() {
+        guard escapeMonitor == nil else { return }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self else { return event }
+                guard event.keyCode == 53 else { return event }
+                // 收尾条还在屏上：Esc 只关那张条，不动已经写好的文件
+                if let exitPanel = self.exitPanel {
+                    exitPanel.onClose?()
+                    return nil
+                }
+                guard self.session != nil else { return event }
+                self.cancel()
+                return nil
+            }
+        }
+    }
+
+    private func removeEscapeMonitor() {
+        if let monitor = escapeMonitor {
+            NSEvent.removeMonitor(monitor)
+            escapeMonitor = nil
+        }
+    }
+
     private func cancel() {
+        removeEscapeMonitor()
         session?.stop()
         session = nil
         hud?.orderOut(nil)

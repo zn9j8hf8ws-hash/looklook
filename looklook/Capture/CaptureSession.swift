@@ -2080,7 +2080,7 @@ final class CaptureSession {
                                                            appName: nil, windowTitle: nil)
             + "." + format.fileExtension
         panel.canCreateDirectories = true
-        panel.begin { [weak self] response in
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
             guard response == .OK, let url = panel.url else { return }
             Self.outputQueue.async {
@@ -2095,6 +2095,14 @@ final class CaptureSession {
                     }
                 }
             }
+        }
+        // 必须是 sheet：覆盖层窗口在 .screenSaver 级（1000），NSSavePanel 的独立面板只有 .modalPanel（8），
+        // 直接 begin 会弹在覆盖层下面，用户看到的就是"点了保存没反应"。挂成 sheet 后跟父窗口同一层。
+        if let host = overlayWindows.first(where: { $0.isKeyWindow }) ?? overlayWindows.first {
+            panel.beginSheetModal(for: host, completionHandler: handle)
+        } else {
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+            panel.begin(completionHandler: handle)
         }
     }
 

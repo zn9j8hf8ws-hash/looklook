@@ -145,4 +145,46 @@ final class ToolbarActionTests: XCTestCase {
         button.isActiveTool = false
         XCTAssertEqual(button.layer?.backgroundColor, NSColor.clear.cgColor)
     }
+
+    // MARK: 底片亮度自适应（A 自适应 + B 兜底）
+
+    func testBackdropGateHysteresis() {
+        var gate = BackdropToneGate()
+        // 首次按 128 分界
+        XCTAssertTrue(gate.resolve(luminance: 70))
+        // 暗底后进入滞回区间：维持暗底，不闪回
+        XCTAssertTrue(gate.resolve(luminance: 128))
+        XCTAssertTrue(gate.resolve(luminance: 130))
+        // 越过 138 才切浅底
+        XCTAssertFalse(gate.resolve(luminance: 145))
+        // 浅底后 118…138 区间维持浅底
+        XCTAssertFalse(gate.resolve(luminance: 120))
+        XCTAssertFalse(gate.resolve(luminance: 130))
+        // 低于 118 再切回暗底
+        XCTAssertTrue(gate.resolve(luminance: 110))
+    }
+
+    func testBackdropGateInitialCut() {
+        var low = BackdropToneGate()
+        XCTAssertTrue(low.resolve(luminance: 127))
+        var high = BackdropToneGate()
+        XCTAssertFalse(high.resolve(luminance: 128))
+    }
+
+    func testBackdropToneContrastMeetsThreshold() {
+        // 黑猫毛：70 → 深底浅图标
+        XCTAssertGreaterThanOrEqual(ToolbarTone.contrast(backdrop: 70, isDarkBackdrop: true), 3.0)
+        // 临界 128：维持原状态两种都不能低于 3:1
+        XCTAssertGreaterThanOrEqual(ToolbarTone.contrast(backdrop: 128, isDarkBackdrop: true), 3.0)
+        XCTAssertGreaterThanOrEqual(ToolbarTone.contrast(backdrop: 128, isDarkBackdrop: false), 3.0)
+        // 白底：220 → 浅底深图标
+        XCTAssertGreaterThanOrEqual(ToolbarTone.contrast(backdrop: 220, isDarkBackdrop: false), 3.0)
+    }
+
+    func testVeilFloorIsLinearAndBounded() {
+        XCTAssertEqual(ToolbarTone.veilAlpha(for: 0), ToolbarTone.veilMax, accuracy: 0.0001)
+        XCTAssertEqual(ToolbarTone.veilAlpha(for: 160), 0, accuracy: 0.0001)
+        XCTAssertEqual(ToolbarTone.veilAlpha(for: 200), 0, accuracy: 0.0001)
+        XCTAssertEqual(ToolbarTone.veilAlpha(for: 80), ToolbarTone.veilMax * 0.5, accuracy: 0.0001)
+    }
 }

@@ -188,7 +188,11 @@ final class StylePanel: NSPanel {
 
     /// 按第一行的宽度把第二行拉齐
     func applyBackdrop(_ image: NSImage?) {
-        contentView?.subviews.compactMap { $0 as? ToolbarGlassView }.forEach { $0.applyBackdrop(image) }
+        // 判定由主工具条给出，这里只跟随：同一次截图两条必须同调
+        let dark = BackdropToneState.shared.isDarkBackdrop
+        contentView?.appearance = dark ? NSAppearance(named: .darkAqua) : nil
+        contentView?.subviews.compactMap { $0 as? ToolbarGlassView }
+            .forEach { $0.applyBackdrop(image, updatesTone: false) }
     }
 
     func setBarWidth(_ width: CGFloat) {

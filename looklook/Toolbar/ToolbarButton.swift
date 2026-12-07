@@ -6,6 +6,11 @@ import AppKit
 /// 悬停与按下完全没有反馈，深色下也看不出边界。
 final class ToolbarButton: NSButton {
 
+    /// 底片判定为深底：图标与填充改成浅色（不依赖 appearance 解析，动态色在这里会拿到旧值）
+    var lightContent = false {
+        didSet { refreshChrome() }
+    }
+
     /// 当前是否为选中的工具
     var isActiveTool = false {
         didSet { refreshChrome() }
@@ -53,9 +58,11 @@ final class ToolbarButton: NSButton {
         guard let layer else { return }
         layer.cornerRadius = Theme.Metrics.barButtonRadius
 
+        let ink = lightContent ? ToolbarTone.inkLight : Theme.Palette.textPrimary
+        let fillBase = lightContent ? NSColor.white : Theme.Palette.textPrimary
         if !isEnabled {
             layer.backgroundColor = NSColor.clear.cgColor
-            contentTintColor = Theme.Palette.disabledText
+            contentTintColor = lightContent ? NSColor.white.withAlphaComponent(0.45) : Theme.Palette.disabledText
             alphaValue = Theme.State.disabledAlpha
             return
         }
@@ -64,18 +71,18 @@ final class ToolbarButton: NSButton {
         if isActiveTool {
             // 选中底由工具条上那块滑动的胶囊负责，按钮本身保持透明，避免两层灰叠出色差
             layer.backgroundColor = NSColor.clear.cgColor
-            contentTintColor = Theme.Palette.textPrimary
+            contentTintColor = ink
         } else if pressing {
-            layer.backgroundColor = Theme.Palette.textPrimary
+            layer.backgroundColor = fillBase
                 .withAlphaComponent(Theme.State.pressedFillAlpha).cgColor
-            contentTintColor = Theme.Palette.textPrimary
+            contentTintColor = ink
         } else if hovering {
-            layer.backgroundColor = Theme.Palette.textPrimary
+            layer.backgroundColor = fillBase
                 .withAlphaComponent(Theme.State.hoverFillAlpha).cgColor
-            contentTintColor = Theme.Palette.textPrimary
+            contentTintColor = ink
         } else {
             layer.backgroundColor = NSColor.clear.cgColor
-            contentTintColor = Theme.Palette.textPrimary
+            contentTintColor = ink
         }
     }
 }
