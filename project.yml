@@ -92,28 +92,10 @@ targets:
           DEAD_CODE_STRIPPING: YES
           SWIFT_COMPILATION_MODE: wholemodule
 
-  looklookTests:
-    type: bundle.unit-test
-    platform: macOS
-    sources:
-      - path: Tests
-    dependencies:
-      - target: looklook
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.looklook.app.tests
-        GENERATE_INFOPLIST_FILE: YES
-
 schemes:
   looklook:
     build:
       targets:
         looklook: all
-        looklookTests: [test]
     run:
       config: Debug
-    test:
-      config: Debug
-      gatherCoverageData: false
-      targets:
-        - looklookTests

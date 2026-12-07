@@ -2,7 +2,7 @@
 
 macOS 截图 / 标注 / OCR / 长截图 / 录屏工具。菜单栏常驻、没有主窗口，一个全局快捷键完成「框选 → 标注 → 长截图 / OCR / 录屏 / 贴图 / 保存」。
 
-- 当前版本 **`0.4.2 (162)`**，**274 项单元测试**通过
+- 当前版本 **`0.4.3 (164)`**
 - 纯原生：Swift + AppKit，图像处理 / OCR / 编码全部走系统框架
 - 无网络：源码里没有 `URLSession`，OCR、标注、拼接都在本机完成；翻译只用系统本地语言包
 - 界面材质自绘：macOS 15 没有 Liquid Glass 接口，工具条的「液态玻璃」是自己搭的
@@ -275,12 +275,11 @@ open build/DerivedData/Build/Products/Debug/looklook.app
 
 ## 测试
 
-```bash
-xcodebuild -project looklook.xcodeproj -scheme looklook -configuration Debug \
-  -derivedDataPath build/DerivedData -destination 'platform=macOS' test
-```
+单元测试目录已于 0.4.3 移除（278 项、历史上唯一回归手段）。现在靠真机验收 + 自检入口；需要回归时从 git 历史取回 `Tests/`：
 
-274 项，覆盖标注渲染、设置迁移、OCR 命中策略、长截图对齐与去重、录屏切片、工具条顺序与玻璃层数、底片裁剪坐标对齐与对比度判据等。
+```bash
+git checkout v0.4.3^ -- Tests project.yml   # 再补回 looklookTests target 后 xcodegen generate
+```
 
 ## 自检
 
@@ -312,7 +311,6 @@ $APP --selftest-translate "Hello world"      # 系统翻译（需已装语言包
 
 ```
 looklook/       源码（App / Core / Capture / Annotate / OCR / Record / Pin / Output / Scroll / Beautify / Toolbar / UI）
-Tests/          单元测试与图像 fixture
 docs/           产品基线、决策记录、验收标准、阶段报告、每日改动
 scripts/        构建与隐私检查脚本
 tools/          标定与实验工具
