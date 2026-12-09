@@ -271,8 +271,8 @@ CR 内容固定四段：**冲突点（引原文）→ 影响（哪些阶段/验�
 |---|---|---|
 | `docs/DEVELOPMENT_PROCESS.md` | 现在 | 本文 |
 | `docs/PRODUCT_BASELINE.md` | P0 | 基线文档入库副本（改名后），作为唯一产品真相 |
-| `docs/IMPLEMENTATION_AUDIT.md` | P0 | 已有/缺失/冲突三列清单 |
-| `docs/TECH_SPIKE_REPORT.md` | P0 | 已验证 / 未验证 / 阻塞；含权限—沙盒—签名矩阵 |
+| `docs/archive/IMPLEMENTATION_AUDIT.md` | P0 | 已有/缺失/冲突三列清单 |
+| `docs/archive/TECH_SPIKE_REPORT.md` | P0 | 已验证 / 未验证 / 阻塞；含权限—沙盒—签名矩阵 |
 | `docs/PHASE_REPORTS/P{n}.md` | 每阶段 | 阶段报告（§7 第 7 步格式） |
 | `THIRD_PARTY_NOTICES.md` | 持续 | 依赖台账 |
 | `Tests/Fixtures/` | P1 起 | 回归样本：截图、滚动帧集、OCR 图、录屏片段 |

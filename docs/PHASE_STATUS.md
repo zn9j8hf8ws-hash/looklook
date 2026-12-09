@@ -43,11 +43,11 @@
 | 切片 | 内容 | 状态 | 证据 |
 |---|---|---|---|
 | 1 | 设置窗口 7 页、登录项、schemaVersion 5 + 分组容错、诊断页、菜单（⌘,） | DONE（`9632dc3`，tag `p8-slice1`） | `build/evidence/settings-*.png`、`SettingsMigrationTests` 3 项 |
-| 2 | 全量回归矩阵（25 项）、交付文档三份 | DONE（tag `p8-slice2`） | `build/evidence/regression.md`、`docs/P8_RELEASE_REPORT.md`、`docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md` |
-| 3 | 验收修复：分段保存失败、启动失败回收、GIF 内存、文档事实错误 | DONE（tag `p8-slice3`） | `docs/P8_RELEASE_REPORT.md` §9；GIF 13 秒导出峰值 523MB |
+| 2 | 全量回归矩阵（25 项）、交付文档三份 | DONE（tag `p8-slice2`） | `build/evidence/regression.md`、`docs/archive/P8_RELEASE_REPORT.md`、`docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md` |
+| 3 | 验收修复：分段保存失败、启动失败回收、GIF 内存、文档事实错误 | DONE（tag `p8-slice3`） | `docs/archive/P8_RELEASE_REPORT.md` §9；GIF 13 秒导出峰值 523MB |
 | 4 | 打包：版本号、Developer ID 签名、公证、DMG | **按用户要求暂停** | — |
 
-回归结果：`python3 scripts/regression.py` → **25 项 0 失败**；单测 **153 项 0 失败**。详细矩阵见 `docs/P8_RELEASE_REPORT.md` §2。
+回归结果：`python3 scripts/regression.py` → **25 项 0 失败**；单测 **153 项 0 失败**。详细矩阵见 `docs/archive/P8_RELEASE_REPORT.md` §2。
 
 ## 下一步
 
@@ -116,7 +116,7 @@
 | 钉图入口（工具条 / 剪贴板 / 本地文件 / 菜单） | **DONE** | 用户真机验收 |
 | 缩放与透明度按档驱动 | **PASS** | 用户第二次修正后验收，4 项闸门测试 |
 | 隐藏/显示钉图 | **已移除** | 用户要求（D-042） |
-| `docs/P3_IMPLEMENTATION_REPORT.md` | **DONE** | — |
+| `docs/archive/P3_IMPLEMENTATION_REPORT.md` | **DONE** | — |
 
 **P3 = PASS**（2026-12-04）。跨 Space 跟随、全屏应用之上经用户真机验收通过；跨显示器因无外接屏，用户明确本轮不测，记 N/A 并入多屏阶段。`.text`/`.file` 内容视图未做，不属 §6 退出条件。tag `p3-pin-core`、`p3-code-complete`、`p3-done`。
 
@@ -124,14 +124,14 @@
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| OCRProvider + Vision 离线识别 | **DONE** | 3 个固定样本 PASS，`docs/P4_OCR_SAMPLE_RESULTS.md` |
+| OCRProvider + Vision 离线识别 | **DONE** | 3 个固定样本 PASS，`docs/archive/P4_OCR_SAMPLE_RESULTS.md` |
 | 语言 / 精度选项 | **DONE** | 结果窗口下拉切换，重识别 |
 | 结果窗口（编辑/选中/复制/导出 TXT·MD） | **DONE** | 原生 NSTextView；待用户真机验收 |
 | 失败保留原截图 | **CODE COMPLETE** | 覆盖层不关闭；待真机验证 |
 | 文字钉图（双击编辑、滚轮滚动、⌘缩放、⌥透明） | **CODE COMPLETE** | `PinTextView` + 1 项单测；待真机验收 |
 | 结构化元数据（JSONL） | **已废止** | D-052：不保留任何 OCR 记录，`OCRMetadataStore` 已删除 |
 | 固定样本集 | **DONE** | `Tests/Fixtures/ocr` + `tools/make-ocr-fixtures.swift` |
-| `docs/P4_IMPLEMENTATION_REPORT.md` | **DONE** | — |
+| `docs/archive/P4_IMPLEMENTATION_REPORT.md` | **DONE** | — |
 
 全量单测 75 项通过。**P4 = CODE COMPLETE，待真机验收**（结果窗口交互、失败保留、双击分离、文字钉图编辑）。
 
@@ -263,7 +263,7 @@
 | 快捷键冲突提示 | **DONE（间接）** | 诊断页 5 秒自检看 `lastCaptureAt`；系统库不回报注册失败，无法在注册时直接判定 |
 | 权限状态与跳转 | **DONE** | 屏幕录制/辅助功能/麦克风真实状态 + 直达系统设置 |
 | 全量回归矩阵（25 项 `--selftest-*`） | **DONE** | `scripts/regression.py` → 25 项 0 失败；`build/evidence/regression.md` + 逐条日志 |
-| 用户手册 / 已知问题 / 发布报告 | **DONE** | `docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`、`docs/P8_RELEASE_REPORT.md` |
+| 用户手册 / 已知问题 / 发布报告 | **DONE** | `docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`、`docs/archive/P8_RELEASE_REPORT.md` |
 | 许可证清单 | **DONE** | `docs/THIRD_PARTY.md`（ScrollSnap MIT / screen-capture-macos Apache-2.0 / KeyboardShortcuts MIT；GPL 仅读思路） |
 | 发布包（签名/公证/DMG） | **暂停（用户要求）** | 见 B6；Release 构建本机可运行，不能外发 |
 | 多显示器 / 全屏 / 多 Space / 跨应用粘贴 | **NOT RUN** | 无设备或需人工，已在 `KNOWN_ISSUES.md` 单列 |

@@ -721,7 +721,7 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
 
 **留下的规矩**：以后新加自检，凡是「数颜色 / 比两帧」的断言，一律走两帧同像素对照，不用整帧单图阈值；凡是依赖屏幕内容的断言，先证明背景静止，否则标跳过。真实桌面上没有「可控背景」这回事。
 
-验证：`python3 scripts/regression.py` → **25 项 0 失败**；全量单测 **153 项 0 失败**。交付 `docs/P8_RELEASE_REPORT.md`、`docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`。打包（签名/公证/DMG）按用户要求暂停，P8 因此不标记完整通过。
+验证：`python3 scripts/regression.py` → **25 项 0 失败**；全量单测 **153 项 0 失败**。交付 `docs/archive/P8_RELEASE_REPORT.md`、`docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`。打包（签名/公证/DMG）按用户要求暂停，P8 因此不标记完整通过。
 
 ## D-086 放弃「功能键显示」overlay（2026-12-04）
 
@@ -835,7 +835,7 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
   4. 长截图收尾条标题 + 说明合成垂直块整块 centerY，右侧 5 个胶囊，钉图为主按钮。
 - **代价**：信息密度下降（单行塞不下第二行状态），换来四个面板视觉同族、横向尺寸可控。用户已接受。
 - **坑（写进注释）**：`contentView = root` 后窗口会按 `fittingSize` 收缩（收尾条一度只剩 620×16pt），必须给根视图显式宽高约束；状态标签压缩阻力用 `Priority(751)` 而非 `.required`，否则被压成"录…"。
-- **证据**：`build/evidence/ui-p5/`，说明见 `docs/UI_P5_HUD.md`。
+- **证据**：`build/evidence/ui-p5/`，说明见 `docs/archive/UI_P5_HUD.md`。
 
 ## D-097 裁剪窗口用双把手时间轴替代 NSSlider（2026-12-04）
 
@@ -1065,7 +1065,7 @@ P0–P7 攒下 25 个 `--selftest-*` 入口，参数签名还不一样（capture
 
 **决定**：产品文案、注释、提交信息里统一说「钉图」（英文仍是 Pin）。
 
-**落地（2026-12-09 完成）**：代码与现行文档共 358 处「贴图」已全部替换为「钉图」，涉及 47 个文件。**记录性文档保留原词**，不追改：`CHANGELOG.md`、`docs/DAILY_*.md`、`docs/P*_IMPLEMENTATION_REPORT.md`、`docs/P8_RELEASE_REPORT.md`、`docs/P9_RESOURCE_REPORT.md` —— 它们记录的是当时的措辞，改写会失真。
+**落地（2026-12-09 完成）**：代码与现行文档共 358 处「贴图」已全部替换为「钉图」，涉及 47 个文件。**记录性文档保留原词**，不追改：`CHANGELOG.md`、`docs/DAILY_*.md`、`docs/P*_IMPLEMENTATION_REPORT.md`、`docs/archive/P8_RELEASE_REPORT.md`、`docs/archive/P9_RESOURCE_REPORT.md` —— 它们记录的是当时的措辞，改写会失真。
 
 **理由**：用户口径统一，避免和"贴到文档里"混淆；钉图更贴合"把图钉在屏幕上"的行为。
 

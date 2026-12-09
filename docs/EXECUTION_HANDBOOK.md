@@ -127,8 +127,8 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/IMPLEMENTATION_AUDIT.md`：已有实现与 v3 对照矩阵。
-- `docs/TECH_SPIKE_REPORT.md`：技术验证、代码样例/命令、结果、未验证项。
+- `docs/archive/IMPLEMENTATION_AUDIT.md`：已有实现与 v3 对照矩阵。
+- `docs/archive/TECH_SPIKE_REPORT.md`：技术验证、代码样例/命令、结果、未验证项。
 - `docs/DECISIONS.md`：技术决策记录，含日期、问题、证据、选择和影响。
 - `docs/THIRD_PARTY_NOTICES.md`：依赖与许可证清单（如已有文件，合并而非覆盖）。
 - `docs/PHASE_STATUS.md`：当前阶段和下一步。
@@ -165,7 +165,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 ### 必须输出
 
 - 可运行应用和源码。
-- `docs/P1_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P1_IMPLEMENTATION_REPORT.md`。
 - 自动化测试：坐标转换、选区几何、状态机、剪贴板数据准备。
 - 手工测试清单：权限、快捷键、多显示器、全屏 App、跨应用粘贴。
 
@@ -201,7 +201,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 ### 必须输出
 
 - 标注对象和序列化模型。
-- `docs/P2_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P2_IMPLEMENTATION_REPORT.md`。
 - 标注模型、撤销重做、合成尺寸/Retina 比例测试。
 - 各种标注样本和手工验证步骤。
 
@@ -236,7 +236,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/P3_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P3_IMPLEMENTATION_REPORT.md`。
 - PinWindow 状态/交互自动化测试。
 - 真实 macOS 验证：多屏、全屏、Space、置顶、穿透、恢复。
 
@@ -270,7 +270,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/P4_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P4_IMPLEMENTATION_REPORT.md`。
 - OCR 固定测试样本集和识别结果记录（避免把敏感用户截图作为测试素材）。
 - 文字选区、复制、编辑和钉图测试。
 
@@ -304,7 +304,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/P5_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P5_IMPLEMENTATION_REPORT.md`。
 - 规则表格、不规则表格、合并单元格、跨行文本测试样本。
 - TSV 导入 Numbers/Excel 的人工核验步骤。
 
@@ -341,7 +341,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/P6_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P6_IMPLEMENTATION_REPORT.md`。
 - 音视频时戳、暂停区间、裁剪区间的自动化测试。
 - 解码检查报告：帧数、时长、音轨、分辨率、时间戳。
 - 真实设备录屏：HUD 排除、音频、暂停、连续录制、权限拒绝。
@@ -381,7 +381,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/P7_IMPLEMENTATION_REPORT.md`。
+- `docs/archive/P7_IMPLEMENTATION_REPORT.md`。
 - 拼接测试素材和 ground-truth 对照。
 - 6000px 以上长网页、静止阅读、快速/慢速/惯性、上下/左右滚动场景记录。
 - 内存峰值、采样性能和失败恢复记录。
@@ -420,7 +420,7 @@ P8 完整设置、兼容性、性能、隐私、打包发布
 
 ### 必须输出
 
-- `docs/P8_RELEASE_REPORT.md`。
+- `docs/archive/P8_RELEASE_REPORT.md`。
 - 完整回归测试矩阵及执行结果。
 - `docs/USER_GUIDE.md`：安装、快捷键、截图、标注、OCR、钉图、录屏、长图和权限说明。
 - `docs/KNOWN_ISSUES.md`：已知问题和规避方法。

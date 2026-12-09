@@ -57,7 +57,7 @@
 | `docs/DECISIONS.md` | D-022 标注作废；D-024 标注颜色区被修改；新增 D-089 / D-090 / D-091；D-089 对比度改为分离判据 |
 | `docs/UI_DESIGN_SYSTEM.md` | 新增 `Metrics` 说明与一致性核对章节；材质验收改为分离判据表；§8 过期表述修正；第 5 节参数定性为候选 |
 | `docs/UI_DECISION_CONFLICTS.md` | 顶部加时效说明（三项已确认） |
-| `docs/UI_P1_CLOSEOUT.md` | 本文件 |
+| `docs/archive/UI_P1_CLOSEOUT.md` | 本文件 |
 | `looklook/UI/Theme.swift` | 新增 `Palette / Typography / Spacing / Radius / State / Metrics` |
 | `looklook/App/ThemeSheetSelfTest.swift` | 新增 `--selftest-theme`：令牌对照板，含组件度量行 |
 

@@ -1287,7 +1287,7 @@ Codex 首轮只做以下工作：
 2. 对照本文件列出已有实现、缺失实现、冲突实现。
 3. 检索可参考 GitHub 项目和许可证，避免重复造轮子，但不直接复制整库。
 4. 验证 P0 技术点，尤其是屏幕截图、录屏、坐标、多窗口层级、快捷键和权限。
-5. 生成 `docs/IMPLEMENTATION_AUDIT.md` 和 `docs/TECH_SPIKE_REPORT.md`。
+5. 生成 `docs/archive/IMPLEMENTATION_AUDIT.md` 和 `docs/archive/TECH_SPIKE_REPORT.md`。
 6. 不修改现有业务源代码，除非发现只读构建验证所必需的临时文件；不得删改用户已有文件。
 
 ### 18.2 后续阶段任务模板

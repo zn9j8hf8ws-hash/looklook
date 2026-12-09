@@ -1,6 +1,6 @@
 # P4 OCR 固定样本识别记录
 
-由 `looklook --selftest-ocr Tests/Fixtures/ocr docs/P4_OCR_SAMPLE_RESULTS.md` 生成。
+由 `looklook --selftest-ocr Tests/Fixtures/ocr docs/archive/P4_OCR_SAMPLE_RESULTS.md` 生成。
 样本为程序生成的白底黑字图（`tools/make-ocr-fixtures.swift`），不含任何用户截图内容。
 引擎：Apple Vision `VNRecognizeTextRequest`，`.accurate`，语言 `zh-Hans / zh-Hant / en-US`，`usesLanguageCorrection = true`。
 

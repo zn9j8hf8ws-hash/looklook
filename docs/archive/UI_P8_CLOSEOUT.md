@@ -114,7 +114,7 @@
 
 - `docs/DECISIONS.md`：D-099（深色分层）、D-100（描边冻结）、D-101（自检判据）
 - `docs/UI_DESIGN_SYSTEM.md`：§1 色表深色值更新 + 三层说明
-- `docs/UI_P8_CLOSEOUT.md`（本文件）
+- `docs/archive/UI_P8_CLOSEOUT.md`（本文件）
 
 ## 7. 冻结项核对
 

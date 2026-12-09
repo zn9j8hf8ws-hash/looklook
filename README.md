@@ -2,12 +2,13 @@
 
 macOS 截图 / 标注 / OCR / 长截图 / 录屏工具。菜单栏常驻、没有主窗口，一个全局快捷键完成「框选 → 标注 → 长截图 / OCR / 录屏 / 钉图 / 保存」。
 
-- 当前版本 **`0.4.3 (164)`**
+- 当前版本 **`0.4.4 (186)`**
 - 纯原生：Swift + AppKit，图像处理 / OCR / 编码全部走系统框架
-- 无网络：源码里没有 `URLSession`，OCR、标注、拼接都在本机完成；翻译只用系统本地语言包
+- 内容不出本机：截图、标注、拼接、OCR 全在本机跑；**唯一的网络请求是翻译**，只把你要翻的那几行字发给翻译接口，不传图、不落盘
+- 翻译四选一：火山引擎（需自备 AK/SK）→ B站 Index-Translate → MyMemory → 系统本地语言包，前一个不可用自动退到下一个
 - 界面材质自绘：macOS 15 没有 Liquid Glass 接口，工具条的「液态玻璃」是自己搭的
 
-下载在 [Releases](https://github.com/zn9j8hf8ws-hash/looklook/releases)，版本变化见 [CHANGELOG.md](CHANGELOG.md)，当日改动见 [docs/DAILY_2026-12-07.md](docs/DAILY_2026-12-07.md)。
+下载在 [Releases](https://github.com/zn9j8hf8ws-hash/looklook/releases)，版本变化见 [CHANGELOG.md](CHANGELOG.md)，文档分区见 [docs/README.md](docs/README.md)。
 
 ---
 
@@ -33,9 +34,9 @@ Release 里提供四种文件：
 | 截图 | 拖拽框选、八锚点、方向键微调、窗口吸附、多显示器、Retina |
 | 标注 | 矩形 / 箭头 / 画笔 / 文字 / 马赛克 / 步骤编号，样式实时调 |
 | 长截图 | 纵向滚动拼接、固定表头底栏去重、固定侧栏、悬浮钮抹除、接缝编辑 |
-| OCR | 本地文字识别、按行/按段选字、表格模式、右键翻译 |
+| OCR | 本地文字识别、按行/按段选字、跨列拖选不夹邻列、表格模式、右键翻译（云/本地可选）、译文行间对照 |
 | 录屏 | 区域录制、MP4 / GIF、暂停丢弃、录制中标注、头尾裁剪 |
-| 钉图 | 截图钉屏、缩放透明度、鼠标穿透、多钉图管理 |
+| 钉图 | 钉屏、缩放透明度、鼠标穿透、锁定、90° 旋转/翻转、复制/保存/⌥ 拖出、关闭后恢复、替换内容 |
 | 美化 | 背景 / 比例 / 留白 / 圆角 / 阴影，导出分享图 |
 | 取色 | 屏幕取色、8× 放大镜、最近使用色 |
 | 工具 | 菜单栏常驻、全局快捷键、八页设置、开机启动 |
@@ -95,7 +96,10 @@ Release 里提供四种文件：
 - 框选后点「⋯ → 文字识别」，识别到的文字高亮成可选区块：拖动选择、`⌘C` 复制、`⌘A` 全选、`Esc` 退出且标注都在。
 - **按行 / 按段**两种选字口径，软换行会重排，不会把一段话拆成碎行。
 - **表格模式**按行列切分选区，`⌘C` 复制为 TSV，粘进 Excel / Numbers 直接分列。
-- 选中文字右键「翻译」走系统 `Translation` 本地语言包（macOS 15+），只把选中的几行交给系统，不联网、不落盘。
+- 选中文字右键「翻译」，译文按段插在原文行间，原文可改（改完停 1.5 秒自动重译），`⌘C` 只拿译文。
+- 翻译走引擎链：火山引擎（设置里填 AK/SK 才启用）→ B站 Index-Translate → MyMemory → 系统本地语言包（macOS 15+）。前一个失败或超时自动退到下一个，全都不行还有本地兜底。
+- 实测：B站约 0.7 秒、MyMemory 约 3 秒、本地语言包首次要等 20 秒（模型冷加载，之后 0.07 秒）。
+- 隐私边界：发给接口的只有你选中的文字，不传图、不带上下文；日志只记耗时和字数，不记内容。`scripts/privacy_check.py` 会拦下白名单之外的任何网络调用。
 - 中文首次识别约 0.4 秒（加载模型），之后中英混排约 0.1 秒。
 
 ### 6. 长截图（纵向）
@@ -128,7 +132,11 @@ Release 里提供四种文件：
 - 截图工具条点「钉图」，或菜单栏「钉图 → 钉剪贴板图片 / 钉一张图片文件…」。
 - 拖拽移动，滚轮缩放，`⌥` + 滚轮改透明度，右键有菜单，有焦点时 `Esc` 关闭。
 - 超高长图自动等比缩到屏幕高度 90% 再贴。
-- 菜单支持「全部重置为 100%」「关闭全部钉图」「鼠标穿透」。
+- **锁定**：钉住之后不响应拖动、缩放与 `Esc`，防手滑挪走。
+- **变换**：90° 顺时针旋转（宽高跟着换）、水平/垂直翻转、一键重置。
+- **输出**：复制内容（图片/文字/表格 TSV/文件地址）、保存到默认目录（重名自动加序号）、另存为、`⌥` 拖动把内容拖进别的 App。
+- **管理**：关闭全部（多张时二次确认）、关闭其他、`⌘Z` 恢复上一张（留最近 10 张，位置大小缩放透明度锁定状态一起回来）。
+- **内容**：可把已钉的窗换成剪贴板图片、剪贴板文字或磁盘上的文件。
 - 钉图不持久化，退出应用即消失。
 
 ### 9. 截图美化
@@ -264,7 +272,7 @@ macOS 15 没有 Liquid Glass 接口，工具条与参数条的玻璃是自绘的
 - **P0–P8 从零到可用**：屏幕采集授权与多显示器坐标验证、框选与八锚点、纯图标工具条、标注（矩形 / 箭头 / 画笔 / 马赛克 / 文字）、钉图、OCR 与表格、录屏（MP4 / GIF）、长截图拼接、设置窗口
 - **0.2.0 (2)** 版本可辨识：设置标题带版本号，`--version` 自报版本 / 路径 / 构建时间
 
-完整条目见 [CHANGELOG.md](CHANGELOG.md)；单日工程细节（含踩坑与实测数据）见 [docs/DAILY_2026-12-06.md](docs/DAILY_2026-12-06.md) 与 [docs/PROGRESS.md](docs/PROGRESS.md)。
+完整条目见 [CHANGELOG.md](CHANGELOG.md)；单日工程细节（含踩坑与实测数据）见 [docs/archive/DAILY_2026-12-06.md](docs/archive/DAILY_2026-12-06.md) 与 [docs/PROGRESS.md](docs/PROGRESS.md)。
 
 ---
 
@@ -287,7 +295,7 @@ open build/DerivedData/Build/Products/Debug/looklook.app
 
 ## 测试
 
-单元测试目录已于 0.4.3 移除（278 项、历史上唯一回归手段）。现在靠真机验收 + 自检入口；需要回归时从 git 历史取回 `Tests/`：
+单元测试目录已于 0.4.3 移除（278 项、历史上唯一回归手段）。现在靠自检入口 + 真机验收，自检素材留在 `Tests/Fixtures`（5.6MB，OCR / 表格 / 长截图样张）；要连测试 target 一起取回：
 
 ```bash
 git checkout v0.4.3^ -- Tests project.yml   # 再补回 looklookTests target 后 xcodegen generate
@@ -309,21 +317,31 @@ $APP --selftest-beautify  /tmp/beautify      # 美化工作区
 $APP --selftest-settings  /tmp/settings      # 设置八页渲染 + 配置落盘
 LOOKLOOK_GLASS_PLAIN=white $APP --selftest-settings /tmp/w   # 纯白底玻璃证据（black = 纯黑底）
 $APP --selftest-ocr       Tests/Fixtures/ocr /tmp/ocr
+$APP --selftest-ocr-ui    Tests/Fixtures/ocr /tmp/ocr-ui     # 选字面板 + 翻译浮层排版
+$APP --selftest-ocr-column                                   # 跨列切列（K-14）
+$APP --selftest-table     Tests/Fixtures/table /tmp/table     # 表格行列切分
+$APP --selftest-pin       /tmp/pin                           # 钉图 31 项（渲染/生命周期/变换/输出/内容）
+$APP --selftest-cloud-translate                              # 云翻译三引擎连通与耗时
+$APP --selftest-toolbar-contrast /tmp/tc                     # 工具条对比度门槛（浅/深两外观）
 $APP --selftest-scroll    /tmp/scroll        # 长截图拼接
 $APP --selftest-translate "Hello world"      # 系统翻译（需已装语言包）
 ```
 
-`scripts/privacy_check.py` 检查源码里没有网络调用、日志不落内容、翻译只传选中文字。
+`scripts/privacy_check.py` 检查网络能力只长在两个翻译客户端里、只连三个白名单域名，日志不落内容、翻译只传选中文字、OCR 目录不隐式写盘。
 
 ## 隐私
 
-截图、OCR、标注、拼接全部在本机完成，代码里没有 `URLSession` / 网络请求；翻译走系统 `Translation` 本地语言包，只把选中的那几行字交给系统，不落盘、不上传。设置页自检抓图只抓自己的窗口，不拍桌面。
+截图、OCR、标注、拼接全部在本机完成，不出网。
+
+唯一会联网的是翻译，而且是**你点了「翻译」才会发**：只把这几个选中的文字发给翻译接口（火山引擎 / B站 Index-Translate / MyMemory，按可用性依次尝试），不传截图、不带上下文、不落盘；三个都不可用时退回系统 `Translation` 本地语言包，整条链路离线。填自己的火山 AK/SK 时，密钥只存本机 Keychain（service `com.looklook.app.volc`），不写配置文件也不进日志。
+
+没有埋点、没有崩溃上报、没有检查更新。设置页自检抓图只抓自己的窗口，不拍桌面。
 
 ## 目录
 
 ```
 looklook/       源码（App / Core / Capture / Annotate / OCR / Record / Pin / Output / Scroll / Beautify / Toolbar / UI）
-docs/           产品基线、决策记录、验收标准、阶段报告、每日改动
+docs/           现行文档（产品/决策/工程/设计）; docs/archive/ 阶段性报告与每日流水
 scripts/        构建与隐私检查脚本
 tools/          标定与实验工具
 project.yml     工程定义（真相源）
@@ -332,8 +350,9 @@ project.yml     工程定义（真相源）
 ## 文档
 
 - [CHANGELOG.md](CHANGELOG.md) 版本变更
-- [docs/DAILY_2026-12-07.md](docs/DAILY_2026-12-07.md) 单日改动汇总（外观页、整窗玻璃、材质参数）
-- [docs/DAILY_2026-12-06.md](docs/DAILY_2026-12-06.md) 前一日改动汇总
+- [docs/README.md](docs/README.md) 文档索引（哪些是现行、哪些已归档）
+- [docs/DECISIONS.md](docs/DECISIONS.md) 决策记录（D-27 翻译走云接口、D-28 单实例锁、D-29 浮层贴光标）
+- [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) 已知问题与兜底行为
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 使用手册
 - [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 验收标准与本机实测
 - [docs/DECISIONS.md](docs/DECISIONS.md) 技术决策（D-001 起）

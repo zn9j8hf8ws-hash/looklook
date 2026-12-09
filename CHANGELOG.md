@@ -13,10 +13,32 @@
 | 0.4.1 | 157 | 2026-12-07 | 设置窗口新增「外观」页（8 页）、整窗玻璃、工具排序与显隐、菜单栏图标样式、设置/工具条材质统一 | 264 |
 | 0.4.2 | 162 | 2026-12-07 | Esc 全链路退出、保存改 sheet、工具条随底片明暗分层、修底片裁剪上下镜像 | 274 |
 | 0.4.3 | 164 | 2026-12-07 | 设置页玻璃微调三滑杆、二次截图（最多两层）、主副条各自判定底片明暗、粗细块随外观重着色 | 278 |
+| 0.4.3 | 183 | 2026-12-09 | 翻译提速（云接口）、OCR 跨列选字、钉图动作收口、单实例锁 | 自检 12 组 |
+| 0.4.4 | 186 | 2026-12-09 | 文档整理、隐私检查改白名单、README 对齐实现；对外首个带云翻译的包 | 自检 12 组 |
+
+## 0.4.4 · 2026-12-09 文档整理与发布
+
+这一版不改功能，只把 0.4.3 之后的实现说清楚、把门禁摆正，然后出一个装得上手的包。
+
+**文档**
+
+- 新增 `docs/README.md` 做索引，把 43 份文档分成「现行」和「归档」两摞：阶段报告、每日流水、UI 各阶段收口共 24 份移进 `docs/archive/`，现行 19 份留在 `docs/`，另加一份 `docs/README.md` 做索引。
+- 全仓文档内链重算（移动后 0 条断链），正文里写成代码路径的旧位置也一并改成 `docs/archive/…`。
+- README 与实现对齐：版本号、翻译链路（火山 / B站 / MyMemory / 本地）、钉图的锁定 / 变换 / 输出 / 内容四组动作、隐私边界，以及新增的 7 个自检命令。
+
+**门禁**
+
+- `scripts/privacy_check.py` 从「OCR 目录一律不许联网」改成白名单制：网络能力只许出现在 `RemoteTranslationEngines.swift`、`VolcTranslateClient.swift`，只许连 `translate.volcengineapi.com`、`index-translate.bilibili.com`、`api.mymemory.translated.net`。白名单外的域名、其他文件里的 `URLSession` 仍然直接判失败（已用反例验证会拦下）。
+- 日志不带文字本体、翻译只传选中内容、OCR 目录不隐式写盘三条不变。
+
+**回归**
+
+- 自检 12 组全 PASS：pin（31 项）、ocr、ocr-ui、ocr-column（15 项）、table、settings、theme、toolbar-contrast、ui、glass、capture、cloud-translate（B站 0.69s / MyMemory 3.99s）。
+- 自检素材 `Tests/Fixtures`（5.6MB）从 `9962f59` 取回，OCR 与表格自检不再报 `missing fixture`。
 
 ## 0.4.3 · 2026-12-09 翻译提速 + 钉图动作收口
 
-一轮把四条待办收完，构建号 165→183。
+一轮把四条待办收完，构建号 165→185。
 
 - **术语统一**：「贴图」全仓改叫「钉图」（358 处 / 47 文件），记录性文档保留当时措辞。
 - **对比度自检可当门槛**：自检喂真底片 + `LOOKLOOK_SELFTEST_APPEARANCE=light|dark` 两外观对照，图标数一致才放行。
@@ -222,7 +244,7 @@
 ### P0 审计与技术验证
 
 - 空仓库起步，先证明路线可行：屏幕采集授权、全屏层级、多显示器坐标、Retina 换算
-- 产出 `docs/TECH_SPIKE_REPORT.md`，无法验证的项（多显示器、全屏、跨应用粘贴）明确标 BLOCKED 而不是写“通过”
+- 产出 `docs/archive/TECH_SPIKE_REPORT.md`，无法验证的项（多显示器、全屏、跨应用粘贴）明确标 BLOCKED 而不是写“通过”
 
 ### P1 截图框选与工具条
 
@@ -283,7 +305,7 @@
 - 开机启动（`SMAppService`，未装到 `/Applications` 时如实报错并回弹）
 - 权限页展示屏幕录制/辅助功能/麦克风真实状态，可直达系统设置
 - 25 项 `--selftest-*` 组成回归矩阵，`scripts/regression.py` 一键跑
-- `docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`、`docs/P8_RELEASE_REPORT.md`、`docs/THIRD_PARTY.md`
+- `docs/USER_GUIDE.md`、`docs/KNOWN_ISSUES.md`、`docs/archive/P8_RELEASE_REPORT.md`、`docs/THIRD_PARTY.md`
 
 ## 已知限制
 
