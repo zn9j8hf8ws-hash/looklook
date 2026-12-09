@@ -76,6 +76,32 @@ enum OCRTranslator {
         return base
     }
 
+    /// 多段一次送翻：源语言只判一次，会话只开一次，返回与入参一一对应的译文。
+    ///
+    /// 逐段调用 `translate` 会每段开一个新会话（引擎冷启动几秒），实测多段能等到 20 秒；
+    /// 合成一次会话里连续翻，只在开头付一次成本。
+    static func translate(paragraphs: [String]) async throws -> (source: String, target: String, translated: [String]) {
+        let trimmed = paragraphs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let joined = trimmed.filter { !$0.isEmpty }.joined(separator: "\n")
+        guard !joined.isEmpty else { throw OCRTranslationError.empty }
+
+        let target = preferredTarget()
+        let source = detectSource(joined) ?? Locale.Language(identifier: "en")
+        if source.languageCode?.identifier == target.languageCode?.identifier {
+            throw OCRTranslationError.sameLanguage
+        }
+        guard #available(macOS 15.0, *) else { throw OCRTranslationError.needsMacOS15 }
+        let pair = "\(displayName(source)) → \(displayName(target))"
+        let translated = try await SystemTranslationHost.shared.translateAll(trimmed,
+                                                                             source: source,
+                                                                             target: target,
+                                                                             pair: pair)
+        guard translated.count == trimmed.count else {
+            throw OCRTranslationError.failed("返回段数与请求不一致")
+        }
+        return (displayName(source), displayName(target), translated)
+    }
+
     static func translate(_ text: String) async throws -> OCRTranslationOutcome {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw OCRTranslationError.empty }
@@ -109,12 +135,25 @@ final class SystemTranslationHost {
     static let shared = SystemTranslationHost()
 
     private var window: NSWindow?
-    private var pending: CheckedContinuation<String, Error>?
+    private var pending: CheckedContinuation<[String], Error>?
 
     func translate(_ text: String,
                    source: Locale.Language,
                    target: Locale.Language,
                    pair: String) async throws -> String? {
+        try await translateAll([text], source: source, target: target, pair: pair).first
+    }
+
+    /// 一次会话翻多段。
+    ///
+    /// 为什么要批量：每调一次 `translate` 都会新建一个 1×1 宿主窗口、重新拿一次
+    /// `TranslationSession`，而拿会话本身要等翻译引擎冷启动（几秒）。按段翻译时 N 段
+    /// 就是 N 次冷启动，真机上右键翻译要等 20 秒就是这么来的。同一会话里连续翻，
+    /// 只在开头付一次启动成本。
+    func translateAll(_ texts: [String],
+                      source: Locale.Language,
+                      target: Locale.Language,
+                      pair: String) async throws -> [String] {
         #if canImport(Translation)
         let availability = LanguageAvailability()
         var status = await availability.status(from: source, to: target)
@@ -141,7 +180,7 @@ final class SystemTranslationHost {
             self?.abortPending()
         }
         defer { watchdog.cancel() }
-        return try await runSession(text: text, source: source, target: target)
+        return try await runSession(texts: texts, source: source, target: target)
         #else
         throw OCRTranslationError.needsMacOS15
         #endif
@@ -157,11 +196,11 @@ final class SystemTranslationHost {
         pending.resume(throwing: OCRTranslationError.timedOut)
     }
 
-    private func runSession(text: String, source: Locale.Language, target: Locale.Language) async throws -> String {
+    private func runSession(texts: [String], source: Locale.Language, target: Locale.Language) async throws -> [String] {
         try await withCheckedThrowingContinuation { continuation in
             self.pending = continuation
             let configuration = TranslationSession.Configuration(source: source, target: target)
-            var host = TranslationHostView(text: text, configuration: configuration)
+            var host = TranslationHostView(texts: texts, configuration: configuration)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
                                   styleMask: [.borderless],
                                   backing: .buffered,
@@ -194,17 +233,22 @@ final class SystemTranslationHost {
 @available(macOS 15.0, *)
 private struct TranslationHostView: View {
 
-    let text: String
+    let texts: [String]
     let configuration: TranslationSession.Configuration
-    var onFinish: ((Result<String, Error>) -> Void)? = nil
+    var onFinish: ((Result<[String], Error>) -> Void)? = nil
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
             .translationTask(configuration) { session in
                 do {
-                    let response = try await session.translate(text)
-                    onFinish?(.success(response.targetText))
+                    var output: [String] = []
+                    output.reserveCapacity(texts.count)
+                    for text in texts {
+                        let response = try await session.translate(text)
+                        output.append(response.targetText)
+                    }
+                    onFinish?(.success(output))
                 } catch {
                     onFinish?(.failure(OCRTranslationError.failed(error.localizedDescription)))
                 }

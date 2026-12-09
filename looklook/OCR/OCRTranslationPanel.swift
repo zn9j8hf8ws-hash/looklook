@@ -196,6 +196,20 @@ final class OCRTranslationPanel: NSPanel {
         return output
     }
 
+    /// 等待态：引擎冷启动要几秒到十几秒，先给个「正在翻译…」，别让面板不出声
+    func updatePending(source: String) {
+        translationText = ""
+        header.stringValue = "翻译"
+        sourceLabel.isHidden = false
+        sourceLabel.stringValue = source
+        translationView.string = "正在翻译…"
+        copyButton.isEnabled = false
+        settingsButton.isHidden = true
+        scrollHeight.constant = 96
+        layoutIfNeeded()
+        setContentSize(contentView?.fittingSize ?? frame.size)
+    }
+
     /// 失败态：只有一个原因和一个关闭按钮，不给假译文
     func updateFailure(source: String, message: String) {
         translationText = ""

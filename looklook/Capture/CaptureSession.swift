@@ -1668,37 +1668,25 @@ final class CaptureSession {
         }
         guard translationTask == nil else { return }
 
+        // 先亮面板再翻译：引擎冷启动要几秒，干等会让用户以为没点上
+        showTranslationPending(source: text)
+
         translationTask = Task { [weak self] in
             guard let self else { return }
             do {
-                // 逐段送翻：段比行大，译得准也少几次往返；回填时一段原文对一段译文
-                var pairs: [(source: String, translated: String)] = []
-                var languagePair: (source: String, target: String)?
-                var firstError: Error?
-                for paragraph in paragraphs {
-                    do {
-                        let outcome = try await OCRTranslator.translate(paragraph)
-                        guard !Task.isCancelled else { return }
-                        pairs.append((paragraph, outcome.translated))
-                        languagePair = (outcome.sourceLanguage, outcome.targetLanguage)
-                    } catch OCRTranslationError.sameLanguage {
-                        // 这一段本来就是目标语言：跳过，不让它把整块翻译拖红
-                        firstError = firstError ?? OCRTranslationError.sameLanguage
-                    }
-                }
+                // 一次会话翻完所有段：逐段各开一次会话会把引擎冷启动重复 N 次（实测 20 秒）
+                let outcome = try await OCRTranslator.translate(paragraphs: paragraphs)
                 guard !Task.isCancelled else { return }
-                guard let languagePair, !pairs.isEmpty else {
-                    throw firstError ?? OCRTranslationError.empty
-                }
                 self.translationTask = nil
-                if pairs.count == 1 {
-                    let outcome = OCRTranslationOutcome(sourceLanguage: languagePair.source,
-                                                        targetLanguage: languagePair.target,
-                                                        translated: pairs[0].translated)
-                    self.showTranslation(source: pairs[0].source, outcome: outcome)
+                if outcome.translated.count == 1 {
+                    let single = OCRTranslationOutcome(sourceLanguage: outcome.source,
+                                                       targetLanguage: outcome.target,
+                                                       translated: outcome.translated[0])
+                    self.showTranslation(source: paragraphs[0], outcome: single)
                 } else {
-                    self.showTranslation(pairs: pairs, sourceLanguage: languagePair.source,
-                                         targetLanguage: languagePair.target)
+                    let pairs = zip(paragraphs, outcome.translated).map { (source: $0.0, translated: $0.1) }
+                    self.showTranslation(pairs: pairs, sourceLanguage: outcome.source,
+                                         targetLanguage: outcome.target)
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -1756,6 +1744,15 @@ final class CaptureSession {
         panel.orderFrontRegardless()
         panel.makeKey()
         Log.ocr.info("translated \(sourceLanguage, privacy: .public)->\(targetLanguage, privacy: .public) paragraphs=\(pairs.count, privacy: .public)")
+    }
+
+    private func showTranslationPending(source: String) {
+        guard let selection else { return }
+        let panel = translationPanel ?? makeTranslationPanel()
+        translationPanel = panel
+        panel.updatePending(source: source)
+        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        panel.orderFrontRegardless()
     }
 
     private func showTranslationFailure(source: String, message: String) {
