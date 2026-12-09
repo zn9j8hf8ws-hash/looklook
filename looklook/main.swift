@@ -339,6 +339,22 @@ if arguments.contains("--print-shortcut") {
     exit(0)
 }
 
+// 单实例：菜单栏常驻程序被重复打开时，第二个直接退出、把第一个叫到前面。
+// 否则两个实例会同时抢快捷键、各弹一层截图遮罩——叠在一起表现成“双击完成还在框选、背景发灰”。
+MainActor.assumeIsolated {
+    let current = ProcessInfo.processInfo.processIdentifier
+    if let bundleID = Bundle.main.bundleIdentifier,
+       let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+        .first(where: { $0.processIdentifier != current && !$0.isTerminated }) {
+        if #available(macOS 14.0, *) {
+            other.activate()
+        } else {
+            other.activate(options: [.activateIgnoringOtherApps])
+        }
+        exit(0)
+    }
+}
+
 MainActor.assumeIsolated {
     let application = NSApplication.shared
     let delegate = AppDelegate()
