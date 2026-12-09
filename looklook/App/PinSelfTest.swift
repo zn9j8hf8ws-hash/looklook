@@ -62,6 +62,7 @@ enum PinSelfTest {
         if !Self.borderMatrix(dir) { failures += 1 }
         if !Self.lifecycle() { failures += 1 }
         if !Self.transform() { failures += 1 }
+        if !Self.output(dir) { failures += 1 }
 
         for window in windows {
             window.orderOut(nil)
@@ -163,6 +164,43 @@ enum PinSelfTest {
         expect(!textWindow.supportsTransform && textWindow.rotation == 0, "文字钉图不参与旋转")
         window.orderOut(nil)
         textWindow.orderOut(nil)
+        return ok
+    }
+
+    /// 输出：复制进剪贴板、保存到指定目录、文件真能再读出来
+    private static func output(_ dir: URL) -> Bool {
+        var ok = true
+        func expect(_ condition: Bool, _ name: String) {
+            print("pin-selftest: \(name) -> \(condition ? "ok" : "FAIL")")
+            if !condition { ok = false }
+        }
+        guard let sample = SelfTestShot.sampleImage(width: 240, height: 160) else { return false }
+        let size = CGSize(width: 240, height: 160)
+        let imagePin = PinWindow(content: .image(sample), baseSize: size,
+                                 frame: CGRect(origin: .zero, size: size))
+        let outDir = dir.appendingPathComponent("output", isDirectory: true)
+        try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let imageURL = PinManager.shared.save(imagePin, to: outDir)
+        expect(imageURL != nil && FileManager.default.fileExists(atPath: imageURL?.path ?? ""),
+               "图片保存落盘")
+        expect(imageURL.map { ImageEncoder.verify($0) } ?? false, "保存的 PNG 能再解码")
+
+        let textPin = PinWindow(content: .text("输出自检", AnnotationStyle.default(for: .text)),
+                                baseSize: CGSize(width: 200, height: 80),
+                                frame: CGRect(x: 0, y: 0, width: 200, height: 80))
+        let textURL = PinManager.shared.save(textPin, to: outDir)
+        let written = textURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        expect(written == "输出自检", "文字保存内容一致")
+
+        PinManager.shared.copyContent(of: imagePin)
+        expect(NSPasteboard.general.data(forType: .tiff) != nil || NSPasteboard.general.data(forType: .png) != nil,
+               "复制图片进剪贴板")
+
+        PinManager.shared.copyContent(of: textPin)
+        expect(NSPasteboard.general.string(forType: .string) == "输出自检", "复制文字进剪贴板")
+
+        imagePin.orderOut(nil)
+        textPin.orderOut(nil)
         return ok
     }
 

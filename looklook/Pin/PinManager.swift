@@ -222,6 +222,96 @@ final class PinManager {
         for window in pins { window.ignoresMouseEvents = isClickThrough }
     }
 
+    // MARK: - 输出（复制 / 保存 / 另存 / 拖出）
+
+    /// 默认保存目录：跟截图保存共用一套设置，没设就是桌面
+    func defaultDirectory() -> URL {
+        CaptureSession.saveDirectory(SettingsStore.shared.settings.output)
+    }
+
+    /// 内容是什么就复制什么：图片给位图，文字/表格给文字，文件给文件地址
+    func copyContent(of window: PinWindow) {
+        let pasteboard = NSPasteboard.general
+        switch window.content {
+        case let .image(image):
+            try? ClipboardService.copyImage(image)
+        case let .text(text, _):
+            pasteboard.clearContents()
+            pasteboard.setString(text, forType: .string)
+        case let .table(grid):
+            pasteboard.clearContents()
+            pasteboard.setString(grid.tsv(), forType: .string)
+        case let .file(url):
+            pasteboard.clearContents()
+            pasteboard.writeObjects([url as NSURL])
+        }
+    }
+
+    /// 保存：不弹框写进默认目录；`choosingDestination` 时走另存为面板
+    @discardableResult
+    func save(_ window: PinWindow, to directory: URL? = nil, choosingDestination: Bool = false) -> URL? {
+        let batch = Self.suggestedBaseName()
+        var url: URL
+        if choosingDestination {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = batch + "." + Self.extensionFor(window)
+            guard panel.runModal() == .OK, let picked = panel.url else { return nil }
+            url = picked
+        } else {
+            let directory = directory ?? defaultDirectory()
+            let ext = Self.extensionFor(window)
+            var index = 1
+            url = directory.appendingPathComponent("\(batch)-\(index)").appendingPathExtension(ext)
+            while FileManager.default.fileExists(atPath: url.path) && index < 999 {
+                index += 1
+                url = directory.appendingPathComponent("\(batch)-\(index)").appendingPathExtension(ext)
+            }
+        }
+        do {
+            switch window.content {
+            case let .image(image):
+                try ImageEncoder.write(image, to: url, format: .png)
+            case let .text(text, _):
+                try text.write(to: url, atomically: true, encoding: .utf8)
+            case let .table(grid):
+                try grid.tsv().write(to: url, atomically: true, encoding: .utf8)
+            case let .file(original):
+                try FileManager.default.copyItem(at: original, to: url)
+            }
+            Log.capture.info("pin saved: \(url.lastPathComponent, privacy: .public)")
+            return url
+        } catch {
+            Log.capture.info("pin save failed: \(error.localizedDescription, privacy: .public)")
+            NSSound.beep()
+            return nil
+        }
+    }
+
+    /// 拖出用：把图片先落成临时 PNG，别的 App 拿到的就是真文件
+    func temporaryFile(for window: PinWindow) -> URL? {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("LookLookPins", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(Self.suggestedBaseName() + ".png")
+        guard case let .image(image) = window.content else { return nil }
+        return try? ImageEncoder.write(image, to: url, format: .png)
+    }
+
+    private static func extensionFor(_ window: PinWindow) -> String {
+        switch window.content {
+        case .image: return "png"
+        case .text: return "txt"
+        case .table: return "tsv"
+        case let .file(url): return url.pathExtension.isEmpty ? "dat" : url.pathExtension
+        }
+    }
+
+    private static func suggestedBaseName() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return "钉图 " + formatter.string(from: Date())
+    }
+
     func copyImage(of window: PinWindow) {
         guard case let .image(image) = window.content else { return }
         try? ClipboardService.copyImage(image)

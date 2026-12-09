@@ -157,8 +157,18 @@ final class PinWindow: NSPanel {
     @objc private func flipVAction() { flip(horizontal: false) }
     @objc private func resetTransformAction() { resetTransform() }
 
-    /// 各内容视图的右键菜单共用这一段：锁定、关闭这张/其他/全部、恢复
+    /// 各内容视图的右键菜单共用这一段：输出、变换、锁定、关闭、恢复
     func appendPinMenuItems(to menu: NSMenu) {
+        let copyTitle: String
+        switch content {
+        case .image: copyTitle = "复制图片"
+        case .text, .table: copyTitle = "复制文字"
+        case .file: copyTitle = "复制文件地址"
+        }
+        menu.addItem(withTitle: copyTitle, action: #selector(copyContentAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "保存到默认目录", action: #selector(saveAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "另存为…", action: #selector(saveAsAction), keyEquivalent: "").target = self
+        menu.addItem(.separator())
         menu.addItem(withTitle: isLocked ? "解锁这张钉图" : "锁定这张钉图",
                      action: #selector(toggleLockAction), keyEquivalent: "").target = self
         menu.addItem(.separator())
@@ -182,6 +192,10 @@ final class PinWindow: NSPanel {
             menu.addItem(restore)
         }
     }
+
+    @objc private func copyContentAction() { PinManager.shared.copyContent(of: self) }
+    @objc private func saveAction() { PinManager.shared.save(self) }
+    @objc private func saveAsAction() { PinManager.shared.save(self, choosingDestination: true) }
 
     @objc private func closeSelfAction() { PinManager.shared.close(self) }
     @objc private func closeOthersAction() { PinManager.shared.closeOthers(keeping: self) }
@@ -239,6 +253,8 @@ final class PinImageView: NSView {
 
     private unowned let pin: PinWindow
     private var zoomGate = PinZoomGate()
+    /// ⌥ 拖动的起点：按住 ⌥ 拖是“把图拖到别的 App”，不按才是搬窗口
+    private var optionDragOrigin: NSPoint?
 
     init(frame: CGRect, window: PinWindow) {
         self.pin = window
@@ -275,12 +291,39 @@ final class PinImageView: NSView {
         window?.makeKey()
         // 锁定的钉图只抬起、不响应拖动和双击关闭
         guard !pin.isLocked else { return }
+        if event.modifierFlags.contains(.option) {
+            optionDragOrigin = event.locationInWindow
+            return
+        }
         // 双击关闭（Snipaste 同款手势）
         if event.clickCount == 2 {
             PinManager.shared.close(pin)
             return
         }
         window?.performDrag(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin = optionDragOrigin else { return }
+        let point = event.locationInWindow
+        guard hypot(point.x - origin.x, point.y - origin.y) > 4,
+              let url = PinManager.shared.temporaryFile(for: pin) else { return }
+        optionDragOrigin = nil
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        var preview: NSImage?
+        if case let .image(cgImage) = pin.content {
+            preview = NSImage(cgImage: cgImage, size: bounds.size)
+        }
+        item.setDraggingFrame(CGRect(x: origin.x - bounds.width / 2, y: origin.y - bounds.height / 2,
+                                     width: bounds.width, height: bounds.height),
+                              contents: preview)
+        let session = beginDraggingSession(with: [item], event: event, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        optionDragOrigin = nil
+        super.mouseUp(with: event)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -311,6 +354,13 @@ final class PinImageView: NSView {
     @objc private func copyPin() { PinManager.shared.copyImage(of: pin) }
 }
 
+
+extension PinImageView: NSDraggingSource {
+    func draggingSession(_ session: NSDraggingSession,
+                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : .copy
+    }
+}
 
 /// 文件钉图（预留）：只显示图标与文件名，不把文件内容画出来。
 final class PinFileView: NSView {
