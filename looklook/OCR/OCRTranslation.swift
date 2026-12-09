@@ -127,7 +127,11 @@ enum OCRTranslator {
     }
 }
 
-/// 用 SwiftUI 的 `translationTask` 驱动系统翻译会话；宿主窗口不可见，只用它的生命周期。
+/// 用 SwiftUI 的 `translationTask` 驱动系统翻译会话。
+///
+/// 会话一旦拿到就**留着**：之前每次翻译都新建窗口重拿会话，等于每次都付翻译引擎冷启动
+/// （真机几秒到十几秒，面板上就是「正在翻译…」卡很久）。现在第一次拿到后缓存起来，
+/// 后面的请求直接在这个会话上翻；宿主窗口保持 1×1 不可见、不接鼠标，用完不关。
 @available(macOS 15.0, *)
 @MainActor
 final class SystemTranslationHost {
@@ -136,6 +140,11 @@ final class SystemTranslationHost {
 
     private var window: NSWindow?
     private var pending: CheckedContinuation<[String], Error>?
+    #if canImport(Translation)
+    private var session: TranslationSession?
+    #endif
+    /// 会话对应的语言对；语言对变了就不能复用
+    private var sessionKey: String?
 
     func translate(_ text: String,
                    source: Locale.Language,
@@ -144,17 +153,43 @@ final class SystemTranslationHost {
         try await translateAll([text], source: source, target: target, pair: pair).first
     }
 
-    /// 一次会话翻多段。
-    ///
-    /// 为什么要批量：每调一次 `translate` 都会新建一个 1×1 宿主窗口、重新拿一次
-    /// `TranslationSession`，而拿会话本身要等翻译引擎冷启动（几秒）。按段翻译时 N 段
-    /// 就是 N 次冷启动，真机上右键翻译要等 20 秒就是这么来的。同一会话里连续翻，
-    /// 只在开头付一次启动成本。
+    /// 预热：进 OCR 模式时先建好会话，右键翻译时就只剩翻译本身。
+    /// 故意用一小段文字走完整流程——只拿会话不翻译的话，SwiftUI 的 task 一结束会话就废了。
+    func warmUp(source: Locale.Language, target: Locale.Language) {
+        guard #available(macOS 15.0, *), sessionKey == nil else { return }
+        Task { @MainActor in
+            _ = try? await translateAll(["Interface"], source: source, target: target,
+                                        pair: "预热")
+        }
+    }
+
+    /// 一次会话翻多段；会话可复用，只在第一次付冷启动成本
     func translateAll(_ texts: [String],
                       source: Locale.Language,
                       target: Locale.Language,
                       pair: String) async throws -> [String] {
         #if canImport(Translation)
+        let key = source.maximalIdentifier + "→" + target.maximalIdentifier
+
+        if session != nil, sessionKey != key {
+            // 语言对变了：旧会话作废，重新建
+            self.session = nil
+            sessionKey = nil
+        }
+
+        if let session, sessionKey == key {
+            var output: [String] = []
+            output.reserveCapacity(texts.count)
+            do {
+                for text in texts { output.append(try await session.translate(text).targetText) }
+                return output
+            } catch {
+                // 缓存的会话可能已经失效（系统回收、语言包更新）：清掉，走一次重建
+                self.session = nil
+                sessionKey = nil
+            }
+        }
+
         let availability = LanguageAvailability()
         var status = await availability.status(from: source, to: target)
         // 语言包刚下载完、或翻译服务刚重启时，第一问常拿不到最新状态；等一拍再问一次，避免误报缺包
@@ -173,14 +208,16 @@ final class SystemTranslationHost {
             throw OCRTranslationError.unsupportedPair(pair)
         }
 
-        // 25 秒兜底：翻译引擎冷启动要十几秒，太短会把正常翻译掐掉；
-        // 但宿主窗口万一没拿到会话，也不能让界面一直转
+        // 60 秒兜底：冷启动最坏要十几秒，重建会话时留足；界面不能一直转
         let watchdog = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 25_000_000_000)
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
             self?.abortPending()
         }
         defer { watchdog.cancel() }
-        return try await runSession(texts: texts, source: source, target: target)
+
+        let output = try await runSession(texts: texts, source: source, target: target)
+        sessionKey = key
+        return output
         #else
         throw OCRTranslationError.needsMacOS15
         #endif
@@ -193,6 +230,10 @@ final class SystemTranslationHost {
         window?.orderOut(nil)
         window?.contentView = nil
         window = nil
+        #if canImport(Translation)
+        session = nil
+        #endif
+        sessionKey = nil
         pending.resume(throwing: OCRTranslationError.timedOut)
     }
 
@@ -212,13 +253,15 @@ final class SystemTranslationHost {
             window.collectionBehavior = [.canJoinAllSpaces, .stationary]
 
             var resumed = false
+            // 拿到会话就先存下来：窗口留着不关，会话才能被下一次请求复用
+            host.onSession = { [weak self] acquired in
+                self?.session = acquired
+            }
             host.onFinish = { [weak self] result in
                 guard !resumed else { return }
                 resumed = true
                 self?.pending = nil
-                window.orderOut(nil)
-                window.contentView = nil
-                self?.window = nil
+                self?.window = window
                 continuation.resume(with: result)
             }
             // onFinish 必须在建 hosting view 之前挂上：SwiftUI 拿到的是值拷贝
@@ -235,12 +278,14 @@ private struct TranslationHostView: View {
 
     let texts: [String]
     let configuration: TranslationSession.Configuration
+    var onSession: ((TranslationSession) -> Void)? = nil
     var onFinish: ((Result<[String], Error>) -> Void)? = nil
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
             .translationTask(configuration) { session in
+                onSession?(session)
                 do {
                     var output: [String] = []
                     output.reserveCapacity(texts.count)

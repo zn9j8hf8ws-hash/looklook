@@ -1,4 +1,5 @@
 import AppKit
+import Foundation
 
 /// 一次截图会话：冻结画面 → 框选 → 标注 → 复制/保存/取消。
 /// 选区用 quartz 全局坐标，标注用「画布坐标」（选区左上角为原点、y 向下）。
@@ -1829,6 +1830,12 @@ final class CaptureSession {
         let model = OCRSelectionModel(result: result)
         ocrResult = result
         ocrResultRect = selection
+
+        // 铺文字层的同时预热翻译会话：右键翻译时就不用再等引擎冷启动
+        if #available(macOS 15.0, *) {
+            let source = OCRTranslator.detectSource(result.text) ?? Locale.Language(identifier: "en")
+            SystemTranslationHost.shared.warmUp(source: source, target: OCRTranslator.preferredTarget())
+        }
 
         guard let target = overlayWindows.first(where: { geometry.quartzRect(fromAppKit: $0.frame).intersects(selection) })
                 ?? overlayWindows.first,
