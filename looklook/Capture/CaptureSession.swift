@@ -1713,6 +1713,10 @@ final class CaptureSession {
         panel.onClose = { [weak self] in
             self?.translationPanel?.orderOut(nil)
         }
+        // 原文改完 1.5 秒自动重译：只改错字不用重新框选
+        panel.onEditSource = { [weak self] text in
+            self?.retranslate(edited: text)
+        }
         panel.onOpenSettings = {
             // 系统翻译语言面板；老系统上没有这个深链就退回设置首页
             let deepLink = URL(string: "x-apple.systempreferences:com.apple.Localization-Settings.extension")
@@ -1736,6 +1740,28 @@ final class CaptureSession {
         panel.orderFrontRegardless()
         panel.makeKey()
         Log.ocr.info("translated \(outcome.sourceLanguage, privacy: .public)->\(outcome.targetLanguage, privacy: .public) chars=\(source.count, privacy: .public)")
+    }
+
+    /// 原文被改过后的重译：同一块面板原地刷新，不重开、不动选区
+    private func retranslate(edited: String) {
+        let trimmed = edited.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        translationTask?.cancel()
+        translationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let outcome = try await OCRTranslator.translate(trimmed)
+                guard !Task.isCancelled else { return }
+                self.translationTask = nil
+                self.showTranslation(source: trimmed, outcome: outcome)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.translationTask = nil
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                self.showTranslationFailure(source: trimmed, message: message)
+                Log.ocr.info("translate (edited) failed: \(message, privacy: .public)")
+            }
+        }
     }
 
     private func showTranslation(pairs: [(source: String, translated: String)],

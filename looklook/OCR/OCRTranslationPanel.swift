@@ -4,15 +4,35 @@ import AppKit
 ///
 /// 只负责显示与取词，翻译本身在 `OCRTranslator`。尺寸固定宽、高度按内容收，
 /// 位置由截图会话贴着选区算（避让屏幕边缘），面板自己不猜位置。
-final class OCRTranslationPanel: NSPanel {
+final class OCRTranslationPanel: NSPanel, NSTextFieldDelegate {
 
     var onCopy: (() -> Void)?
+    /// 原文改完 1.5 秒没再动，就把新文本交给会话重译
+    var onEditSource: ((String) -> Void)?
     var onClose: (() -> Void)?
     var onOpenSettings: (() -> Void)?
 
     private(set) var translationText: String = ""
     private let header = NSTextField(labelWithString: "翻译")
-    private let sourceLabel = NSTextField(wrappingLabelWithString: "")
+    /// 原文既是展示区也是编辑区：单段译文时可直接改错字，停手 1.5 秒自动重译。
+    /// 用 NSTextField 而不是 NSTextView：这个浮层高度是靠 fittingSize 收出来的，
+    /// NSTextView 在 Auto Layout 里算不准高度（译文区那个 0 高度的坑就是这么来的）。
+    private let sourceLabel: NSTextField = {
+        let field = NSTextField()
+        field.isEditable = false
+        field.isSelectable = true
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = Theme.Typography.caption
+        field.textColor = .secondaryLabelColor
+        field.maximumNumberOfLines = 3
+        field.lineBreakMode = .byWordWrapping
+        field.cell?.wraps = true
+        field.cell?.isScrollable = false
+        return field
+    }()
+    private var editTimer: Timer?
     private let translationView = NSTextView()
     private let scroll = NSScrollView()
     private let copyButton = NSButton(title: "复制译文", target: nil, action: nil)
@@ -67,7 +87,8 @@ final class OCRTranslationPanel: NSPanel {
         sourceLabel.font = Theme.Typography.caption
         sourceLabel.textColor = .secondaryLabelColor
         sourceLabel.maximumNumberOfLines = 3
-        sourceLabel.lineBreakMode = .byTruncatingTail
+        sourceLabel.lineBreakMode = .byWordWrapping
+        sourceLabel.delegate = self
 
         translationView.isEditable = false
         translationView.isSelectable = true
@@ -147,7 +168,9 @@ final class OCRTranslationPanel: NSPanel {
         translationText = outcome.translated
         header.stringValue = "翻译 · \(outcome.sourceLanguage) → \(outcome.targetLanguage)"
         sourceLabel.isHidden = false
-        sourceLabel.stringValue = source
+        setSourceEditable(true)
+        // 重译回来的文本就是输入框里那串，别回写，否则光标会跳回开头
+        if sourceLabel.stringValue != source { sourceLabel.stringValue = source }
         copyButton.isEnabled = true
         settingsButton.isHidden = true
         translationView.string = outcome.translated
@@ -167,6 +190,7 @@ final class OCRTranslationPanel: NSPanel {
             ? "翻译 · \(sourceLanguage) → \(targetLanguage) · \(pairs.count) 段"
             : "翻译 · \(sourceLanguage) → \(targetLanguage)"
         sourceLabel.isHidden = true
+        setSourceEditable(false)
         sourceLabel.stringValue = ""
         translationView.textStorage?.setAttributedString(Self.bilingual(pairs))
         copyButton.isEnabled = !translationText.isEmpty
@@ -201,7 +225,8 @@ final class OCRTranslationPanel: NSPanel {
         translationText = ""
         header.stringValue = "翻译"
         sourceLabel.isHidden = false
-        sourceLabel.stringValue = source
+        setSourceEditable(true)
+        if sourceLabel.stringValue != source { sourceLabel.stringValue = source }
         translationView.string = "正在翻译…"
         copyButton.isEnabled = false
         settingsButton.isHidden = true
@@ -214,13 +239,30 @@ final class OCRTranslationPanel: NSPanel {
     func updateFailure(source: String, message: String) {
         translationText = ""
         header.stringValue = "翻译"
-        sourceLabel.stringValue = source
+        setSourceEditable(true)
+        if sourceLabel.stringValue != source { sourceLabel.stringValue = source }
         translationView.string = message
         copyButton.isEnabled = false
         settingsButton.isHidden = !message.contains("语言包")
         scrollHeight.constant = 96
         layoutIfNeeded()
         setContentSize(contentView?.fittingSize ?? frame.size)
+    }
+
+    private func setSourceEditable(_ editable: Bool) {
+        sourceLabel.isEditable = editable
+        sourceLabel.drawsBackground = editable
+        sourceLabel.backgroundColor = editable ? NSColor.white.withAlphaComponent(0.06) : .clear
+    }
+
+    /// 改完停手 1.5 秒再翻，避免一边打字一边发请求
+    func controlTextDidChange(_ obj: Notification) {
+        guard sourceLabel.isEditable else { return }
+        editTimer?.invalidate()
+        editTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.onEditSource?(self.sourceLabel.stringValue)
+        }
     }
 
     @objc private func copyTapped() { onCopy?() }
