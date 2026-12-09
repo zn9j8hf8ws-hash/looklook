@@ -265,10 +265,12 @@ if let index = arguments.firstIndex(of: "--selftest-ocr-ui") {
     exit(OCRSelfTest.runOverlay(fixtures: fixtures, directory: directory))
 }
 
-// 云翻译引擎连通性：B站 Index 与 MyMemory 各翻两段，打印耗时与译文
+// 云翻译引擎连通性：火山（配了密钥才跑）、B站 Index 与 MyMemory 各翻两段，打印耗时与译文
 if arguments.contains("--selftest-cloud-translate") {
     Task {
-        for engine in [TranslationEngine.index, .mymemory] {
+        var engines: [TranslationEngine] = [.index, .mymemory]
+        if VolcTranslateClient().credentials() != nil { engines.insert(.volc, at: 0) }
+        for engine in engines {
             let started = Date()
             do {
                 let result = try await RemoteTranslation.translate(["Confirm the delivery date.",
