@@ -1,14 +1,37 @@
 # LookLook 执行进度与恢复点
 
-> 版本：1.1
-> 最近更新：2026-12-06
+> 版本：1.2
+> 最近更新：2026-12-09
 > 配套：`docs/LOOKLOOK_MASTER_EXECUTION.md`、`docs/ACCEPTANCE_CRITERIA.md`、`docs/REFERENCE_CODE_PROVENANCE.md`
 >
 > 规则：每阶段结束必须更新本文件。中断后从"最后通过的阶段"继续，不从头重做。
 
 ---
 
-## 1. 项目快照（2026-12-06 实测）
+## 0. 项目快照（2026-12-09 实测，现行）
+
+| 项 | 值 |
+|---|---|
+| 分支 | `main` |
+| 本地 HEAD | `43febbe`（0.4.4：文档整理 + 隐私门禁白名单） |
+| 远端 | 已推送，`v0.4.4` 标签与 Release 同步 |
+| 提交总数 | 188 |
+| Swift 源文件 | 139 个 |
+| 源码总行数 | 30,737 行（`looklook/`） |
+| 自检文件 | 36 个 |
+| 版本 | `0.4.4`，装机构建 **187 @d7e3bb4**（此后纯文档提交只增提交数，不再重打安装包） |
+| 已安装 | `/Applications/LookLook.app`，`--version` 可自证 |
+| Release | [v0.4.4](https://github.com/zn9j8hf8ws-hash/looklook/releases/tag/v0.4.4)：DMG / ZIP / evidence / SHA256SUMS |
+| 自检 | 12 组全 PASS（pin 31 项、ocr、ocr-ui、ocr-column 15 项、table、settings、theme、toolbar-contrast、ui、glass、capture、cloud-translate） |
+| 单测 | 测试 target 已于 `fb236a0` 删除，靠自检 + 真机验收；素材 `Tests/Fixtures` 已恢复（5.6MB） |
+| 环境 | macOS 15.7.5、Xcode 16.0、xcodegen |
+| 构建缓存 | `build/` 已清（可 `./scripts/build.sh` 重建） |
+
+当日详细改动见 [`DAILY_2026-12-09.md`](DAILY_2026-12-09.md)，对外更新说明见 [`../CHANGELOG.md`](../CHANGELOG.md)。
+
+---
+
+## 1. 项目快照（2026-12-06 实测，**已过期，仅作对照**）
 
 | 项 | 值 |
 |---|---|

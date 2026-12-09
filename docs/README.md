@@ -25,7 +25,8 @@
 | [DEVELOPMENT_PROCESS.md](DEVELOPMENT_PROCESS.md) | 开发流程：构建、自检、提交、发布 |
 | [EXECUTION_HANDBOOK.md](EXECUTION_HANDBOOK.md) | 执行手册：目录结构、命令、常见坑 |
 | [LOOKLOOK_MASTER_EXECUTION.md](LOOKLOOK_MASTER_EXECUTION.md) | 总执行计划（阶段性目标与验收口径） |
-| [PROGRESS.md](PROGRESS.md) | 逐日进展流水，最近的改动在最上面 |
+| [PROGRESS.md](PROGRESS.md) | 项目快照与阶段状态（当前快照 2026-12-09） |
+| [DAILY_2026-12-09.md](DAILY_2026-12-09.md) | 当日改动：翻译云化、钉图动作、0.4.4 发版 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 对外更新日志，按发布版本组织 |
 
 ### 设计与代码导读
@@ -46,7 +47,7 @@
 
 只记录「当时怎么想、当时什么数据」，**不作为现行依据**；里面出现的版本号、路径、截图编号都可能已过期。
 
-- `DAILY_2026-12-06.md`、`DAILY_2026-12-07.md` —— 单日工程流水
+- `DAILY_2026-12-06.md`、`DAILY_2026-12-07.md` —— 单日工程流水（12-09 的流水仍在 `docs/` 现行区，过几天再归档）
 - `P1…P9_IMPLEMENTATION_REPORT.md`、`P8_RELEASE_REPORT.md`、`P9_RESOURCE_REPORT.md`、`P9-SETTINGS-PLAN.md` —— 各阶段交付报告
 - `P4_OCR_SAMPLE_RESULTS.md`、`P7_OSS_SURVEY.md`、`TECH_SPIKE_REPORT.md`、`IMPLEMENTATION_AUDIT.md` —— 专项调研与审计
 - `UI_P1_CLOSEOUT.md` … `UI_P8_CLOSEOUT.md` —— UI 各阶段收口

@@ -351,6 +351,7 @@ project.yml     工程定义（真相源）
 
 - [CHANGELOG.md](CHANGELOG.md) 版本变更
 - [docs/README.md](docs/README.md) 文档索引（哪些是现行、哪些已归档）
+- [docs/DAILY_2026-12-09.md](docs/DAILY_2026-12-09.md) 当日改动（翻译云化、钉图动作、0.4.4 发版）
 - [docs/DECISIONS.md](docs/DECISIONS.md) 决策记录（D-27 翻译走云接口、D-28 单实例锁、D-29 浮层贴光标）
 - [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) 已知问题与兜底行为
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 使用手册
