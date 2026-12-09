@@ -20,7 +20,9 @@ final class OCRTranslationPanel: NSPanel {
     private let settingsButton = NSButton(title: "打开设置", target: nil, action: nil)
 
     /// 译文区高度：单段 96pt 够看；多段对照要更高的窗口，否则每段都得滚
-    private var scrollHeight = NSScrollView().heightAnchor.constraint(equalToConstant: 96)
+    /// 必须用真的 `scroll` 去建这条约束——之前拿一个临时 `NSScrollView()` 建约束，
+    /// 约束的第一项挂在临时视图上，加进布局后译文区高度算成 0，失败提示整块看不见。
+    private var scrollHeight: NSLayoutConstraint!
     private static let width: CGFloat = 372
     private static let contentWidth: CGFloat = 344
 
@@ -104,6 +106,8 @@ final class OCRTranslationPanel: NSPanel {
         let buttons = NSStackView(views: [NSView(), settingsButton, closeButton, copyButton])
         buttons.orientation = .horizontal
         buttons.spacing = 8
+
+        scrollHeight = scroll.heightAnchor.constraint(equalToConstant: 96)
 
         let stack = NSStackView(views: [header, sourceLabel, scroll, buttons])
         stack.orientation = .vertical
@@ -200,6 +204,7 @@ final class OCRTranslationPanel: NSPanel {
         translationView.string = message
         copyButton.isEnabled = false
         settingsButton.isHidden = !message.contains("语言包")
+        scrollHeight.constant = 96
         layoutIfNeeded()
         setContentSize(contentView?.fittingSize ?? frame.size)
     }
