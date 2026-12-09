@@ -52,6 +52,8 @@ final class CaptureSession {
     private var ocrResult: OCRResult?
     private var ocrChip: OCRListChip?
     private var translationPanel: OCRTranslationPanel?
+    /// 整页 OCR 文本判出来的源语言：预热和翻译共用，避免两边判出不同语言
+    private var ocrSourceLanguage: Locale.Language?
     private var translationTask: Task<Void, Never>?
     /// 用户主动「退出选字」后不再自动铺层，直到重新框选
     private var ocrAutoSuppressed = false
@@ -1676,7 +1678,8 @@ final class CaptureSession {
             guard let self else { return }
             do {
                 // 一次会话翻完所有段：逐段各开一次会话会把引擎冷启动重复 N 次（实测 20 秒）
-                let outcome = try await OCRTranslator.translate(paragraphs: paragraphs)
+                let outcome = try await OCRTranslator.translate(paragraphs: paragraphs,
+                                                                source: self.ocrSourceLanguage)
                 guard !Task.isCancelled else { return }
                 self.translationTask = nil
                 if outcome.translated.count == 1 {
@@ -1831,9 +1834,13 @@ final class CaptureSession {
         ocrResult = result
         ocrResultRect = selection
 
+        // 语言只在整页文本上判一次，存下来给预热和翻译共用：
+        // 同一份内容判两次会出现“预热按 Romanian、翻译按 English”的分叉，两边语言对不同，预热等于白做
+        let detected = OCRTranslator.detectSource(result.text)
+        ocrSourceLanguage = detected
         // 铺文字层的同时预热翻译会话：右键翻译时就不用再等引擎冷启动
         if #available(macOS 15.0, *) {
-            let source = OCRTranslator.detectSource(result.text) ?? Locale.Language(identifier: "en")
+            let source = detected ?? Locale.Language(identifier: "en")
             SystemTranslationHost.shared.warmUp(source: source, target: OCRTranslator.preferredTarget())
         }
 

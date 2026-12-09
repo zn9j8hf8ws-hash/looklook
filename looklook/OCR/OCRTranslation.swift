@@ -64,8 +64,12 @@ enum OCRTranslator {
     static func detectSource(_ text: String) -> Locale.Language? {
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
-        guard let dominant = recognizer.dominantLanguage else { return nil }
-        return Locale.Language(identifier: dominant.rawValue)
+        let hypotheses = recognizer.languageHypotheses(withMaximum: 3)
+        guard let best = hypotheses.max(by: { $0.value < $1.value }) else { return nil }
+        // 置信度低时按英文处理：截图里绝大多数是英文，判成罗马尼亚语这种冷门语言会让翻译直接失败
+        // （日志里抓到过：整页文本被判成 Romanian，于是“ Romania → Chinese 不支持”，预热全废）
+        if best.value < 0.5 { return Locale.Language(identifier: "en") }
+        return Locale.Language(identifier: best.key.rawValue)
     }
 
     static func displayName(_ language: Locale.Language) -> String {
@@ -80,13 +84,15 @@ enum OCRTranslator {
     ///
     /// 逐段调用 `translate` 会每段开一个新会话（引擎冷启动几秒），实测多段能等到 20 秒；
     /// 合成一次会话里连续翻，只在开头付一次成本。
-    static func translate(paragraphs: [String]) async throws -> (source: String, target: String, translated: [String]) {
+    static func translate(paragraphs: [String],
+                          source explicitSource: Locale.Language? = nil) async throws -> (source: String, target: String, translated: [String]) {
         let trimmed = paragraphs.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let joined = trimmed.filter { !$0.isEmpty }.joined(separator: "\n")
         guard !joined.isEmpty else { throw OCRTranslationError.empty }
 
         let target = preferredTarget()
-        let source = detectSource(joined) ?? Locale.Language(identifier: "en")
+        // 调用方（截图会话）传进来的语言来自整页文本的检测，比只拿选中的一小段去判稳得多
+        let source = explicitSource ?? detectSource(joined) ?? Locale.Language(identifier: "en")
         if source.languageCode?.identifier == target.languageCode?.identifier {
             throw OCRTranslationError.sameLanguage
         }
@@ -218,6 +224,8 @@ final class SystemTranslationHost {
             // 翻译失败时回查一次语言包：报 “supported” 就当缺包，给用户可执行的提示
             #if canImport(Translation)
             let status = await LanguageAvailability().status(from: source, to: target)
+            // 只有“真缺包”才关掉会话；语言检测抖动导致的失败不该把热会话一起扔掉，
+            // 扔掉下次又得重新冷启动（日志：一次 Romanian 失败后紧接着重建会话）
             if status == .supported { stop(); throw OCRTranslationError.languagePackMissing(pair) }
             #endif
             throw error
