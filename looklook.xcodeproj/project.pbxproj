@@ -50,6 +50,7 @@
 		4F2D0DAFCBF338A99AC39832 /* OCRProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED67F5DD43CD4638DDBF3F75 /* OCRProvider.swift */; };
 		513C81CA0B286DB9549C400F /* RecordFlowSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20AE4C6E619BE3106362B9A /* RecordFlowSelfTest.swift */; };
 		51E776492EA0FAE5799C0F22 /* RecordTrimSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE6DD19C71A7626847AEF452 /* RecordTrimSelfTest.swift */; };
+		5238F6E9689AB6497601BAB3 /* OCRColumnSelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D20A6EF1F777D197B328CB96 /* OCRColumnSelfTest.swift */; };
 		54A563D91959A490DA05CE57 /* PinWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9C9311FCBA14ED7D7172B56 /* PinWindow.swift */; };
 		54C1687A27C16016D4A97258 /* AnnotationPadWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39F22DC091B0AF341BA485E6 /* AnnotationPadWindow.swift */; };
 		54E71B64842C8D0F0F149269 /* ScrollCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39EE4A8F54814BF56CBE9BC /* ScrollCanvas.swift */; };
@@ -265,6 +266,7 @@
 		CB88763F2450B28A2A267906 /* ClickMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClickMonitor.swift; sourceTree = "<group>"; };
 		CE6DD19C71A7626847AEF452 /* RecordTrimSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordTrimSelfTest.swift; sourceTree = "<group>"; };
 		D1F573297FA6CD13EBFDD93C /* SoakSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoakSelfTest.swift; sourceTree = "<group>"; };
+		D20A6EF1F777D197B328CB96 /* OCRColumnSelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCRColumnSelfTest.swift; sourceTree = "<group>"; };
 		D3AD3FE0E5B44E8113C0C932 /* ToolbarAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarAction.swift; sourceTree = "<group>"; };
 		DA5A70D519EEC95F4B48877F /* RecordingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingController.swift; sourceTree = "<group>"; };
 		DB3F5FC82B46A491486329C6 /* RecentColors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentColors.swift; sourceTree = "<group>"; };
@@ -311,6 +313,7 @@
 				627A0C0726580A0EEAB6BBA5 /* GIFSelfTest.swift */,
 				1E8B1EAA8B81CEC23580F9A8 /* GIFStreamSelfTest.swift */,
 				9068D154337929385AE2A90B /* LongShotExitSelfTest.swift */,
+				D20A6EF1F777D197B328CB96 /* OCRColumnSelfTest.swift */,
 				06A1F31224FF65166D7C8194 /* OCRSelfTest.swift */,
 				7977311BE905D13C7E1FEB07 /* OCRSoakSelfTest.swift */,
 				27C6ABA6EF8A666D7787AB20 /* PinSelfTest.swift */,
@@ -697,6 +700,7 @@
 				77069EDB82AE214664DEA44F /* MicrophoneCapture.swift in Sources */,
 				AD052F967067CB1686E49276 /* NamingTemplate.swift in Sources */,
 				804A12515EF8FD31ED358C15 /* NumberBadge.swift in Sources */,
+				5238F6E9689AB6497601BAB3 /* OCRColumnSelfTest.swift in Sources */,
 				7D978796B7A0137E3DE9E1A2 /* OCRHitPolicy.swift in Sources */,
 				FA676773F6EA5D33B72DBF89 /* OCROverlayView.swift in Sources */,
 				4F2D0DAFCBF338A99AC39832 /* OCRProvider.swift in Sources */,

@@ -18,6 +18,9 @@ struct OCRSelectionModel {
     let lineBoxes: [CGRect]
     /// 整段文字（含行间换行符）
     let text: String
+    /// 列带（归一化 x 区间）与每个字归属的列；只有一个列带时等于「不分列」
+    let columns: [ClosedRange<CGFloat>]
+    private let columnOfChar: [Int]
 
     init(result: OCRResult) {
         var chars: [Char] = []
@@ -54,9 +57,107 @@ struct OCRSelectionModel {
         self.lineBoxes = boxes
         self.lineTexts = result.lines.map(\.text)
         self.text = text
+        let columns = Self.detectColumns(chars: chars, lineCount: result.lines.count)
+        self.columns = columns
+        self.columnOfChar = chars.map { item in
+            guard item.rect.width > 0, columns.count > 1 else { return -1 }
+            let center = item.rect.midX
+            return columns.firstIndex { $0.contains(center) } ?? -1
+        }
+    }
+
+    // MARK: - 列
+
+    /// 把全图字框投影到 x 轴，按「被多少行覆盖」找竖直空白，据此切列。
+    ///
+    /// 不用「有没有字」当判据：表格顶部的标题行常常横跨整行，一旦按有无字算，
+    /// 所有列缝都被那一行糊死，整页塌成一列（0.4.3 前的实拍就是这样）。
+    /// 也不用「字框区间直接求并集」：单元格文字溢到邻列时会链式合并，同样塌成一列。
+    static func detectColumns(chars: [Char], lineCount: Int) -> [ClosedRange<CGFloat>] {
+        let bins = 256
+        var coverage = [Set<Int>](repeating: [], count: bins)
+        var anyInk = false
+        for item in chars where item.rect.width > 0 && item.rect.height > 0 {
+            anyInk = true
+            let lower = max(0, Int(item.rect.minX * CGFloat(bins)))
+            let upper = min(bins - 1, Int(item.rect.maxX * CGFloat(bins)))
+            guard lower <= upper else { continue }
+            for bin in lower...upper { coverage[bin].insert(item.lineIndex) }
+        }
+        guard anyInk, lineCount >= 3 else { return [0...1] }
+
+        // 走得通的行数阈值：只有一两行跨过去的位置仍算列缝
+        let allowed = max(1, Int(Double(lineCount) * 0.05))
+        let free = coverage.map { $0.count <= allowed }
+
+        var gutters: [ClosedRange<Int>] = []
+        var bin = 0
+        while bin < bins {
+            if free[bin] {
+                let start = bin
+                while bin < bins, free[bin] { bin += 1 }
+                // 窄缝是字间空白，不是列缝
+                if bin - start >= bins * 1 / 100 { gutters.append(start...(bin - 1)) }
+            } else {
+                bin += 1
+            }
+        }
+        guard !gutters.isEmpty else { return [0...1] }
+
+        var columns: [ClosedRange<CGFloat>] = []
+        var edge: CGFloat = 0
+        for gutter in gutters {
+            let start = CGFloat(gutter.lowerBound) / CGFloat(bins)
+            if start - edge >= 0.01 { columns.append(edge...start) }
+            edge = CGFloat(gutter.upperBound + 1) / CGFloat(bins)
+        }
+        if 1 - edge >= 0.01 { columns.append(edge...1) }
+        return columns.isEmpty ? [0...1] : columns
+    }
+
+    /// 某个字所属的列（-1 = 不属于任何列，比如换行符）
+    func column(of index: Int) -> Int {
+        columnOfChar.indices.contains(index) ? columnOfChar[index] : -1
+    }
+
+    /// 竖向拖动时锚点所在列；横向拖动（左右位移大于上下）或只有一列返回 nil，按线性区间选。
+    ///
+    /// 判据用**指针位移**而不是两个字的中心距：同一列里往下拖，末字往往远在行的右边，
+    /// 用字距判会把竖向拖动误判成横向（自检里就是这么翻的车）。
+    func selectionColumn(anchor: Int, from start: CGPoint, to end: CGPoint) -> Int? {
+        guard columns.count > 1, chars.indices.contains(anchor) else { return nil }
+        guard abs(end.y - start.y) > abs(end.x - start.x) else { return nil }
+        let column = columnOfChar[anchor]
+        return column >= 0 ? column : nil
+    }
+
+    /// 区间里真正该选中的字符序号：给了列就只留该列，并只保留「该行有字被选中」的换行
+    private func indices(in range: ClosedRange<Int>, column: Int?) -> [Int] {
+        guard let column, columns.count > 1 else { return Array(range) }
+        var keptLines = Set<Int>()
+        for index in range where chars.indices.contains(index) {
+            let item = chars[index]
+            guard item.character != "\n", columnOfChar[index] == column else { continue }
+            keptLines.insert(item.lineIndex)
+        }
+        var output: [Int] = []
+        for index in range where chars.indices.contains(index) {
+            let item = chars[index]
+            if item.character == "\n" {
+                if keptLines.contains(item.lineIndex) { output.append(index) }
+            } else if columnOfChar[index] == column {
+                output.append(index)
+            }
+        }
+        return output
     }
 
     private let lineTexts: [String]
+
+    /// 只读：某行的原文（自检与外部定位用）
+    func lineText(at line: Int) -> String? {
+        lineTexts.indices.contains(line) ? lineTexts[line] : nil
+    }
 
     // MARK: - 命中
 
@@ -95,9 +196,9 @@ struct OCRSelectionModel {
     }
 
     /// 选中内容；整行单元（占位符）会替换成行原文，跨行时保留换行
-    func text(in range: ClosedRange<Int>) -> String {
+    func text(in range: ClosedRange<Int>, column: Int? = nil) -> String {
         var output = ""
-        for index in range where chars.indices.contains(index) {
+        for index in indices(in: range, column: column) {
             let item = chars[index]
             if item.character == "\u{0}" {
                 if lineTexts.indices.contains(item.lineIndex) {
@@ -117,11 +218,18 @@ struct OCRSelectionModel {
     /// 2. 两行间距不超过行高 0.8 倍（段落之间会更大）；
     /// 3. 当前行右边缘贴着整块文字的右边缘（说明它顶到了容器宽度，是被折行的）。
     /// 中文之间直接相接，拉丁字符之间补一个空格；真正的段落换行原样保留。
-    func reflowedText(in range: ClosedRange<Int>) -> String {
-        let segments = lineSegments(in: range)
+    func reflowedText(in range: ClosedRange<Int>, column: Int? = nil) -> String {
+        let segments = lineSegments(in: range, column: column)
         guard let first = segments.first else { return "" }
         guard segments.count > 1 else { return first.text }
-        let blockRight = lineBoxes.map(\.maxX).max() ?? 0
+        // 有列约束时，“整块文字的右边缘”只能按这一列算：全图取 max 会拿到最右一列的边，
+        // 表格里本列的折行就永远判不成软换行，复制出来仍是硬换行。
+        let blockRight: CGFloat
+        if column != nil {
+            blockRight = segments.compactMap { box(ofLine: $0.line)?.maxX }.max() ?? 0
+        } else {
+            blockRight = lineBoxes.map(\.maxX).max() ?? 0
+        }
 
         var output = first.text
         for index in 1..<segments.count {
@@ -156,7 +264,7 @@ struct OCRSelectionModel {
     }
 
     /// 把字符区间切成“每一行选了哪一段”
-    private func lineSegments(in range: ClosedRange<Int>) -> [LineSegment] {
+    private func lineSegments(in range: ClosedRange<Int>, column: Int? = nil) -> [LineSegment] {
         var segments: [LineSegment] = []
         var current: (line: Int, start: Int, end: Int, text: String)?
         // 每个字符在它自己那一行里的偏移：选区可能从行中开始，偏移不能按“已遍历字符数”算
@@ -177,7 +285,7 @@ struct OCRSelectionModel {
             current = nil
         }
 
-        for index in range where chars.indices.contains(index) {
+        for index in indices(in: range, column: column) {
             let item = chars[index]
             if item.character == "\n" {
                 close()
@@ -247,11 +355,11 @@ struct OCRSelectionModel {
     }
 
     /// 选区在每一行里的连续矩形（合并成一段，避免逐字描边闪烁）
-    func rects(in range: ClosedRange<Int>) -> [CGRect] {
+    func rects(in range: ClosedRange<Int>, column: Int? = nil) -> [CGRect] {
         var result: [CGRect] = []
         var currentLine: Int?
         var union: CGRect = .null
-        for index in range where chars.indices.contains(index) {
+        for index in indices(in: range, column: column) {
             let item = chars[index]
             guard item.rect.width > 0, item.rect.height > 0 else { continue }
             if currentLine == item.lineIndex {

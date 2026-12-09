@@ -265,6 +265,10 @@ if let index = arguments.firstIndex(of: "--selftest-ocr-ui") {
     exit(OCRSelfTest.runOverlay(fixtures: fixtures, directory: directory))
 }
 
+if arguments.contains("--selftest-ocr-column") {
+    exit(MainActor.assumeIsolated { OCRColumnSelfTest.run() })
+}
+
 if let index = arguments.firstIndex(of: "--selftest-toolbar-contrast") {
     let directory = index + 1 < arguments.count ? arguments[index + 1] : "build/evidence"
     exit(MainActor.assumeIsolated { ToolbarContrastSelfTest.run(directory: directory) })

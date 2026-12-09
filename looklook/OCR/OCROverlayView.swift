@@ -21,6 +21,10 @@ final class OCROverlayView: NSView {
     var isTextLayerActive: (() -> Bool)?
 
     private(set) var selectionRange: ClosedRange<Int>?
+    /// 竖向拖动时锚点所在列；非空时只高亮/复制这一列，避免线性区间把邻列的字一起带进来
+    private var selectionColumn: Int?
+    /// 按下时的位置（归一化）：判拖动方向用，避免同列竖向拖动被末字的位置带偏
+    private var anchorPoint: CGPoint?
     private var anchorIndex: Int?
     private var hoverIndex: Int?
     private var trackingAreaRef: NSTrackingArea?
@@ -75,7 +79,7 @@ final class OCROverlayView: NSView {
 
     var selectedText: String {
         guard let selectionRange else { return "" }
-        return model.text(in: selectionRange)
+        return model.text(in: selectionRange, column: selectionColumn)
     }
 
     var allText: String { model.text }
@@ -83,7 +87,7 @@ final class OCROverlayView: NSView {
     /// 复制用：把容器折行的软换行拼回段落（中文不加空格，英文补空格）
     var selectedTextReflowed: String {
         guard let selectionRange else { return "" }
-        return model.reflowedText(in: selectionRange)
+        return model.reflowedText(in: selectionRange, column: selectionColumn)
     }
 
     var allTextReflowed: String {
@@ -94,17 +98,21 @@ final class OCROverlayView: NSView {
     func selectAll() {
         guard let first = model.chars.indices.first, let last = model.chars.indices.last else { return }
         selectionRange = first...last
+        selectionColumn = nil
         needsDisplay = true
     }
 
     /// 供自检与单测直接设定选区（真实交互走鼠标）
     func select(range: ClosedRange<Int>) {
         selectionRange = range
+        selectionColumn = nil
         needsDisplay = true
     }
 
     func clearSelection() {
         selectionRange = nil
+        selectionColumn = nil
+        anchorPoint = nil
         anchorIndex = nil
         needsDisplay = true
     }
@@ -141,7 +149,7 @@ final class OCROverlayView: NSView {
         }
 
         guard let selectionRange else { return }
-        for rect in model.rects(in: selectionRange) {
+        for rect in model.rects(in: selectionRange, column: selectionColumn) {
             let local = viewRect(rect)
             Theme.Palette.accent.withAlphaComponent(0.32).setFill()
             local.fill()
@@ -161,6 +169,8 @@ final class OCROverlayView: NSView {
             return
         }
         anchorIndex = index
+        anchorPoint = normalized(point)
+        selectionColumn = nil
         selectionRange = index...index
         needsDisplay = true
     }
@@ -170,6 +180,9 @@ final class OCROverlayView: NSView {
         guard let anchor = anchorIndex else { return }
         guard let index = model.characterIndex(at: normalized(point)) else { return }
         selectionRange = model.selectedRange(anchor: anchor, current: index)
+        if let start = anchorPoint {
+            selectionColumn = model.selectionColumn(anchor: anchor, from: start, to: normalized(point))
+        }
         needsDisplay = true
     }
 
