@@ -1734,9 +1734,10 @@ final class CaptureSession {
     private func showTranslation(source: String, outcome: OCRTranslationOutcome) {
         guard let selection else { return }
         let panel = translationPanel ?? makeTranslationPanel()
+        let wasVisible = panel.isVisible
         translationPanel = panel
         panel.update(source: source, outcome: outcome)
-        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        if !wasVisible { panel.setFrameOrigin(panelOrigin(for: panel)) }
         panel.orderFrontRegardless()
         panel.makeKey()
         Log.ocr.info("translated \(outcome.sourceLanguage, privacy: .public)->\(outcome.targetLanguage, privacy: .public) chars=\(source.count, privacy: .public)")
@@ -1768,9 +1769,10 @@ final class CaptureSession {
                                  sourceLanguage: String, targetLanguage: String) {
         guard let selection else { return }
         let panel = translationPanel ?? makeTranslationPanel()
+        let wasVisible = panel.isVisible
         translationPanel = panel
         panel.update(pairs: pairs, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage)
-        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        if !wasVisible { panel.setFrameOrigin(panelOrigin(for: panel)) }
         panel.orderFrontRegardless()
         panel.makeKey()
         Log.ocr.info("translated \(sourceLanguage, privacy: .public)->\(targetLanguage, privacy: .public) paragraphs=\(pairs.count, privacy: .public)")
@@ -1779,18 +1781,20 @@ final class CaptureSession {
     private func showTranslationPending(source: String) {
         guard let selection else { return }
         let panel = translationPanel ?? makeTranslationPanel()
+        let wasVisible = panel.isVisible
         translationPanel = panel
         panel.updatePending(source: source)
-        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        if !wasVisible { panel.setFrameOrigin(panelOrigin(for: panel)) }
         panel.orderFrontRegardless()
     }
 
     private func showTranslationFailure(source: String, message: String) {
         guard let selection else { return }
         let panel = translationPanel ?? makeTranslationPanel()
+        let wasVisible = panel.isVisible
         translationPanel = panel
         panel.updateFailure(source: source, message: message)
-        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        if !wasVisible { panel.setFrameOrigin(panelOrigin(for: panel)) }
         panel.orderFrontRegardless()
         panel.makeKey()
     }
@@ -2144,6 +2148,7 @@ final class CaptureSession {
         return panel
     }
 
+    /// 表格面板、OCR 文字面板继续贴选区：它们是一屏大面板，跟着鼠标走反而挡手
     private func panelOrigin(for panel: NSPanel, selection: CGRect) -> CGPoint {
         let appKit = geometry.appKitRect(fromQuartz: selection)
         let screen = NSScreen.screens.first { $0.frame.intersects(appKit) } ?? NSScreen.main
@@ -2153,6 +2158,22 @@ final class CaptureSession {
         if x + size.width > visible.maxX - 8 { x = appKit.minX - size.width - 12 }
         if x < visible.minX + 8 { x = min(visible.maxX - size.width - 8, appKit.minX) }
         var y = appKit.maxY - size.height
+        y = min(max(visible.minY + 8, y), visible.maxY - size.height - 8)
+        return CGPoint(x: x, y: y)
+    }
+
+    /// 翻译浮层贴在鼠标右下方 12pt（主流划词工具的做法），右侧或下方不够就翻到另一侧。
+    /// 不再贴着选区算：框选一大片时选区右边往往已经到屏幕边缘，浮层会被挤到很远。
+    private func panelOrigin(for panel: NSPanel) -> CGPoint {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let size = panel.frame.size
+        var x = mouse.x + 12
+        if x + size.width > visible.maxX - 8 { x = mouse.x - size.width - 12 }
+        x = min(max(visible.minX + 8, x), visible.maxX - size.width - 8)
+        var y = mouse.y - size.height - 12
+        if y < visible.minY + 8 { y = mouse.y + 12 }
         y = min(max(visible.minY + 8, y), visible.maxY - size.height - 8)
         return CGPoint(x: x, y: y)
     }
