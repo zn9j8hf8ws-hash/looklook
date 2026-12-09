@@ -1659,9 +1659,10 @@ final class CaptureSession {
     /// 右键「翻译」：只把选中的字符串发出去，不传图、不传整个选区
     private func requestTranslation() {
         guard let overlay = ocrOverlay, let selection else { return }
-        let text = overlay.selectedTextReflowed
+        let paragraphs = overlay.selectedParagraphs
+        let text = paragraphs.joined(separator: "\n")
         let anchor = geometry.appKitPoint(fromQuartz: CGPoint(x: selection.minX, y: selection.maxY))
-        guard !text.isEmpty else {
+        guard !paragraphs.isEmpty else {
             statusHUD().show("先选中要翻译的文字", near: anchor, autoHide: 1.6)
             return
         }
@@ -1670,10 +1671,35 @@ final class CaptureSession {
         translationTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let outcome = try await OCRTranslator.translate(text)
+                // 逐段送翻：段比行大，译得准也少几次往返；回填时一段原文对一段译文
+                var pairs: [(source: String, translated: String)] = []
+                var languagePair: (source: String, target: String)?
+                var firstError: Error?
+                for paragraph in paragraphs {
+                    do {
+                        let outcome = try await OCRTranslator.translate(paragraph)
+                        guard !Task.isCancelled else { return }
+                        pairs.append((paragraph, outcome.translated))
+                        languagePair = (outcome.sourceLanguage, outcome.targetLanguage)
+                    } catch OCRTranslationError.sameLanguage {
+                        // 这一段本来就是目标语言：跳过，不让它把整块翻译拖红
+                        firstError = firstError ?? OCRTranslationError.sameLanguage
+                    }
+                }
                 guard !Task.isCancelled else { return }
+                guard let languagePair, !pairs.isEmpty else {
+                    throw firstError ?? OCRTranslationError.empty
+                }
                 self.translationTask = nil
-                self.showTranslation(source: text, outcome: outcome)
+                if pairs.count == 1 {
+                    let outcome = OCRTranslationOutcome(sourceLanguage: languagePair.source,
+                                                        targetLanguage: languagePair.target,
+                                                        translated: pairs[0].translated)
+                    self.showTranslation(source: pairs[0].source, outcome: outcome)
+                } else {
+                    self.showTranslation(pairs: pairs, sourceLanguage: languagePair.source,
+                                         targetLanguage: languagePair.target)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 self.translationTask = nil
@@ -1718,6 +1744,18 @@ final class CaptureSession {
         panel.orderFrontRegardless()
         panel.makeKey()
         Log.ocr.info("translated \(outcome.sourceLanguage, privacy: .public)->\(outcome.targetLanguage, privacy: .public) chars=\(source.count, privacy: .public)")
+    }
+
+    private func showTranslation(pairs: [(source: String, translated: String)],
+                                 sourceLanguage: String, targetLanguage: String) {
+        guard let selection else { return }
+        let panel = translationPanel ?? makeTranslationPanel()
+        translationPanel = panel
+        panel.update(pairs: pairs, sourceLanguage: sourceLanguage, targetLanguage: targetLanguage)
+        panel.setFrameOrigin(panelOrigin(for: panel, selection: selection))
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        Log.ocr.info("translated \(sourceLanguage, privacy: .public)->\(targetLanguage, privacy: .public) paragraphs=\(pairs.count, privacy: .public)")
     }
 
     private func showTranslationFailure(source: String, message: String) {

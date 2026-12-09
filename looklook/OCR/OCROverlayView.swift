@@ -84,6 +84,12 @@ final class OCROverlayView: NSView {
 
     var allText: String { model.text }
 
+    /// 翻译用：按段落切开（段内软换行已拼好，段间保留断开）
+    var selectedParagraphs: [String] {
+        guard let selectionRange else { return [] }
+        return model.paragraphs(in: selectionRange, column: selectionColumn)
+    }
+
     /// 复制用：把容器折行的软换行拼回段落（中文不加空格，英文补空格）
     var selectedTextReflowed: String {
         guard let selectionRange else { return "" }

@@ -69,7 +69,18 @@ enum OCRColumnSelfTest {
             failures.append("样本里缺折行两行")
         }
 
-        // 6. 单列文本不能被切碎（普通段落回归）
+        // 6. 分段：同列里被容器折出来的行合成一段，中间有大间距就断段
+        let midLine = index(of: "采购人可选", in: model, last: true)
+        if let midLine {
+            let oneParagraph = model.paragraphs(in: model.selectedRange(anchor: anchor, current: midLine),
+                                               column: model.column(of: anchor))
+            check(oneParagraph.count == 1, "列内折行应合成 1 段，实际 \(oneParagraph.count) 段")
+        }
+        let twoParagraphs = model.paragraphs(in: model.selectedRange(anchor: anchor, current: bottom),
+                                            column: model.column(of: anchor))
+        check(twoParagraphs.count == 2, "中间留大间距时应断成 2 段，实际 \(twoParagraphs.count) 段")
+
+        // 7. 单列文本不能被切碎（普通段落回归）
         let paragraph = OCRSelectionModel(result: singleColumnFixture())
         check(paragraph.columns.count == 1, "单列段落应只有 1 个列带，实际 \(paragraph.columns.count)")
         check(paragraph.selectionColumn(anchor: 0, from: CGPoint(x: 0.1, y: 0.7),

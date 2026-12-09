@@ -19,6 +19,8 @@ final class OCRTranslationPanel: NSPanel {
     private let closeButton = NSButton(title: "关闭", target: nil, action: nil)
     private let settingsButton = NSButton(title: "打开设置", target: nil, action: nil)
 
+    /// 译文区高度：单段 96pt 够看；多段对照要更高的窗口，否则每段都得滚
+    private var scrollHeight = NSScrollView().heightAnchor.constraint(equalToConstant: 96)
     private static let width: CGFloat = 372
     private static let contentWidth: CGFloat = 344
 
@@ -127,7 +129,7 @@ final class OCRTranslationPanel: NSPanel {
 
             sourceLabel.widthAnchor.constraint(equalToConstant: Self.contentWidth),
             scroll.widthAnchor.constraint(equalToConstant: Self.contentWidth),
-            scroll.heightAnchor.constraint(equalToConstant: 96),
+            scrollHeight,
             buttons.widthAnchor.constraint(equalToConstant: Self.contentWidth)
         ])
 
@@ -140,6 +142,7 @@ final class OCRTranslationPanel: NSPanel {
     func update(source: String, outcome: OCRTranslationOutcome) {
         translationText = outcome.translated
         header.stringValue = "翻译 · \(outcome.sourceLanguage) → \(outcome.targetLanguage)"
+        sourceLabel.isHidden = false
         sourceLabel.stringValue = source
         copyButton.isEnabled = true
         settingsButton.isHidden = true
@@ -147,6 +150,46 @@ final class OCRTranslationPanel: NSPanel {
         translationView.scrollToBeginningOfDocument(nil)
         layoutIfNeeded()
         setContentSize(contentView?.fittingSize ?? frame.size)
+    }
+
+    /// 一段原文、一段译文交替显示（行间插译文）。
+    ///
+    /// 为什么不用一张大文本框把原文译文混在一起：混排之后复制会连原文一起带走。
+    /// 这里译文单独存 `translationText`，「复制译文」拿到的仍然只有译文。
+    func update(pairs: [(source: String, translated: String)],
+                sourceLanguage: String, targetLanguage: String) {
+        translationText = pairs.map(\.translated).joined(separator: "\n\n")
+        header.stringValue = pairs.count > 1
+            ? "翻译 · \(sourceLanguage) → \(targetLanguage) · \(pairs.count) 段"
+            : "翻译 · \(sourceLanguage) → \(targetLanguage)"
+        sourceLabel.isHidden = true
+        sourceLabel.stringValue = ""
+        translationView.textStorage?.setAttributedString(Self.bilingual(pairs))
+        copyButton.isEnabled = !translationText.isEmpty
+        settingsButton.isHidden = true
+        scrollHeight.constant = pairs.count > 1 ? 220 : 96
+        translationView.scrollToBeginningOfDocument(nil)
+        layoutIfNeeded()
+        setContentSize(contentView?.fittingSize ?? frame.size)
+    }
+
+    /// 原文用次要色小字，译文用正文字号；空译文（翻译失败那一段）不留空行
+    private static func bilingual(_ pairs: [(source: String, translated: String)]) -> NSAttributedString {
+        let output = NSMutableAttributedString()
+        let sourceAttrs: [NSAttributedString.Key: Any] = [
+            .font: Theme.Typography.caption,
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let translatedAttrs: [NSAttributedString.Key: Any] = [
+            .font: Theme.Typography.body,
+            .foregroundColor: NSColor.labelColor
+        ]
+        for (index, pair) in pairs.enumerated() {
+            if index > 0 { output.append(NSAttributedString(string: "\n")) }
+            output.append(NSAttributedString(string: pair.source + "\n", attributes: sourceAttrs))
+            output.append(NSAttributedString(string: pair.translated, attributes: translatedAttrs))
+        }
+        return output
     }
 
     /// 失败态：只有一个原因和一个关闭按钮，不给假译文

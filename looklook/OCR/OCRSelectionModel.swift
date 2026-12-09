@@ -219,9 +219,17 @@ struct OCRSelectionModel {
     /// 3. 当前行右边缘贴着整块文字的右边缘（说明它顶到了容器宽度，是被折行的）。
     /// 中文之间直接相接，拉丁字符之间补一个空格；真正的段落换行原样保留。
     func reflowedText(in range: ClosedRange<Int>, column: Int? = nil) -> String {
+        paragraphs(in: range, column: column).joined(separator: "\n")
+    }
+
+    /// 把选区切成段落：段内软换行拼回一句，段与段之间断开。
+    ///
+    /// 翻译按段送出去——整段一次比逐行一次译得准（有上下文、不会把半句当整句），
+    /// 调用次数也少；回填时按段对齐，屏幕上就是“一段原文、一段译文”交替。
+    func paragraphs(in range: ClosedRange<Int>, column: Int? = nil) -> [String] {
         let segments = lineSegments(in: range, column: column)
-        guard let first = segments.first else { return "" }
-        guard segments.count > 1 else { return first.text }
+        guard let first = segments.first else { return [] }
+        guard segments.count > 1 else { return [first.text] }
         // 有列约束时，“整块文字的右边缘”只能按这一列算：全图取 max 会拿到最右一列的边，
         // 表格里本列的折行就永远判不成软换行，复制出来仍是硬换行。
         let blockRight: CGFloat
@@ -231,7 +239,7 @@ struct OCRSelectionModel {
             blockRight = lineBoxes.map(\.maxX).max() ?? 0
         }
 
-        var output = first.text
+        var output: [String] = [first.text]
         for index in 1..<segments.count {
             let previous = segments[index - 1]
             let current = segments[index]
@@ -246,12 +254,12 @@ struct OCRSelectionModel {
             }
             if joined {
                 if joinedNeedsSpace(previous.text, current.text) {
-                    output += " "
+                    output[output.count - 1] += " "
                 }
+                output[output.count - 1] += current.text
             } else {
-                output += "\n"
+                output.append(current.text)
             }
-            output += current.text
         }
         return output
     }
