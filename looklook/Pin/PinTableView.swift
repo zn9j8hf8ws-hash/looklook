@@ -286,6 +286,7 @@ final class PinTableView: NSView {
     // MARK: - 滚轮 / 右键
 
     override func scrollWheel(with event: NSEvent) {
+        guard !(pin?.isLocked ?? false) else { return }
         let steps = zoomGate.steps(now: event.timestamp,
                                    phase: event.phase,
                                    momentumPhase: event.momentumPhase,
@@ -311,7 +312,7 @@ final class PinTableView: NSView {
         menu.addItem(withTitle: "复制选中单元格", action: #selector(copySelectionAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "复制整表（TSV）", action: #selector(copyAllAction), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "关闭这张钉图", action: #selector(closePin), keyEquivalent: "").target = self
+        pin?.appendPinMenuItems(to: menu)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 

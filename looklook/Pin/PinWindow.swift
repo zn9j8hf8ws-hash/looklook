@@ -10,6 +10,8 @@ final class PinWindow: NSPanel {
     private(set) var content: PinContent
     private(set) var scale: CGFloat = 1
     private(set) var imageOpacity: CGFloat = 1
+    /// 锁定后不能拖、不能缩放调透明度、双击和 Esc 都不关，防手滑
+    private(set) var isLocked = false
     /// 原始内容尺寸（点）
     let baseSize: CGSize
 
@@ -67,6 +69,7 @@ final class PinWindow: NSPanel {
     /// Esc 关闭：只在钉图自己成为键盘焦点时生效，不装全局监听，避免抢占别的应用
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
+            guard !isLocked else { return }
             PinManager.shared.close(self)
             return
         }
@@ -74,8 +77,39 @@ final class PinWindow: NSPanel {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        guard !isLocked else { return }
         PinManager.shared.close(self)
     }
+
+    // MARK: - 锁定
+
+    func setLocked(_ locked: Bool) {
+        isLocked = locked
+        Log.capture.info("pin \(locked ? "locked" : "unlocked", privacy: .public)")
+    }
+
+    @objc private func toggleLockAction() { setLocked(!isLocked) }
+
+    /// 各内容视图的右键菜单共用这一段：锁定、关闭这张/其他/全部、恢复
+    func appendPinMenuItems(to menu: NSMenu) {
+        menu.addItem(withTitle: isLocked ? "解锁这张钉图" : "锁定这张钉图",
+                     action: #selector(toggleLockAction), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "关闭这张钉图", action: #selector(closeSelfAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "关闭其他钉图", action: #selector(closeOthersAction), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "关闭全部钉图", action: #selector(closeAllAction), keyEquivalent: "").target = self
+        if PinManager.shared.canRestore {
+            let restore = NSMenuItem(title: "恢复上一张钉图", action: #selector(restoreAction), keyEquivalent: "z")
+            restore.keyEquivalentModifierMask = .command
+            restore.target = self
+            menu.addItem(restore)
+        }
+    }
+
+    @objc private func closeSelfAction() { PinManager.shared.close(self) }
+    @objc private func closeOthersAction() { PinManager.shared.closeOthers(keeping: self) }
+    @objc private func closeAllAction() { PinManager.shared.closeAll() }
+    @objc private func restoreAction() { _ = PinManager.shared.restoreLast() }
 
     // MARK: - 缩放 / 透明度
 
@@ -155,6 +189,8 @@ final class PinImageView: NSView {
         window?.orderFrontRegardless()
         // 抢键盘焦点，Esc 才能落到这张图上（面板不激活应用，只拿 key）
         window?.makeKey()
+        // 锁定的钉图只抬起、不响应拖动和双击关闭
+        guard !pin.isLocked else { return }
         // 双击关闭（Snipaste 同款手势）
         if event.clickCount == 2 {
             PinManager.shared.close(pin)
@@ -164,6 +200,7 @@ final class PinImageView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        guard !pin.isLocked else { return }
         // 普通滚轮缩放；按住 ⌥ 改透明度（手册 v3 约定）。
         // 缩放/透明度都按“档”走，不拿原始 delta 直连——见 PinZoomGate。
         let steps = zoomGate.steps(now: event.timestamp,
@@ -181,16 +218,13 @@ final class PinImageView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         let menu = NSMenu()
-        menu.addItem(withTitle: "关闭这张钉图", action: #selector(closePin), keyEquivalent: "").target = self
         menu.addItem(withTitle: "复制图片", action: #selector(copyPin), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "关闭全部钉图", action: #selector(closeAll), keyEquivalent: "").target = self
+        pin.appendPinMenuItems(to: menu)
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
-    @objc private func closePin() { PinManager.shared.close(pin) }
     @objc private func copyPin() { PinManager.shared.copyImage(of: pin) }
-    @objc private func closeAll() { PinManager.shared.closeAll() }
 }
 
 
@@ -225,6 +259,7 @@ final class PinFileView: NSView {
     override func mouseDown(with event: NSEvent) {
         pin.orderFrontRegardless()
         pin.makeKey()
+        guard !pin.isLocked else { return }
         if event.clickCount == 2 {
             PinManager.shared.close(pin)
             return

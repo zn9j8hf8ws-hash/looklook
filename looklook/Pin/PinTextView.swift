@@ -104,12 +104,14 @@ final class PinTextView: NSView, NSTextViewDelegate {
             beginEditing()
             return
         }
+        guard !pin.isLocked else { return }
         pin.performDrag(with: event)
     }
 
     // MARK: - 滚轮
 
     override func scrollWheel(with event: NSEvent) {
+        guard !pin.isLocked else { return }
         let steps = zoomGate.steps(now: event.timestamp,
                                    phase: event.phase,
                                    momentumPhase: event.momentumPhase,

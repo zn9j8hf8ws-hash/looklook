@@ -60,6 +60,7 @@ enum PinSelfTest {
         }
 
         if !Self.borderMatrix(dir) { failures += 1 }
+        if !Self.lifecycle() { failures += 1 }
 
         for window in windows {
             window.orderOut(nil)
@@ -68,6 +69,62 @@ enum PinSelfTest {
 
         print(failures == 0 ? "pin-selftest: PASS" : "pin-selftest: FAIL")
         return failures == 0 ? 0 : 1
+    }
+
+    /// 组织动作的状态机：锁定 → 关闭 → 恢复 → 关其他 → 关全部。
+    /// 这些是纯状态，不靠截图判断，直接断言数量与标记。
+    private static func lifecycle() -> Bool {
+        let manager = PinManager.shared
+        var ok = true
+        func expect(_ condition: Bool, _ name: String) {
+            print("pin-selftest: \(name) -> \(condition ? "ok" : "FAIL")")
+            if !condition { ok = false }
+        }
+        guard let sample = SelfTestShot.sampleImage(width: 240, height: 160) else {
+            print("pin-selftest: 生命周期样张失败")
+            return false
+        }
+        let size = CGSize(width: 120, height: 80)
+        // 先清干净，避免上一轮残留影响计数
+        manager.resetAll()
+
+        let first = manager.pin(image: sample, pointSize: size)
+        let second = manager.pin(image: sample, pointSize: size)
+        expect(manager.count == 2, "开两张 count=2")
+
+        guard let first else {
+            print("pin-selftest: 第一张没建起来 FAIL")
+            return false
+        }
+        first.setLocked(true)
+        expect(first.isLocked, "锁定生效")
+
+        manager.close(first)
+        expect(manager.count == 1, "关闭一张 count=1")
+        expect(manager.canRestore, "关闭后可恢复")
+
+        let restored = manager.restoreLast()
+        expect(restored != nil && manager.count == 2, "恢复后 count=2")
+        expect(restored?.isLocked == true, "恢复保留锁定状态")
+
+        guard let keeper = restored else {
+            print("pin-selftest: 恢复出来的窗口拿不到 FAIL")
+            return false
+        }
+        manager.closeOthers(keeping: keeper)
+        expect(manager.count == 1 && manager.pins.first === keeper, "关其他只留当前")
+
+        manager.closeAll(confirming: false)
+        expect(manager.count == 0, "关全部 count=0")
+
+        _ = manager.restoreLast()
+        _ = manager.restoreLast()
+        _ = manager.restoreLast()
+        expect(manager.count >= 1, "连续恢复能找回")
+        manager.resetAll()
+        expect(manager.count == 0 && !manager.canRestore, "收尾清空")
+        _ = second
+        return ok
     }
 
     /// 描边参数冻结前的背景矩阵：白 / 黑 / 高饱和红，三种底上都要能看出边，又不能抢眼。

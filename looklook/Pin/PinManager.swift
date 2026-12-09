@@ -14,7 +14,21 @@ final class PinManager {
     private(set) var isClickThrough = false
     private var cascadeIndex = 0
 
+    /// 关掉的钉图留一份底：位置、大小、缩放、透明度、锁定状态都记着，能原样恢复
+    struct ClosedPin {
+        let content: PinContent
+        let baseSize: CGSize
+        let frame: CGRect
+        let scale: CGFloat
+        let opacity: CGFloat
+        let locked: Bool
+    }
+    private var closedStack: [ClosedPin] = []
+    /// 最多记 10 张，再多就把最早的挤掉
+    private let closedLimit = 10
+
     var count: Int { pins.count }
+    var canRestore: Bool { !closedStack.isEmpty }
 
     // MARK: - 创建
 
@@ -130,13 +144,68 @@ final class PinManager {
     // MARK: - 关闭 / 隐藏
 
     func close(_ window: PinWindow) {
+        remember(window)
         window.orderOut(nil)
         pins.removeAll { $0 === window }
     }
 
-    func closeAll() {
+    /// 关掉除这张以外的所有钉图
+    func closeOthers(keeping window: PinWindow) {
+        for other in pins where other !== window {
+            remember(other)
+            other.orderOut(nil)
+        }
+        pins = pins.filter { $0 === window }
+    }
+
+    /// 多张时先问一句：一次关光不容易后悔，单张不弹
+    func closeAll(confirming: Bool = true) {
+        guard !pins.isEmpty else { return }
+        if confirming, pins.count > 1 {
+            let alert = NSAlert()
+            alert.messageText = "关闭全部 \(pins.count) 张钉图？"
+            alert.informativeText = "关掉之后可以在右键菜单里用「恢复上一张钉图」（⌘Z）找回，最多保留 10 张。"
+            alert.addButton(withTitle: "关闭全部")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        for window in pins {
+            remember(window)
+            window.orderOut(nil)
+        }
+        pins.removeAll()
+    }
+
+    /// 重置用的硬清空：不记录、不询问，连恢复栈一起丢掉
+    func resetAll() {
         for window in pins { window.orderOut(nil) }
         pins.removeAll()
+        closedStack.removeAll()
+    }
+
+    private func remember(_ window: PinWindow) {
+        closedStack.append(ClosedPin(content: window.content,
+                                     baseSize: window.baseSize,
+                                     frame: window.frame,
+                                     scale: window.scale,
+                                     opacity: window.imageOpacity,
+                                     locked: window.isLocked))
+        if closedStack.count > closedLimit { closedStack.removeFirst(closedStack.count - closedLimit) }
+    }
+
+    /// 恢复最近关掉的那张：内容、位置、大小、缩放、透明度、锁定状态全部还原
+    @discardableResult
+    func restoreLast() -> PinWindow? {
+        guard let last = closedStack.popLast() else { return nil }
+        let window = PinWindow(content: last.content, baseSize: last.baseSize, frame: last.frame)
+        window.setLocked(last.locked)
+        window.applyScale(last.scale)
+        window.applyOpacity(last.opacity)
+        window.ignoresMouseEvents = isClickThrough
+        window.orderFrontRegardless()
+        pins.append(window)
+        Log.capture.info("pin restored: total=\(self.pins.count)")
+        return window
     }
 
     // MARK: - 穿透
