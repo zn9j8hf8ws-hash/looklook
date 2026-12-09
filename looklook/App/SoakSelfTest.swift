@@ -6,7 +6,7 @@ import ScreenCaptureKit
 
 /// `--selftest-soak <dir> [分钟]`：耐久测试。
 ///
-/// 在同一个进程里反复跑「截图 → OCR → 长图拼接 → 贴图 → 录 6 秒 → 收掉」，
+/// 在同一个进程里反复跑「截图 → OCR → 长图拼接 → 钉图 → 录 6 秒 → 收掉」，
 /// 每秒采一次 RSS / CPU / 主线程定时器抖动，输出 CSV 和一份小结。
 /// 目的不是验功能，是看长时间运行下内存、CPU、磁盘和卡顿会不会漂。
 enum SoakSelfTest {
@@ -186,7 +186,7 @@ enum SoakSelfTest {
                 }
                 record(stageName: "scroll", seconds: Date().timeIntervalSince(scrollStart))
 
-                // ④ 贴图：5 张，贴完立刻关
+                // ④ 钉图：5 张，贴完立刻关
                 stage = "pin"
                 let pinStart = Date()
                 if active("pin"), let image = screenImage, let patch = crop(image, x: 200, y: 200, width: 800, height: 500) {
@@ -277,7 +277,7 @@ enum SoakSelfTest {
             var report: [String] = []
             report.append("# 耐久测试（\(Int(minutes)) 分钟）")
             report.append("")
-            report.append("- 全程 \(cycle) 轮循环，每轮：截图 → OCR → 长图拼接 → 5 张贴图 → 录 6 秒")
+            report.append("- 全程 \(cycle) 轮循环，每轮：截图 → OCR → 长图拼接 → 5 张钉图 → 录 6 秒")
             report.append(String(format: "- 内存：起始 %.1f MB，结束 %.1f MB，峰值 %.1f MB", 
                                  Double(rows.count > 1 ? Double(rows[1].split(separator: ",")[1]) ?? 0 : 0),
                                  rssMB(), peakRSS))

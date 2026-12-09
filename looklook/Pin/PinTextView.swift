@@ -1,6 +1,6 @@
 import AppKit
 
-/// 文字贴图的内容视图：排版走 `TextLayoutEngine`（和标注文字同一套），不把文字烧成位图。
+/// 文字钉图的内容视图：排版走 `TextLayoutEngine`（和标注文字同一套），不把文字烧成位图。
 ///
 /// 交互约定（手册 §7 第 8 条）：
 /// - 普通滚轮：内容滚动（文字比窗口高时）
@@ -21,7 +21,7 @@ final class PinTextView: NSView, NSTextViewDelegate {
     private var editor: NSTextView?
     private var zoomGate = PinZoomGate()
 
-    /// 文字贴图不靠窗口拉伸缩放：改字号，再按新尺寸重排窗口
+    /// 文字钉图不靠窗口拉伸缩放：改字号，再按新尺寸重排窗口
     func setDisplayScale(_ value: CGFloat) {
         displayScale = min(3, max(0.5, value))
         relayout()

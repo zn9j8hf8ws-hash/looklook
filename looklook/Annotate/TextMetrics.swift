@@ -32,7 +32,7 @@ enum TextMetrics {
         case .right: paragraph.alignment = .right
         }
         paragraph.lineBreakMode = .byWordWrapping
-        // 行距保持 1.0：文字贴图和标注共用这套度量，加行高会把标注框里的墨迹压下去 10pt（D-098）
+        // 行距保持 1.0：文字钉图和标注共用这套度量，加行高会把标注框里的墨迹压下去 10pt（D-098）
         return paragraph
     }
 

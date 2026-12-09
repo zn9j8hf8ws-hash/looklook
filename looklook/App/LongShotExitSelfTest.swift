@@ -19,7 +19,7 @@ enum LongShotExitSelfTest {
 
         for (name, size) in cases {
             let panel = LongShotExitPanel(imageSize: size)
-            panel.show(detail: "贴图会缩到 0.9 屏高 · 识别文字可直接转表格")
+            panel.show(detail: "钉图会缩到 0.9 屏高 · 识别文字可直接转表格")
             if SelfTestShot.window(panel, to: dir.appendingPathComponent(name)) {
                 print("longshot-exit-selftest: \(name) -> ok")
             } else {

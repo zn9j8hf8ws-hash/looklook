@@ -1,13 +1,13 @@
 import AppKit
 
-/// 一张贴图的内容。
+/// 一张钉图的内容。
 ///
 /// 手册 §6 要求「不要把不同内容强行渲染成位图」：图片是位图，文字保留字符串+样式，
 /// 文件保留 URL，各自有自己的显示方式，只是共用同一个窗口/管理层。
 enum PinContent {
     case image(CGImage)
     case text(String, AnnotationStyle)
-    /// 表格贴图存结构化二维数据，不是渲染位图
+    /// 表格钉图存结构化二维数据，不是渲染位图
     case table(TableGrid)
     case file(URL)
 
@@ -25,7 +25,7 @@ enum PinContent {
     }
 }
 
-/// 贴图的纯几何计算，脱离窗口也能测。
+/// 钉图的纯几何计算，脱离窗口也能测。
 enum PinGeometry {
 
     static let minScale: CGFloat = 0.1
@@ -39,12 +39,12 @@ enum PinGeometry {
         min(maxScale, max(minScale, scale * pow(stepFactor, CGFloat(steps))))
     }
 
-    /// 透明度：⌥+滚轮，一档 8%，0.2 到 1（不做全透明，否则用户找不到贴图）
+    /// 透明度：⌥+滚轮，一档 8%，0.2 到 1（不做全透明，否则用户找不到钉图）
     static func opacity(_ value: CGFloat, steps: Int) -> CGFloat {
         min(1, max(0.2, value + CGFloat(steps) * 0.08))
     }
 
-    /// 新贴图放在鼠标附近，并整体夹进屏幕可见区域
+    /// 新钉图放在鼠标附近，并整体夹进屏幕可见区域
     static func origin(centeredAt point: CGPoint, size: CGSize, in visible: CGRect) -> CGPoint {
         var x = point.x - size.width / 2
         var y = point.y - size.height / 2
@@ -53,7 +53,7 @@ enum PinGeometry {
         return CGPoint(x: x, y: y)
     }
 
-    /// 多张贴图依次错开 24pt，避免完全重叠看不出有几张
+    /// 多张钉图依次错开 24pt，避免完全重叠看不出有几张
     static func cascaded(_ origin: CGPoint, index: Int, size: CGSize, in visible: CGRect) -> CGPoint {
         let step = CGFloat(index % 8) * 24
         return Self.origin(centeredAt: CGPoint(x: origin.x + size.width / 2 + step,
@@ -64,7 +64,7 @@ enum PinGeometry {
 }
 
 
-/// 贴图滚轮闸门：把连续滚轮事件换成“档”。
+/// 钉图滚轮闸门：把连续滚轮事件换成“档”。
 ///
 /// 截图那边的教训同样适用：原始 delta 直接喂给指数映射，触控板一次滑动几十个事件，
 /// 几毫秒就顶到 6 倍或 0.1 倍。这里的规则：

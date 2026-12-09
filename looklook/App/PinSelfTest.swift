@@ -1,6 +1,6 @@
 import AppKit
 
-/// `--selftest-pin`：把三种贴图窗口真开起来截图，补齐 P0 审计里没有证据的贴图界面。
+/// `--selftest-pin`：把三种钉图窗口真开起来截图，补齐 P0 审计里没有证据的钉图界面。
 ///
 /// 只验证视觉：开窗、截图、关窗。不写用户目录，不改任何设置。
 @MainActor
@@ -12,7 +12,7 @@ enum PinSelfTest {
         var failures = 0
         var windows: [PinWindow] = []
 
-        // 图片贴图：480×300 点
+        // 图片钉图：480×300 点
         if let image = SelfTestShot.sampleImage(width: 960, height: 600) {
             let size = CGSize(width: 480, height: 300)
             let window = PinWindow(content: .image(image), baseSize: size,
@@ -27,9 +27,9 @@ enum PinSelfTest {
             print("pin-selftest: 样张生成失败"); failures += 1
         }
 
-        // 文字贴图：跟真实入口同一份样式（默认文字样式）
+        // 文字钉图：跟真实入口同一份样式（默认文字样式）
         let style = AnnotationStyle.default(for: .text)
-        let text = "贴图文字：行距、字号、背景填充都要能看清。\n第二行用来核对换行后的对齐。"
+        let text = "钉图文字：行距、字号、背景填充都要能看清。\n第二行用来核对换行后的对齐。"
         let textSize = CGSize(width: 420, height: 120)
         let textWindow = PinWindow(content: .text(text, style), baseSize: textSize,
                                    frame: CGRect(origin: CGPoint(x: 120, y: 120), size: textSize))
@@ -40,7 +40,7 @@ enum PinSelfTest {
             print("pin-selftest: text FAIL"); failures += 1
         }
 
-        // 表格贴图：4 行 3 列，跟 --selftest-table 的样张同构
+        // 表格钉图：4 行 3 列，跟 --selftest-table 的样张同构
         let grid = TableGrid(rows: [["商品名称", "单价", "数量"],
                                     ["电脑桌 B", "660.00", "45"],
                                     ["办公椅", "320.00", "12"],

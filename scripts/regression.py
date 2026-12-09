@@ -24,7 +24,7 @@ CASES = [
     ("标注", "--selftest-annotate-pad", "标注二级面板", ["{ev}"]),
     ("OCR", "--selftest-ocr", "文字识别与复制", ["Tests/Fixtures/ocr", "{ev}"]),
     ("OCR", "--selftest-ocr-ui", "OCR 覆盖层界面", ["Tests/Fixtures/ocr", "{ev}"]),
-    ("表格", "--selftest-table", "表格识别与表格贴图", ["Tests/Fixtures/table", "{ev}"]),
+    ("表格", "--selftest-table", "表格识别与表格钉图", ["Tests/Fixtures/table", "{ev}"]),
     ("录屏", "--selftest-record", "录制链路与导出", ["{ev}"]),
     ("录屏", "--selftest-record-hud", "录制 HUD 与排除自身", ["{ev}"]),
     ("录屏", "--selftest-record-audio", "系统声音/麦克风采集", ["{ev}"]),

@@ -92,22 +92,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let pinRoot = NSMenuItem(title: "贴图", action: nil, keyEquivalent: "")
+        let pinRoot = NSMenuItem(title: "钉图", action: nil, keyEquivalent: "")
         let pinMenu = NSMenu()
-        let pinClipboardItem = NSMenuItem(title: "贴剪贴板图片", action: #selector(pinClipboard), keyEquivalent: "")
+        let pinClipboardItem = NSMenuItem(title: "钉剪贴板图片", action: #selector(pinClipboard), keyEquivalent: "")
         pinClipboardItem.target = self
         pinMenu.addItem(pinClipboardItem)
-        let pinFileItem = NSMenuItem(title: "贴图片文件…", action: #selector(pinImageFiles), keyEquivalent: "o")
+        let pinFileItem = NSMenuItem(title: "钉一张图片文件…", action: #selector(pinImageFiles), keyEquivalent: "o")
         pinFileItem.target = self
         pinMenu.addItem(pinFileItem)
         let resetScaleItem = NSMenuItem(title: "全部重置为 100%", action: #selector(resetPinScales), keyEquivalent: "")
         resetScaleItem.target = self
         pinMenu.addItem(resetScaleItem)
-        let closePinsItem = NSMenuItem(title: "关闭全部贴图", action: #selector(closePins), keyEquivalent: "")
+        let closePinsItem = NSMenuItem(title: "关闭全部钉图", action: #selector(closePins), keyEquivalent: "")
         closePinsItem.target = self
         pinMenu.addItem(closePinsItem)
         pinMenu.addItem(.separator())
-        let throughItem = NSMenuItem(title: "贴图鼠标穿透", action: #selector(togglePinClickThrough), keyEquivalent: "")
+        let throughItem = NSMenuItem(title: "钉图鼠标穿透", action: #selector(togglePinClickThrough), keyEquivalent: "")
         throughItem.target = self
         throughItem.state = .off
         clickThroughItem = throughItem
@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .gif, .bmp, .webP]
-        panel.message = "选择要贴到屏幕上的图片"
+        panel.message = "选择要钉到屏幕上的图片"
         guard panel.runModal() == .OK else { return }
         let created = PinManager.shared.pinImageFiles(panel.urls)
         if created == 0 {

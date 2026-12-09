@@ -215,7 +215,7 @@ struct CaptureSettings: Codable, Equatable {
     var captureMouseCursor: Bool = false
     /// 双击选区完成截图时做什么：copy / save / pin / none。默认复制，与改版前一致
     var afterCaptureAction: String = "copy"
-    /// 复制/贴图的同时顺手存一份到默认目录。默认关
+    /// 复制/钉图的同时顺手存一份到默认目录。默认关
     var saveCopyAlongside: Bool = false
     init() {}
 

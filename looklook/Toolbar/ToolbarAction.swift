@@ -24,7 +24,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
     case copy
 
     /// 默认工具条（2026-12-06 用户定稿）：
-    /// 矩形 箭头 画笔 文字 | 马赛克 编号 | 长截图 录屏 | 贴图 保存 |「更多」美化/文字识别/取色
+    /// 矩形 箭头 画笔 文字 | 马赛克 编号 | 长截图 录屏 | 钉图 保存 |「更多」美化/文字识别/取色
     /// 撤销重做靠 ⌘Z/⇧⌘Z，关闭靠 Esc，复制靠双击选区——都不再占按钮。
     static let defaultActions: [ToolbarAction] = [
         .rect, .arrow, .pen, .text,
@@ -88,7 +88,7 @@ enum ToolbarAction: String, CaseIterable, Codable {
         case .scrollCapture: return "长截图"
         case .ocr: return "文字识别"
         case .record: return "录屏"
-        case .pin: return "贴图"
+        case .pin: return "钉图"
         case .save: return "保存"
         }
     }

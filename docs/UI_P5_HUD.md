@@ -11,7 +11,7 @@
 | `looklook/UI/HUDSurface.swift`（新） | `HUDMetrics`（44 / 12 / 12 / 26 / 28 / 4 / 黑 0.80 / 白 0.14）、`HUDSurface` 自绘圆角底、`HUDTextButton`、`HUDIconButton`、`NSImage.tinted(with:)` |
 | `looklook/Record/RecordingHUD.swift` | 两行改单行：红点 10 + 计时 17pt 等宽 + 麦克风小图标 + 状态 11pt；右侧 4 个 28pt 圆图标（标注 / 暂停 / 停止 / 取消）；标注态换 4 个文字胶囊，宽度 340↔404 动态切换且保持窗口中心 |
 | `looklook/Scroll/ScrollCaptureHUD.swift` | 改 `HUDSurface` 396×44，单行 + 完成 / 取消 |
-| `looklook/Scroll/LongShotExitPanel.swift` | 改 `HUDSurface` 660×44，标题 + 说明垂直成块（整块 centerY），右侧 5 个胶囊，贴图为主按钮 |
+| `looklook/Scroll/LongShotExitPanel.swift` | 改 `HUDSurface` 660×44，标题 + 说明垂直成块（整块 centerY），右侧 5 个胶囊，钉图为主按钮 |
 | `looklook/Record/RecordingController.swift` | 启动时 `hud.setMicrophoneOn(audioSetup.microphone)` |
 | `looklook/App/LongShotExitSelfTest.swift` | 补 `panel.show(detail:)` 与 `longshot-hud.png` 取证 |
 

@@ -43,7 +43,7 @@ struct TableGrid: Equatable {
             .joined(separator: "\n")
     }
 
-    /// 某个矩形区域（行列范围）的 TSV，贴图里复制选区用
+    /// 某个矩形区域（行列范围）的 TSV，钉图里复制选区用
     func tsv(rowRange: ClosedRange<Int>, columnRange: ClosedRange<Int>) -> String {
         let rows = rowRange.compactMap { self.rows.indices.contains($0) ? self.rows[$0] : nil }
         return rows.map { row in

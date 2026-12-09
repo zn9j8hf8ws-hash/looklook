@@ -1861,14 +1861,14 @@ final class OCRPanelTextView: NSTextView {
         }
     }
 
-    /// 「贴图」按钮：把当前选区（含标注）贴到桌面，然后结束本次截图
+    /// 「钉图」按钮：把当前选区（含标注）贴到桌面，然后结束本次截图
     private func pinImage() {
         guard let selection else { return }
         guard let image = composeFinalImage() else {
-            onError?("无法生成贴图图像，请重试。")
+            onError?("无法生成钉图，请重试。")
             return
         }
-        // 贴图窗口落在原选区位置：选区是 quartz 坐标（y 向下），PinWindow 用 appKit 坐标。
+        // 钉图窗口落在原选区位置：选区是 quartz 坐标（y 向下），PinWindow 用 appKit 坐标。
         let center = result.geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
         PinManager.shared.pin(image: image, pointSize: selection.size, at: center)
         finish()
@@ -1969,10 +1969,10 @@ final class OCRPanelTextView: NSTextView {
     }
 ```
 
-## CaptureSession 复制 / 贴图 / 导出（同上文件）
+## CaptureSession 复制 / 钉图 / 导出（同上文件）
 
 ```swift
-    // MARK: - OCR 复制 / 贴图 / 面板
+    // MARK: - OCR 复制 / 钉图 / 面板
 
     private func copyOCRSelection() {
         guard let overlay = ocrOverlay else { return }

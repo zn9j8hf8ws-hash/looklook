@@ -1,6 +1,6 @@
 import AppKit
 
-/// 表格贴图的内容视图：底层是 `TableGrid` 二维数据，不是渲染好的位图。
+/// 表格钉图的内容视图：底层是 `TableGrid` 二维数据，不是渲染好的位图。
 ///
 /// 交互（手册 §8）：
 /// - 单击选格、拖动/Range 选区域、⌘C 复制选区 TSV；
@@ -311,7 +311,7 @@ final class PinTableView: NSView {
         menu.addItem(withTitle: "复制选中单元格", action: #selector(copySelectionAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "复制整表（TSV）", action: #selector(copyAllAction), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "关闭这张贴图", action: #selector(closePin), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "关闭这张钉图", action: #selector(closePin), keyEquivalent: "").target = self
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 

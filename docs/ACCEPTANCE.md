@@ -154,7 +154,7 @@
 - 证据：`testEveryPageRendersContent`；`--selftest-settings` 输出各页「内容自然高度」。
 
 **AC-SET-03 设置真实生效（有消费点才算）**
-- 判据：`annotation.*` → `CaptureSession` 初始化各工具样式；`capture.afterCaptureAction` → 双击选区；`capture.saveCopyAlongside` → 复制/贴图后落盘；`recording.frameRate` → `minimumFrameInterval`；`recording.gif*` → `GIFExporter.Options`；`toolbar.*` 沿用原链路。
+- 判据：`annotation.*` → `CaptureSession` 初始化各工具样式；`capture.afterCaptureAction` → 双击选区；`capture.saveCopyAlongside` → 复制/钉图后落盘；`recording.frameRate` → `minimumFrameInterval`；`recording.gif*` → `GIFExporter.Options`；`toolbar.*` 沿用原链路。
 - 判据：工具条上的复制/保存按钮**不受** `afterCaptureAction` 影响。
 
 **AC-SET-04 升级不丢配置**

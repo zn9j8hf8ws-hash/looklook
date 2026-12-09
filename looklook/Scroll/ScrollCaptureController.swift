@@ -101,7 +101,7 @@ final class ScrollCaptureController {
             return
         }
 
-        // 单张够长就先合成一张：可以调接缝、贴图、识别都拿整张
+        // 单张够长就先合成一张：可以调接缝、钉图、识别都拿整张
         if totalHeight <= Self.chunkHeight {
             guard let image = canvas.render(range: 0..<totalHeight), let url = Self.save(image: image) else {
                 Self.presentAlert(title: "保存失败", message: "长图没能写出来，换个输出目录再试。")
@@ -139,8 +139,8 @@ final class ScrollCaptureController {
     private func showExitPanel(image: CGImage, url: URL, parts: Int, canvas: ScrollCanvas, scale: CGFloat) {
         let panel = LongShotExitPanel(imageSize: CGSize(width: image.width, height: image.height))
         panel.show(detail: parts > 1
-                   ? "超长已分 \(parts) 张（每张 ≤\(Self.chunkHeight) px）；剪贴板、贴图、识别都用第一张"
-                   : "接下来：贴图 / 识别文字，或直接粘贴（已在剪贴板）")
+                   ? "超长已分 \(parts) 张（每张 ≤\(Self.chunkHeight) px）；剪贴板、钉图、识别都用第一张"
+                   : "接下来：钉图 / 识别文字，或直接粘贴（已在剪贴板）")
         panel.onAdjust = { [weak self, weak panel] in
             self?.editSeams(canvas: canvas, url: url, panel: panel)
         }
@@ -213,7 +213,7 @@ final class ScrollCaptureController {
         panel.onClose?()
     }
 
-    /// 贴图：按「不超过 0.9 屏高」等比缩小成点尺寸再贴，否则几千像素高的图会被屏幕夹成负坐标
+    /// 钉图：按「不超过 0.9 屏高」等比缩小成点尺寸再贴，否则几千像素高的图会被屏幕夹成负坐标
     private func pin(image: CGImage, scale: CGFloat) {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)

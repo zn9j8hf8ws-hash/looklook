@@ -1,6 +1,6 @@
 import AppKit
 
-/// P5 自检：固定样本 → Vision 识别 → 表格结构推断 → 预览线/表格贴图渲染图。
+/// P5 自检：固定样本 → Vision 识别 → 表格结构推断 → 预览线/表格钉图渲染图。
 ///
 /// 只做开发期验证，不参与正式交互；证据图写进 `build/evidence/` 方便肉眼核对。
 enum TableSelfTest {
@@ -114,7 +114,7 @@ enum TableSelfTest {
         save(container, to: url)
     }
 
-    /// 表格贴图的内容视图：看格子、文字、框线是否对
+    /// 表格钉图的内容视图：看格子、文字、框线是否对
     private static func renderPin(grid: TableGrid, to url: URL) {
         let size = NSSize(width: 600, height: 240)
         let view = PinTableView(frame: NSRect(origin: .zero, size: size), window: nil, grid: grid)

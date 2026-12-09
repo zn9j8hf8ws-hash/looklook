@@ -38,9 +38,9 @@
 | Esc 分层退出 | MISSING | PARTIAL | P1 只有"取消截图"一层；样式面板/绘制取消随 P2 补齐 |
 | 保存（PNG + 回读校验） | MISSING | DONE | 编码/写入/重读单测通过 |
 | 标注对象、选择、撤销重做 | MISSING | MISSING | P2 |
-| 图片贴图 / 多贴图 / 穿透 | MISSING | MISSING | P3 |
-| OCR（Vision）/ 文字贴图 | MISSING | MISSING | P4 |
-| 表格推断 / 表格贴图 | MISSING | MISSING | P5 |
+| 图片钉图 / 多钉图 / 穿透 | MISSING | MISSING | P3 |
+| OCR（Vision）/ 文字钉图 | MISSING | MISSING | P4 |
+| 表格推断 / 表格钉图 | MISSING | MISSING | P5 |
 | 录屏 / 音频 / HUD / 裁剪 / GIF | MISSING | MISSING | P6 |
 | 滚动长截图 / 固定栏识别 | MISSING | MISSING | P7 |
 | 完整设置面板 / 迁移 | MISSING | MISSING | P8；P1 仅落最小配置模型 |
@@ -56,7 +56,7 @@
 | A1 | 基线 §3.3 要求工具条 Tab/Shift+Tab 焦点遍历 | P1 未实现，标 PARTIAL | 键盘可达性不完整，P8 补齐 |
 | A2 | 基线 §3.5 "方向键逐像素微调"在选区未创建时无目标 | 仅在已有选区时生效 | 与预期一致，无功能缺失 |
 | A3 | 基线 §2.5 Esc 分层的前两层（文本编辑、样式面板）在 P1 不存在 | P1 直接取消截图 | P2 落地时补齐分层，属于阶段范围而非删功能 |
-| A4 | 未实现的工具条按钮（矩形/箭头/画笔/马赛克/文字/长截图/OCR/录屏/贴图） | 置灰 + 辅助功能标签，不做假动作 | 避免"看起来能用其实没实现"；P2–P6 逐个点亮 |
+| A4 | 未实现的工具条按钮（矩形/箭头/画笔/马赛克/文字/长截图/OCR/录屏/钉图） | 置灰 + 辅助功能标签，不做假动作 | 避免"看起来能用其实没实现"；P2–P6 逐个点亮 |
 | A5 | 基线 §13.1 推荐 KeyboardShortcuts 并称"支持沙盒" | 采用 2.3.0，当前未开 App Sandbox | 沙盒决策留到 P0 矩阵书面确认（见 DECISIONS D-008） |
 
 ---

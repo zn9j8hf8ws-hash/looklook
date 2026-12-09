@@ -569,7 +569,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
     private func buildShortcuts() {
         observeShortcutChanges()
-        append(row("截图", "框选、标注、贴图都从这里进。", control: shortcutRecorder(.capture)))
+        append(row("截图", "框选、标注、钉图都从这里进。", control: shortcutRecorder(.capture)))
         append(row("录制屏幕区域", "录制中按同一个键停止。", control: shortcutRecorder(.record)))
 
         let reset = NSButton(title: "恢复默认", target: self, action: #selector(resetShortcuts))
@@ -633,20 +633,20 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
 
         // 双击选区「完成截图」后的去向。工具条上的复制/保存是明确指令，不受这里影响。
         let actionPopup = NSPopUpButton()
-        actionPopup.addItems(withTitles: ["复制到剪贴板", "保存到默认目录", "贴到屏幕上", "什么都不做"])
+        actionPopup.addItems(withTitles: ["复制到剪贴板", "保存到默认目录", "钉到屏幕上", "什么都不做"])
         let actionIndex = ["copy", "save", "pin", "none"].firstIndex(of: settings.capture.effectiveAfterCaptureAction) ?? 0
         actionPopup.selectItem(at: actionIndex)
         actionPopup.target = self
         actionPopup.action = #selector(changeAfterCaptureAction(_:))
         append(row("截图完成后", "双击选区时执行这个动作。工具条按钮不受影响。", control: actionPopup))
 
-        // 只在「复制」「贴图」下有意义：保存本身就是存盘，不用再存一份
+        // 只在「复制」「钉图」下有意义：保存本身就是存盘，不用再存一份
         if ["copy", "pin"].contains(settings.capture.effectiveAfterCaptureAction) {
             let alongside = GlassSwitch()
             alongside.state = settings.capture.saveCopyAlongside ? .on : .off
             alongside.target = self
             alongside.action = #selector(toggleSaveAlongside(_:))
-            append(row("同时存一份到默认目录", "复制/贴图的同时留个文件，省得再手动存。", control: alongside))
+            append(row("同时存一份到默认目录", "复制/钉图的同时留个文件，省得再手动存。", control: alongside))
         }
     }
 
@@ -995,7 +995,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         let values = ["copy", "save", "pin", "none"]
         let index = min(max(0, sender.indexOfSelectedItem), values.count - 1)
         update { $0.capture.afterCaptureAction = values[index] }
-        // 「同时存一份」只在复制/贴图下出现
+        // 「同时存一份」只在复制/钉图下出现
         renderPage()
     }
 

@@ -1,10 +1,10 @@
 import AppKit
 import ImageIO
 
-/// 贴图管理：持有全部贴图窗口，提供统一入口（贴新图、隐藏/显示、关闭、穿透、复制）。
+/// 钉图管理：持有全部钉图窗口，提供统一入口（钉新图、隐藏/显示、关闭、穿透、复制）。
 ///
 /// 穿透一旦开启，只能从菜单栏恢复——这是手册 §6 的硬要求，所以这里必须有
-/// 不依赖点击贴图的恢复入口。
+/// 不依赖点击钉图的恢复入口。
 @MainActor
 final class PinManager {
 
@@ -106,7 +106,7 @@ final class PinManager {
         return created
     }
 
-    /// 全部回到 100%：多张贴图各自缩过之后，一条命令恢复原始大小
+    /// 全部回到 100%：多张钉图各自缩过之后，一条命令恢复原始大小
     func resetAllScales() {
         for window in pins { window.applyScale(1) }
     }
@@ -121,7 +121,7 @@ final class PinManager {
         return true
     }
 
-    /// 贴图落点所在屏幕的倍率：多屏倍率不同时，不能一律按主屏算
+    /// 钉图落点所在屏幕的倍率：多屏倍率不同时，不能一律按主屏算
     static func backingScale(at point: CGPoint) -> CGFloat {
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         return screen?.backingScaleFactor ?? 2

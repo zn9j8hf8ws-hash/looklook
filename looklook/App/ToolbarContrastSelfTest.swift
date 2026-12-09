@@ -60,6 +60,11 @@ enum ToolbarContrastSelfTest {
     static func run(directory: String) -> Int32 {
         let dir = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // 只给自检用：强制 App 外观，用来验证同一组底片在浅色/夜间下量出的数一致
+        if let forced = ProcessInfo.processInfo.environment["LOOKLOOK_SELFTEST_APPEARANCE"] {
+            NSApplication.shared.appearance = NSAppearance(named: forced == "dark" ? .darkAqua : .aqua)
+            print("toolbar-contrast: 强制外观 \(forced)")
+        }
         guard let screen = NSScreen.main else { print("FAIL: 没有屏幕"); return 1 }
         let scale = screen.backingScaleFactor
 
@@ -68,8 +73,12 @@ enum ToolbarContrastSelfTest {
             ("black", .black),
             ("color", NSColor(srgbRed: 0.94, green: 0.36, blue: 0.42, alpha: 1))
         ]
+        // 只测生产可达的材质：`CaptureToolbarPanel.backdrop` 全仓没有被赋过值，跑的一直是默认
+        // `.popover`；`.hud` 与 `.elevated` 是没接线的降级选项，其中 `.elevated` 走实心底、
+        // 完全不看底片，在夜间量出来是「白底 + 深条」（icon 4.18、border 6.46），
+        // 拿它当门槛会天天红。留着代码不等于要测它，矩阵只留 popover。
         let materials: [(String, CaptureToolbarPanel.Backdrop)] = [
-            ("hudWindow", .hud), ("popover", .popover), ("elevated", .elevated)
+            ("popover", .popover)
         ]
 
         var results: [Result] = []
@@ -157,6 +166,11 @@ enum ToolbarContrastSelfTest {
         panel.setFrame(CGRect(origin: origin, size: size), display: true)
         panel.orderFrontRegardless()
 
+        // 喂底片：生产路径由 `CaptureSession` 把选区截图交给 `applyBackdrop`，自检里没有截图，
+        // 用与背景窗同色的纯色图代替。不喂会掉进「底片为 nil」分支——玻璃显示真实毛玻璃，
+        // 图标明暗退回系统外观，同一组底片在夜间模式量出的数是反的，自检就没法当门槛。
+        panel.applyBackdrop(solid(color, size: size))
+
         RunLoop.main.run(until: Date().addingTimeInterval(0.45))
 
         let raw = dir.appendingPathComponent("raw-\(name)")
@@ -188,6 +202,16 @@ enum ToolbarContrastSelfTest {
                                            scale: screen.backingScaleFactor, pad: 6))?
             .writePNG(to: dir.appendingPathComponent("crop-\(name)"))
         return Shot(image: image, panelFrame: panelFrame, buttons: buttons)
+    }
+
+    /// 与背景窗同色的纯色底片，尺寸给玻璃一个够采样的面积即可
+    private static func solid(_ color: NSColor, size: CGSize) -> NSImage {
+        let image = NSImage(size: size)
+        image.lockFocus()
+        color.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        image.unlockFocus()
+        return image
     }
 
     private static func pixelRect(_ rect: CGRect, screenHeight: CGFloat, scale: CGFloat, pad: CGFloat) -> CGRect {

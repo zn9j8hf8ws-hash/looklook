@@ -1,6 +1,6 @@
 import AppKit
 
-/// 一张贴图的窗口。
+/// 一张钉图的窗口。
 ///
 /// 无边框、不激活应用、常驻所有 Space 与全屏之上；拖动靠窗口自身，
 /// 缩放/透明度在内容视图里处理，这样和截图覆盖层完全解耦。
@@ -54,7 +54,7 @@ final class PinWindow: NSPanel {
             let view = PinFileView(frame: bounds, window: self, url: url)
             contentView = view
         }
-        // 贴图窗口没有系统边框，统一补一圈描边，压在任意底色上都能看出边界
+        // 钉图窗口没有系统边框，统一补一圈描边，压在任意底色上都能看出边界
         if let contentView {
             contentView.addSubview(PinBorderOverlay(frame: contentView.bounds))
         }
@@ -64,7 +64,7 @@ final class PinWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
-    /// Esc 关闭：只在贴图自己成为键盘焦点时生效，不装全局监听，避免抢占别的应用
+    /// Esc 关闭：只在钉图自己成为键盘焦点时生效，不装全局监听，避免抢占别的应用
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 {
             PinManager.shared.close(self)
@@ -81,13 +81,13 @@ final class PinWindow: NSPanel {
 
     func applyScale(_ newScale: CGFloat) {
         let clamped = min(PinGeometry.maxScale, max(PinGeometry.minScale, newScale))
-        // 文字贴图改字号重排，不拉伸窗口
+        // 文字钉图改字号重排，不拉伸窗口
         if let textView {
             scale = clamped
             textView.setDisplayScale(clamped)
             return
         }
-        // 表格贴图同样是结构化内容：字号跟着缩放，窗口按比例长，文字始终是文字
+        // 表格钉图同样是结构化内容：字号跟着缩放，窗口按比例长，文字始终是文字
         if tableView != nil {
             guard let currentFrame = contentView?.window?.frame else { return }
             let anchorX = currentFrame.minX
@@ -109,7 +109,7 @@ final class PinWindow: NSPanel {
         imageView?.needsDisplay = true
     }
 
-    /// 表格贴图里改过单元格：结构化数据同步回内容，复制/再贴都用改后的
+    /// 表格钉图里改过单元格：结构化数据同步回内容，复制/再贴都用改后的
     func tableDidChange(_ grid: TableGrid) {
         if case .table = content {
             content = .table(grid)
@@ -122,7 +122,7 @@ final class PinWindow: NSPanel {
     }
 }
 
-/// 贴图内容视图：画图、拖动、滚轮缩放、⌥+滚轮调透明度、右键菜单。
+/// 钉图内容视图：画图、拖动、滚轮缩放、⌥+滚轮调透明度、右键菜单。
 final class PinImageView: NSView {
 
     private unowned let pin: PinWindow
@@ -181,10 +181,10 @@ final class PinImageView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         let menu = NSMenu()
-        menu.addItem(withTitle: "关闭这张贴图", action: #selector(closePin), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "关闭这张钉图", action: #selector(closePin), keyEquivalent: "").target = self
         menu.addItem(withTitle: "复制图片", action: #selector(copyPin), keyEquivalent: "").target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "关闭全部贴图", action: #selector(closeAll), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "关闭全部钉图", action: #selector(closeAll), keyEquivalent: "").target = self
         NSMenu.popUpContextMenu(menu, with: event, for: self)
     }
 
@@ -194,7 +194,7 @@ final class PinImageView: NSView {
 }
 
 
-/// 文件贴图（预留）：只显示图标与文件名，不把文件内容画出来。
+/// 文件钉图（预留）：只显示图标与文件名，不把文件内容画出来。
 final class PinFileView: NSView {
 
     private unowned let pin: PinWindow

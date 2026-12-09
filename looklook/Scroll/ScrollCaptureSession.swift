@@ -60,7 +60,7 @@ final class ScrollCaptureSession {
     func previewThumbnail(width: Int) -> CGImage? { canvas.thumbnail(width: width) }
     /// 一屏在像素上有多高：把「已拼 N px」换算成「几屏」
     var screenPixelHeight: CGFloat { max(1, region.height * scale) }
-    /// 抓到的像素 / 点 的倍率（Retina 2x）；贴图按点尺寸开窗口时要用
+    /// 抓到的像素 / 点 的倍率（Retina 2x）；钉图按点尺寸开窗口时要用
     private(set) var scale: CGFloat = 2
     var isRunning: Bool { timer != nil }
     var hasUnmatchedFrame: Bool { canvas.hasUnmatchedFrame }

@@ -90,7 +90,7 @@ enum ScreenCapturer {
     /// 单块屏取图：配置 + 一次全分辨率截图（Retina 按物理像素，不缩放）
     private static func captureOne(display: SCDisplay,
                                    includeCursor: Bool) async throws -> CapturedDisplay {
-        // 不排除自家 App：设置窗、贴图窗都是用户摆出来的内容，理应截得到。
+        // 不排除自家 App：设置窗、钉图窗都是用户摆出来的内容，理应截得到。
         // 覆盖层在取图之后才创建，所以不会把这次的遮罩拍进去；
         // 二次截图要截的正是上一次的覆盖层，这里更不能排。
         let filter = SCContentFilter(display: display,

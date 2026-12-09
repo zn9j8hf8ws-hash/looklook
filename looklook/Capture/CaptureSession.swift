@@ -1104,7 +1104,7 @@ final class CaptureSession {
         if ocrMode == .text, action != .select, action != .ocr {
             leaveOCRTextMode()
         }
-        // 复制/保存/贴图/关闭/录屏/长截图才真正退出选字模式
+        // 复制/保存/钉图/关闭/录屏/长截图才真正退出选字模式
         if action != .ocr, !annotationTools.contains(action), action != .select, ocrOverlay != nil {
             exitOCRMode()
         }
@@ -1423,7 +1423,7 @@ final class CaptureSession {
                                          scale: scale)
     }
 
-    /// 双击选区完成截图：按设置分流到 复制 / 保存 / 贴图 / 什么都不做。
+    /// 双击选区完成截图：按设置分流到 复制 / 保存 / 钉图 / 什么都不做。
     /// 工具条上的复制、保存按钮是明确指令，不走这里。
     private func completeCapture() {
         switch settings.capture.effectiveAfterCaptureAction {
@@ -1464,14 +1464,14 @@ final class CaptureSession {
         }
     }
 
-    /// 「贴图」按钮：把当前选区（含标注）贴到桌面，然后结束本次截图
+    /// 「钉图」按钮：把当前选区（含标注）贴到桌面，然后结束本次截图
     private func pinImage() {
         guard let selection else { return }
         guard let image = composeFinalImage() else {
-            onError?("无法生成贴图图像，请重试。")
+            onError?("无法生成钉图，请重试。")
             return
         }
-        // 贴图窗口落在原选区位置：选区是 quartz 坐标（y 向下），PinWindow 用 appKit 坐标。
+        // 钉图窗口落在原选区位置：选区是 quartz 坐标（y 向下），PinWindow 用 appKit 坐标。
         let center = result.geometry.appKitPoint(fromQuartz: CGPoint(x: selection.midX, y: selection.midY))
         PinManager.shared.pin(image: image, pointSize: selection.size, at: center)
         finish()
@@ -1970,7 +1970,7 @@ final class CaptureSession {
         Log.ocr.info("ocr mode exited")
     }
 
-    // MARK: - OCR 复制 / 贴图 / 面板
+    // MARK: - OCR 复制 / 钉图 / 面板
 
     private func copyOCRSelection() {
         guard let overlay = ocrOverlay else { return }

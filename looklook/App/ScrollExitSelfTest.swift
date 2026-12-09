@@ -4,7 +4,7 @@ import CoreGraphics
 /// `--selftest-scroll-exit <dir>`：长图收尾的两个出口各验一次（都不弹窗、不写剪贴板）。
 ///
 /// 1. 长图 OCR：合成一张 3600px 高、带真字的图，分块识别后首行尾行都在、块边界的重复行只出现一次
-/// 2. 贴图尺寸：长图先等比缩到 0.9 屏高（纯函数，见 `LongShotPinFit`）
+/// 2. 钉图尺寸：长图先等比缩到 0.9 屏高（纯函数，见 `LongShotPinFit`）
 enum ScrollExitSelfTest {
 
     static let width = 900
@@ -54,13 +54,13 @@ enum ScrollExitSelfTest {
         let pinned = LongShotPinFit.pointSize(pixelSize: CGSize(width: page.width, height: page.height),
                                               scale: 2, visible: visible)
         lines.append("")
-        lines.append("## 贴图尺寸")
+        lines.append("## 钉图尺寸")
         lines.append("")
-        lines.append("- \(page.width)×\(page.height) 像素 @2x → 贴图点尺寸 \(Int(pinned.width))×\(Int(pinned.height))")
+        lines.append("- \(page.width)×\(page.height) 像素 @2x → 钉图点尺寸 \(Int(pinned.width))×\(Int(pinned.height))")
         lines.append("- 上限：可见区 \(Int(visible.width))×\(Int(visible.height)) 的 90%")
-        if pinned.height > visible.height * 0.9 + 1 { failures.append("贴图高度超屏") }
+        if pinned.height > visible.height * 0.9 + 1 { failures.append("钉图高度超屏") }
         if abs(pinned.width / pinned.height - CGFloat(page.width) / CGFloat(page.height)) > 0.02 {
-            failures.append("贴图没保持比例")
+            failures.append("钉图没保持比例")
         }
 
         lines.append("")

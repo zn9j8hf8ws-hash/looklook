@@ -2,7 +2,7 @@ import AppKit
 
 /// 长截图收尾条：图已经存好、也复制过了，这里只给「接下来拿它干什么」。
 ///
-/// 贴图那条有个硬约束：贴图窗口按点尺寸开，640×2300 的长图直接贴会被屏幕可见区域夹成负坐标，
+/// 钉图那条有个硬约束：钉图窗口按点尺寸开，640×2300 的长图直接贴会被屏幕可见区域夹成负坐标，
 /// 所以先按「不超过 0.9 屏高」等比缩小再贴；缩略图本身是矢量缩放，画质不损失。
 @MainActor
 final class LongShotExitPanel: NSPanel {
@@ -61,7 +61,7 @@ final class LongShotExitPanel: NSPanel {
 
         let adjust = HUDTextButton(title: "调接缝")
         adjust.onTap = { [weak self] in self?.onAdjust?() }
-        let pin = HUDTextButton(title: "贴图", primary: true)
+        let pin = HUDTextButton(title: "钉图", primary: true)
         pin.onTap = { [weak self] in self?.onPin?() }
         let ocr = HUDTextButton(title: "识别文字")
         ocr.onTap = { [weak self] in self?.onOCR?() }

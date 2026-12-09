@@ -3,7 +3,7 @@ import AppKit
 /// 截图后的工具条（第一行）：浅色毛玻璃、大圆角、图标式按钮。
 ///
 /// D-115（2026-12-05 参考图改造）：结构改为
-/// `[当前工具 ▾] | 箭头 画笔 马赛克 文字 | 撤销 重做 | 关闭 贴图 保存 复制 … 更多`
+/// `[当前工具 ▾] | 箭头 画笔 马赛克 文字 | 撤销 重做 | 关闭 钉图 保存 复制 … 更多`
 /// 长截图 / 录屏 / 文字识别收进最右侧「更多」，不再各占一个图标位。
 /// 高度、圆角、图标尺寸统一走 `Theme.Metrics`，与第二行属性条等高同宽。
 final class CaptureToolbarPanel: NSPanel {
@@ -344,7 +344,7 @@ final class CaptureToolbarPanel: NSPanel {
         currentToolAction = action
         // 高亮由整块胶囊表达，按钮自己不再填色，否则会看到"两块灰"错位
         for (item, button) in buttons {
-            // 长截图/录屏/贴图/保存是一次性动作：点完就执行，不能留成"正在使用"
+            // 长截图/录屏/钉图/保存是一次性动作：点完就执行，不能留成"正在使用"
             button.isActiveTool = item.isToolLike && item == action
         }
         selector.isActive = false
