@@ -22,6 +22,9 @@ final class PinManager {
         let scale: CGFloat
         let opacity: CGFloat
         let locked: Bool
+        let rotation: Int
+        let flipH: Bool
+        let flipV: Bool
     }
     private var closedStack: [ClosedPin] = []
     /// 最多记 10 张，再多就把最早的挤掉
@@ -189,7 +192,10 @@ final class PinManager {
                                      frame: window.frame,
                                      scale: window.scale,
                                      opacity: window.imageOpacity,
-                                     locked: window.isLocked))
+                                     locked: window.isLocked,
+                                     rotation: window.rotation,
+                                     flipH: window.flipH,
+                                     flipV: window.flipV))
         if closedStack.count > closedLimit { closedStack.removeFirst(closedStack.count - closedLimit) }
     }
 
@@ -200,6 +206,7 @@ final class PinManager {
         let window = PinWindow(content: last.content, baseSize: last.baseSize, frame: last.frame)
         window.setLocked(last.locked)
         window.applyScale(last.scale)
+        window.applyTransformState(rotation: last.rotation, flipH: last.flipH, flipV: last.flipV)
         window.applyOpacity(last.opacity)
         window.ignoresMouseEvents = isClickThrough
         window.orderFrontRegardless()

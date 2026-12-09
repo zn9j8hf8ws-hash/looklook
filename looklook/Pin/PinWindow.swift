@@ -12,8 +12,15 @@ final class PinWindow: NSPanel {
     private(set) var imageOpacity: CGFloat = 1
     /// 锁定后不能拖、不能缩放调透明度、双击和 Esc 都不关，防手滑
     private(set) var isLocked = false
+    /// 90° 整数倍旋转，0…3；只有图片钉图支持，文字/表格转过来就没法看了
+    private(set) var rotation = 0
+    private(set) var flipH = false
+    private(set) var flipV = false
     /// 原始内容尺寸（点）
     let baseSize: CGSize
+
+    /// 图片钉图才做旋转/翻转
+    var supportsTransform: Bool { if case .image = content { return true }; return false }
 
     private var imageView: PinImageView?
     private var textView: PinTextView?
@@ -90,11 +97,81 @@ final class PinWindow: NSPanel {
 
     @objc private func toggleLockAction() { setLocked(!isLocked) }
 
+    // MARK: - 旋转 / 翻转 / 重置
+
+    /// 旋转 90° 只转图片、窗口跟着换宽高（中心不动），不把画面拉变形
+    private var visualBaseSize: CGSize {
+        rotation % 2 == 0 ? baseSize : CGSize(width: baseSize.height, height: baseSize.width)
+    }
+
+    func rotateQuarter() {
+        guard supportsTransform else { return }
+        rotation = (rotation + 1) % 4
+        let current = frame
+        let center = CGPoint(x: current.midX, y: current.midY)
+        let base = visualBaseSize
+        let size = CGSize(width: base.width * scale, height: base.height * scale)
+        setFrame(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                        width: size.width, height: size.height), display: true)
+        imageView?.needsDisplay = true
+    }
+
+    /// 恢复用：直接把旋转/翻转状态装回去，并按状态重排尺寸
+    func applyTransformState(rotation turns: Int, flipH horizontal: Bool, flipV vertical: Bool) {
+        guard supportsTransform else { return }
+        rotation = ((turns % 4) + 4) % 4
+        flipH = horizontal
+        flipV = vertical
+        let current = frame
+        let center = CGPoint(x: current.midX, y: current.midY)
+        let base = visualBaseSize
+        let size = CGSize(width: base.width * scale, height: base.height * scale)
+        setFrame(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                        width: size.width, height: size.height), display: true)
+        imageView?.needsDisplay = true
+    }
+
+    func flip(horizontal: Bool) {
+        guard supportsTransform else { return }
+        if horizontal { flipH.toggle() } else { flipV.toggle() }
+        imageView?.needsDisplay = true
+    }
+
+    /// 一条命令回到 100%、不旋转、不翻转
+    func resetTransform() {
+        guard supportsTransform else { return }
+        rotation = 0
+        flipH = false
+        flipV = false
+        let current = frame
+        let center = CGPoint(x: current.midX, y: current.midY)
+        let size = baseSize
+        scale = 1
+        setFrame(CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2,
+                        width: size.width, height: size.height), display: true)
+        imageView?.needsDisplay = true
+    }
+
+    @objc private func rotateAction() { rotateQuarter() }
+    @objc private func flipHAction() { flip(horizontal: true) }
+    @objc private func flipVAction() { flip(horizontal: false) }
+    @objc private func resetTransformAction() { resetTransform() }
+
     /// 各内容视图的右键菜单共用这一段：锁定、关闭这张/其他/全部、恢复
     func appendPinMenuItems(to menu: NSMenu) {
         menu.addItem(withTitle: isLocked ? "解锁这张钉图" : "锁定这张钉图",
                      action: #selector(toggleLockAction), keyEquivalent: "").target = self
         menu.addItem(.separator())
+        if supportsTransform {
+            let rotate = NSMenuItem(title: "旋转 90°", action: #selector(rotateAction), keyEquivalent: "r")
+            rotate.keyEquivalentModifierMask = .command
+            rotate.target = self
+            menu.addItem(rotate)
+            menu.addItem(withTitle: "左右翻转", action: #selector(flipHAction), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "上下翻转", action: #selector(flipVAction), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "重置大小与方向", action: #selector(resetTransformAction), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+        }
         menu.addItem(withTitle: "关闭这张钉图", action: #selector(closeSelfAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "关闭其他钉图", action: #selector(closeOthersAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "关闭全部钉图", action: #selector(closeAllAction), keyEquivalent: "").target = self
@@ -136,7 +213,8 @@ final class PinWindow: NSPanel {
         guard let currentFrame = contentView?.window?.frame else { return }
         let anchorX = currentFrame.minX
         let anchorY = currentFrame.maxY
-        let size = CGSize(width: baseSize.width * clamped, height: baseSize.height * clamped)
+        let base = visualBaseSize
+        let size = CGSize(width: base.width * clamped, height: base.height * clamped)
         scale = clamped
         setFrame(CGRect(x: anchorX, y: anchorY - size.height, width: size.width, height: size.height),
                  display: true)
@@ -180,7 +258,13 @@ final class PinImageView: NSView {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.saveGState()
         context.interpolationQuality = .high
-        context.draw(cgImage, in: bounds)
+        // 绕中心转 + 翻，再按“旋转后”的宽高画回去，90° 旋转不会把画面拉变形
+        context.translateBy(x: bounds.midX, y: bounds.midY)
+        context.rotate(by: .pi / 2 * CGFloat(pin.rotation))
+        context.scaleBy(x: pin.flipH ? -1 : 1, y: pin.flipV ? -1 : 1)
+        let size = pin.rotation % 2 == 0 ? bounds.size : CGSize(width: bounds.height, height: bounds.width)
+        context.draw(cgImage, in: CGRect(x: -size.width / 2, y: -size.height / 2,
+                                         width: size.width, height: size.height))
         context.restoreGState()
     }
 

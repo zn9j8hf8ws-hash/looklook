@@ -61,6 +61,7 @@ enum PinSelfTest {
 
         if !Self.borderMatrix(dir) { failures += 1 }
         if !Self.lifecycle() { failures += 1 }
+        if !Self.transform() { failures += 1 }
 
         for window in windows {
             window.orderOut(nil)
@@ -124,6 +125,44 @@ enum PinSelfTest {
         manager.resetAll()
         expect(manager.count == 0 && !manager.canRestore, "收尾清空")
         _ = second
+        return ok
+    }
+
+    /// 变换：90° 旋转换宽高、翻转翻标记、缩放跟着旋转后的基准走、重置回原样
+    private static func transform() -> Bool {
+        var ok = true
+        func expect(_ condition: Bool, _ name: String) {
+            print("pin-selftest: \(name) -> \(condition ? "ok" : "FAIL")")
+            if !condition { ok = false }
+        }
+        guard let sample = SelfTestShot.sampleImage(width: 240, height: 160) else {
+            print("pin-selftest: 变换样张失败")
+            return false
+        }
+        let size = CGSize(width: 240, height: 160)
+        let window = PinWindow(content: .image(sample), baseSize: size,
+                               frame: CGRect(origin: CGPoint(x: 100, y: 100), size: size))
+        window.rotateQuarter()
+        expect(window.rotation == 1 && window.frame.width == 160 && window.frame.height == 240,
+               "旋转 90° 宽高互换")
+        window.flip(horizontal: true)
+        expect(window.flipH, "左右翻转置位")
+        window.applyScale(2)
+        expect(abs(window.frame.width - 320) < 0.5 && abs(window.frame.height - 480) < 0.5,
+               "旋转后缩放仍按比例")
+        window.resetTransform()
+        expect(window.rotation == 0 && !window.flipH && !window.flipV && window.scale == 1,
+               "重置回到原状态")
+        expect(abs(window.frame.width - 240) < 0.5 && abs(window.frame.height - 160) < 0.5,
+               "重置恢复原始尺寸")
+
+        let textWindow = PinWindow(content: .text("锁定与变换", AnnotationStyle.default(for: .text)),
+                                   baseSize: CGSize(width: 220, height: 90),
+                                   frame: CGRect(origin: .zero, size: CGSize(width: 220, height: 90)))
+        textWindow.rotateQuarter()
+        expect(!textWindow.supportsTransform && textWindow.rotation == 0, "文字钉图不参与旋转")
+        window.orderOut(nil)
+        textWindow.orderOut(nil)
         return ok
     }
 
