@@ -129,22 +129,43 @@ enum OCRTranslator {
 
 /// 用 SwiftUI 的 `translationTask` 驱动系统翻译会话。
 ///
-/// 会话一旦拿到就**留着**：之前每次翻译都新建窗口重拿会话，等于每次都付翻译引擎冷启动
-/// （真机几秒到十几秒，面板上就是「正在翻译…」卡很久）。现在第一次拿到后缓存起来，
-/// 后面的请求直接在这个会话上翻；宿主窗口保持 1×1 不可见、不接鼠标，用完不关。
+/// 关键事实：会话只在 `translationTask` 的闭包活着的时候有效。闭包一返回，会话就废，
+/// 下一次调用又得重新冷启动（真机 15 秒）。所以这里不是“请求-翻译-结束”，而是
+/// 让闭包**一直挂着**，用 `AsyncStream` 排队喂请求——会话只建一次，之后每个请求都是热的。
 @available(macOS 15.0, *)
 @MainActor
 final class SystemTranslationHost {
 
     static let shared = SystemTranslationHost()
 
+    /// 保证一个续体只被 resume 一次：翻译回来和超时兜底是两条路，先到先算
+    final class ResumeOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        private let continuation: CheckedContinuation<[String], Error>
+
+        init(_ continuation: CheckedContinuation<[String], Error>) {
+            self.continuation = continuation
+        }
+
+        func finish(_ result: Result<[String], Error>) {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !done else { return }
+            done = true
+            continuation.resume(with: result)
+        }
+    }
+
+    /// 一条翻译请求；`resume` 在宿主视图的闭包里被调用
+    struct Job {
+        let texts: [String]
+        let resume: (Result<[String], Error>) -> Void
+    }
+
     private var window: NSWindow?
-    private var pending: CheckedContinuation<[String], Error>?
-    #if canImport(Translation)
-    private var session: TranslationSession?
-    #endif
-    /// 会话对应的语言对；语言对变了就不能复用
-    private var sessionKey: String?
+    private var jobs: AsyncStream<Job>.Continuation?
+    private var key: String?
 
     func translate(_ text: String,
                    source: Locale.Language,
@@ -153,149 +174,130 @@ final class SystemTranslationHost {
         try await translateAll([text], source: source, target: target, pair: pair).first
     }
 
-    /// 预热：进 OCR 模式时先建好会话，右键翻译时就只剩翻译本身。
-    /// 故意用一小段文字走完整流程——只拿会话不翻译的话，SwiftUI 的 task 一结束会话就废了。
+    /// 预热：铺文字层时先把会话建起来并翻一小段，右键时就只剩翻译本身
     func warmUp(source: Locale.Language, target: Locale.Language) {
-        guard #available(macOS 15.0, *), sessionKey == nil else { return }
+        guard key == nil else { return }
         Task { @MainActor in
-            _ = try? await translateAll(["Interface"], source: source, target: target,
-                                        pair: "预热")
+            let started = Date()
+            do {
+                _ = try await translateAll(["Interface"], source: source, target: target, pair: "预热")
+                Log.ocr.info("translate warmup done \(Date().timeIntervalSince(started), privacy: .public)s")
+            } catch {
+                Log.ocr.info("translate warmup failed \(String(describing: error), privacy: .public)")
+            }
         }
     }
 
-    /// 一次会话翻多段；会话可复用，只在第一次付冷启动成本
     func translateAll(_ texts: [String],
                       source: Locale.Language,
                       target: Locale.Language,
                       pair: String) async throws -> [String] {
         #if canImport(Translation)
-        let key = source.maximalIdentifier + "→" + target.maximalIdentifier
-
-        if session != nil, sessionKey != key {
-            // 语言对变了：旧会话作废，重新建
-            self.session = nil
-            sessionKey = nil
+        let wanted = source.maximalIdentifier + "→" + target.maximalIdentifier
+        if key != wanted {
+            stop()
+            try await ensureAvailable(source: source, target: target, pair: pair)
+            start(source: source, target: target, key: wanted)
         }
+        guard let jobs else { throw OCRTranslationError.failed("翻译会话没有建起来") }
 
-        if let session, sessionKey == key {
-            var output: [String] = []
-            output.reserveCapacity(texts.count)
-            do {
-                for text in texts { output.append(try await session.translate(text).targetText) }
-                return output
-            } catch {
-                // 缓存的会话可能已经失效（系统回收、语言包更新）：清掉，走一次重建
-                self.session = nil
-                sessionKey = nil
+        let started = Date()
+        let result: [String] = try await withCheckedThrowingContinuation { continuation in
+            // 请求和超时两条路都会回来，续体只能 resume 一次，否则运行时会直接崩
+            let once = ResumeOnce(continuation)
+            jobs.yield(Job(texts: texts, resume: { once.finish($0) }))
+            // 单个请求的兜底：60 秒没有回音就当卡死，把界面放下来
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                once.finish(.failure(OCRTranslationError.timedOut))
             }
         }
-
-        let availability = LanguageAvailability()
-        var status = await availability.status(from: source, to: target)
-        // 语言包刚下载完、或翻译服务刚重启时，第一问常拿不到最新状态；等一拍再问一次，避免误报缺包
-        if status == .supported {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            status = await availability.status(from: source, to: target)
-        }
-        switch status {
-        case .installed:
-            break
-        case .supported:
-            throw OCRTranslationError.languagePackMissing(pair)
-        case .unsupported:
-            throw OCRTranslationError.unsupportedPair(pair)
-        @unknown default:
-            throw OCRTranslationError.unsupportedPair(pair)
-        }
-
-        // 60 秒兜底：冷启动最坏要十几秒，重建会话时留足；界面不能一直转
-        let watchdog = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 60_000_000_000)
-            self?.abortPending()
-        }
-        defer { watchdog.cancel() }
-
-        let output = try await runSession(texts: texts, source: source, target: target)
-        sessionKey = key
-        return output
+        Log.ocr.info("translate \(wanted, privacy: .public) \(texts.count, privacy: .public)段 took \(Date().timeIntervalSince(started), privacy: .public)s")
+        return result
         #else
         throw OCRTranslationError.needsMacOS15
         #endif
     }
 
-    /// 超时收尾：把挂着的续体以超时错误唤醒，别留着窗口和任务
-    func abortPending() {
-        guard let pending = self.pending else { return }
-        self.pending = nil
+    /// 关窗、断流、清会话；语言对变了或出错重建时调用
+    func stop() {
+        jobs?.finish()
+        jobs = nil
         window?.orderOut(nil)
         window?.contentView = nil
         window = nil
-        #if canImport(Translation)
-        session = nil
-        #endif
-        sessionKey = nil
-        pending.resume(throwing: OCRTranslationError.timedOut)
+        key = nil
     }
 
-    private func runSession(texts: [String], source: Locale.Language, target: Locale.Language) async throws -> [String] {
-        try await withCheckedThrowingContinuation { continuation in
-            self.pending = continuation
-            let configuration = TranslationSession.Configuration(source: source, target: target)
-            var host = TranslationHostView(texts: texts, configuration: configuration)
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
-                                  styleMask: [.borderless],
-                                  backing: .buffered,
-                                  defer: false)
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.alphaValue = 0.01
-            window.ignoresMouseEvents = true
-            window.collectionBehavior = [.canJoinAllSpaces, .stationary]
-
-            var resumed = false
-            // 拿到会话就先存下来：窗口留着不关，会话才能被下一次请求复用
-            host.onSession = { [weak self] acquired in
-                self?.session = acquired
-            }
-            host.onFinish = { [weak self] result in
-                guard !resumed else { return }
-                resumed = true
-                self?.pending = nil
-                self?.window = window
-                continuation.resume(with: result)
-            }
-            // onFinish 必须在建 hosting view 之前挂上：SwiftUI 拿到的是值拷贝
-            window.contentView = NSHostingView(rootView: host)
-            self.window = window
-            window.orderFrontRegardless()
+    private func ensureAvailable(source: Locale.Language, target: Locale.Language, pair: String) async throws {
+        #if canImport(Translation)
+        let availability = LanguageAvailability()
+        var status = await availability.status(from: source, to: target)
+        // 语言包刚下完、或服务刚重启时第一问不准；等一拍再问一次
+        if status == .supported {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            status = await availability.status(from: source, to: target)
         }
+        switch status {
+        case .installed: return
+        case .supported: throw OCRTranslationError.languagePackMissing(pair)
+        case .unsupported: throw OCRTranslationError.unsupportedPair(pair)
+        @unknown default: throw OCRTranslationError.unsupportedPair(pair)
+        }
+        #endif
+    }
+
+    private func start(source: Locale.Language, target: Locale.Language, key: String) {
+        var continuation: AsyncStream<Job>.Continuation!
+        let stream = AsyncStream<Job> { continuation = $0 }
+        self.jobs = continuation
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                              styleMask: [.borderless],
+                              backing: .buffered,
+                              defer: false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.alphaValue = 0.01
+        window.ignoresMouseEvents = true
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary]
+
+        var host = TranslationHostView(stream: stream,
+                                       configuration: TranslationSession.Configuration(source: source,
+                                                                                       target: target))
+        host.onSession = { Log.ocr.info("translate session ready") }
+        window.contentView = NSHostingView(rootView: host)
+        window.orderFrontRegardless()
+        self.window = window
+        self.key = key
     }
 }
 
-/// 一像素的 SwiftUI 视图：只为了拿到 `TranslationSession`，拿到就 translate，完事回调。
+/// 一像素的 SwiftUI 视图：拿到 `TranslationSession` 后**不退出**，从流里一条条接活。
+/// 闭包一直挂着，会话才一直有效——这是躲开每次冷启动的关键。
 @available(macOS 15.0, *)
 private struct TranslationHostView: View {
 
-    let texts: [String]
+    let stream: AsyncStream<SystemTranslationHost.Job>
     let configuration: TranslationSession.Configuration
-    var onSession: ((TranslationSession) -> Void)? = nil
-    var onFinish: ((Result<[String], Error>) -> Void)? = nil
+    var onSession: (() -> Void)? = nil
 
     var body: some View {
         Color.clear
             .frame(width: 1, height: 1)
             .translationTask(configuration) { session in
-                onSession?(session)
-                do {
-                    var output: [String] = []
-                    output.reserveCapacity(texts.count)
-                    for text in texts {
-                        let response = try await session.translate(text)
-                        output.append(response.targetText)
+                onSession?()
+                for await job in stream {
+                    do {
+                        var output: [String] = []
+                        output.reserveCapacity(job.texts.count)
+                        for text in job.texts {
+                            output.append(try await session.translate(text).targetText)
+                        }
+                        job.resume(.success(output))
+                    } catch {
+                        job.resume(.failure(OCRTranslationError.failed(error.localizedDescription)))
                     }
-                    onFinish?(.success(output))
-                } catch {
-                    onFinish?(.failure(OCRTranslationError.failed(error.localizedDescription)))
                 }
             }
     }
