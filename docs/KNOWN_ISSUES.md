@@ -126,3 +126,34 @@
 - `screencapture -l <windowID>` 在自检里拿不稳窗口号，改用整屏抓取后按窗口 frame 裁。
 - **对比度自检已可当门槛（2026-12-09 修）**：原先自检不给面板喂底片，玻璃走「底片为 nil」分支，图标明暗退回系统外观，同一组底片在浅色/夜间量出的数字是反的。现在自检用与背景窗同色的纯色图调 `applyBackdrop`，并支持 `LOOKLOOK_SELFTEST_APPEARANCE=light|dark` 强制 App 外观做对照。实测两种外观下图标数完全一致（白底 14.81、黑底 6.79、彩色底 5.77），边框差 ≤0.08，判据带内稳定。
 - **`CaptureToolbarPanel.backdrop` 全仓没有赋值**，跑的一直是默认 `.popover`；`.hud` 与 `.elevated` 是没接线的降级选项。其中 `.elevated` 走实心底、完全不看底片——夜间模式压白底量出来是 icon 4.18 / border 6.46（深条压白底）。对比度矩阵已只留 `popover`；将来真要启用 `.elevated`，得先让它跟底片走 tone，否则夜间必错。
+
+## 翻译云接口的分层兜底（2026-12-09）
+
+- **B站 Index-Translate 是免费公共服务**，官方没有承诺配额与可用性。实测两段文本 1.96 秒；被限流时会把请求打回，代码随后落到 MyMemory，日志里记 `translate index failed: ...`。
+- **MyMemory 匿名额度是每天 5000 字符**，单段上限 500 字节（代码按 460 字节切句）。超了返回 `responseStatus != 200`，同样落到本地翻译。
+- **火山引擎未配密钥时整段跳过**，不占重试；配了但服务没开通会返回错误码，设置页「测试翻译」能直接看到原文错误信息。
+- 本地系统翻译仍是最后兜底：首次要 19–20 秒（模型加载），之后同进程内 0.1 秒级。这是框架行为，不是我们的等待逻辑写错——`--selftest-cloud-translate` 实测 A-1st 20.008s / A-2nd 0.068s / B-new 0.081s。
+- 语言检测：整页文本判一次，置信度低于 0.5 按英文处理。原因是 NLLanguageRecognizer 会把混排页面判成罗马尼亚语，导致"该语向不支持"直接失败（真机日志抓到过）。
+
+## 钉图的边界（2026-12-09 收尾）
+
+- 旋转只有 90° 整数倍，且只有图片钉图支持；文字/表格转了没法看，菜单里不出现。
+- 关闭留底最多 10 张，第 11 张会挤掉最早的一张。
+- 拖出到别的 App 要按住 ⌥ 再拖：不按 ⌥ 是搬窗口（沿用原手势），两者共用一个 mouseDown 分支，只能靠修饰键区分。
+- 贴动图、钉住实时窗口按决定不做：前者要自带 GIF/WebP 帧解码，后者要 SCStream 常开（系统常亮录制指示 + 功耗）。
+
+## 自检素材（2026-12-09 收尾）
+
+`Tests/` 目录在 `fb236a0` 被整体删除，但 `--selftest-ocr`、`--selftest-ocr-ui`、`--selftest-table` 仍按 `Tests/Fixtures/...` 读素材，删完之后这三项一直报 `missing fixture`，等于失效。收尾时从 `9962f59` 只把 `Tests/Fixtures`（5.6MB 图片与长截图 HTML）捞了回来，测试 target 仍然是删掉的状态——素材留着，代码不复活。
+
+跑法（用 SELFTEST 产物，别用 Release 二进制，它会把 `--selftest-*` 当普通启动）：
+
+```
+B=build/Build/Products/SelfTest/looklook.app/Contents/MacOS/looklook
+$B --selftest-ocr      Tests/Fixtures/ocr   build/evidence/ocr
+$B --selftest-ocr-ui   Tests/Fixtures/ocr   build/evidence/ocr-ui
+$B --selftest-table    Tests/Fixtures/table build/evidence/table
+$B --selftest-pin      build/evidence/pin
+$B --selftest-ocr-column
+$B --selftest-cloud-translate
+```
