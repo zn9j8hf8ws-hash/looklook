@@ -202,15 +202,25 @@ final class SystemTranslationHost {
         guard let jobs else { throw OCRTranslationError.failed("翻译会话没有建起来") }
 
         let started = Date()
-        let result: [String] = try await withCheckedThrowingContinuation { continuation in
+        let result: [String]
+        do {
+            result = try await withCheckedThrowingContinuation { continuation in
             // 请求和超时两条路都会回来，续体只能 resume 一次，否则运行时会直接崩
             let once = ResumeOnce(continuation)
             jobs.yield(Job(texts: texts, resume: { once.finish($0) }))
             // 单个请求的兜底：60 秒没有回音就当卡死，把界面放下来
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                once.finish(.failure(OCRTranslationError.timedOut))
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    once.finish(.failure(OCRTranslationError.timedOut))
+                }
             }
+        } catch {
+            // 翻译失败时回查一次语言包：报 “supported” 就当缺包，给用户可执行的提示
+            #if canImport(Translation)
+            let status = await LanguageAvailability().status(from: source, to: target)
+            if status == .supported { stop(); throw OCRTranslationError.languagePackMissing(pair) }
+            #endif
+            throw error
         }
         Log.ocr.info("translate \(wanted, privacy: .public) \(texts.count, privacy: .public)段 took \(Date().timeIntervalSince(started), privacy: .public)s")
         return result
@@ -238,11 +248,18 @@ final class SystemTranslationHost {
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             status = await availability.status(from: source, to: target)
         }
+        Log.ocr.info("translate availability \(String(describing: status), privacy: .public) for \(pair, privacy: .public)")
         switch status {
-        case .installed: return
-        case .supported: throw OCRTranslationError.languagePackMissing(pair)
-        case .unsupported: throw OCRTranslationError.unsupportedPair(pair)
-        @unknown default: throw OCRTranslationError.unsupportedPair(pair)
+        case .installed:
+            return
+        case .supported:
+            // 系统有时把“已装好的语言包”报成 supported（日志里抓到过：报 supported，可翻译本身照样成功）。
+            // 这里不再硬拦成“缺包”，交给翻译本身去判；真缺包会在 translate 失败，届时再报缺包提示。
+            return
+        case .unsupported:
+            throw OCRTranslationError.unsupportedPair(pair)
+        @unknown default:
+            return
         }
         #endif
     }
