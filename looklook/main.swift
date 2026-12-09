@@ -265,6 +265,27 @@ if let index = arguments.firstIndex(of: "--selftest-ocr-ui") {
     exit(OCRSelfTest.runOverlay(fixtures: fixtures, directory: directory))
 }
 
+// 云翻译引擎连通性：B站 Index 与 MyMemory 各翻两段，打印耗时与译文
+if arguments.contains("--selftest-cloud-translate") {
+    Task {
+        for engine in [TranslationEngine.index, .mymemory] {
+            let started = Date()
+            do {
+                let result = try await RemoteTranslation.translate(["Confirm the delivery date.",
+                                                                     "Total amount includes tax."],
+                                                                     source: Locale.Language(identifier: "en"),
+                                                                     target: Locale.Language(identifier: "zh"),
+                                                                     using: engine)
+                print("SELFTEST translate \(engine.rawValue): \(String(format: "%.2f", Date().timeIntervalSince(started)))s \(result.lines)")
+            } catch {
+                print("SELFTEST translate \(engine.rawValue) FAILED: \(error.localizedDescription)")
+            }
+        }
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+
 if arguments.contains("--selftest-ocr-column") {
     exit(MainActor.assumeIsolated { OCRColumnSelfTest.run() })
 }

@@ -648,6 +648,47 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             alongside.action = #selector(toggleSaveAlongside(_:))
             append(row("同时存一份到默认目录", "复制/钉图的同时留个文件，省得再手动存。", control: alongside))
         }
+
+        // 翻译接口：系统本地引擎首次翻译要等 19 秒加载模型，云接口一次几百毫秒
+        append(heading("翻译接口"))
+        let saved = VolcTranslateClient.shared.credentials()
+        let akField = NSTextField(string: saved?.accessKey ?? "")
+        akField.placeholderString = "Access Key ID"
+        akField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        akField.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        volcAKField = akField
+        append(wideRow("Access Key ID",
+                       "火山引擎控制台 → 访问控制 → 密钥管理，创建后复制。",
+                       control: akField))
+
+        let skField = NSSecureTextField(string: saved?.secretKey ?? "")
+        skField.placeholderString = "Secret Access Key"
+        skField.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        skField.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        volcSKField = skField
+        append(wideRow("Secret Access Key",
+                       "只存本机钥匙串，不写进配置文件。",
+                       control: skField))
+
+        let saveButton = NSButton(title: "保存", target: self, action: #selector(saveVolcKeys))
+        saveButton.bezelStyle = .rounded
+        let testButton = NSButton(title: "测试翻译", target: self, action: #selector(testVolcKeys))
+        testButton.bezelStyle = .rounded
+        let status = NSTextField(labelWithString: saved == nil
+                                 ? "未配置：翻译走系统本地引擎，首次约 19 秒"
+                                 : "已配置：翻译走火山引擎")
+        status.font = Theme.Typography.caption
+        status.textColor = Theme.Palette.textSecondary
+        volcStatusLabel = status
+        append(wideRow("接口状态", nil, control: horizontal([saveButton, testButton, status])))
+
+        let enginePopup = NSPopUpButton()
+        enginePopup.addItems(withTitles: TranslationEngine.allCases.map { $0.title })
+        enginePopup.selectItem(at: TranslationEngine.allCases.firstIndex(of: TranslationEngine.selected) ?? 0)
+        enginePopup.target = self
+        enginePopup.action = #selector(changeTranslationEngine(_:))
+        append(row("翻译引擎", "自动：火山（填了密钥才用）→ B站 Index → MyMemory → 系统本地。", control: enginePopup))
+        append(note("填了密钥后，右键翻译直接走火山引擎的「机器翻译」，一次请求几百毫秒；没填或请求失败时，自动退回系统本地翻译兜底。"))
     }
 
     private func buildAnnotate(_ settings: AppSettings) {
@@ -1173,6 +1214,9 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     @objc private func openAppearancePage() { select(page: .appearance) }
 
     private var probeLabel: NSTextField?
+    private var volcAKField: NSTextField?
+    private var volcSKField: NSTextField?
+    private var volcStatusLabel: NSTextField?
     private var probeMonitor: Any?
 
     @objc private func openScreenRecordingSettings() { PermissionManager.openScreenRecordingSettings() }
@@ -1325,6 +1369,38 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
     }
 
     private var targets: [SliderTarget] = []
+
+    // MARK: 翻译接口
+
+    @objc private func saveVolcKeys() {
+        do {
+            try VolcTranslateClient.shared.save(accessKey: volcAKField?.stringValue ?? "",
+                                                secretKey: volcSKField?.stringValue ?? "")
+            volcStatusLabel?.stringValue = "已保存：翻译走火山引擎"
+        } catch {
+            volcStatusLabel?.stringValue = error.localizedDescription
+        }
+    }
+
+    @objc private func changeTranslationEngine(_ sender: NSPopUpButton) {
+        let index = max(0, min(sender.indexOfSelectedItem, TranslationEngine.allCases.count - 1))
+        TranslationEngine.selected = TranslationEngine.allCases[index]
+        volcStatusLabel?.stringValue = "翻译引擎已切到：\(TranslationEngine.selected.title)"
+    }
+
+    @objc private func testVolcKeys() {
+        saveVolcKeys()
+        guard VolcTranslateClient.shared.isConfigured else { return }
+        volcStatusLabel?.stringValue = "正在测试…"
+        Task { @MainActor in
+            do {
+                let result = try await VolcTranslateClient.shared.translate(["Hello, world"], to: "zh")
+                self.volcStatusLabel?.stringValue = "连接正常：\(result.lines.first ?? "")"
+            } catch {
+                self.volcStatusLabel?.stringValue = "失败：\(error.localizedDescription)"
+            }
+        }
+    }
 
     private func bind(_ field: NSTextField, onChange: @escaping (String) -> Void) {
         let target = TextFieldTarget(onChange)

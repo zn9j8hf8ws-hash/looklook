@@ -96,6 +96,20 @@ enum OCRTranslator {
         if source.languageCode?.identifier == target.languageCode?.identifier {
             throw OCRTranslationError.sameLanguage
         }
+        // 云接口优先：系统本地翻译首次要等 19 秒加载模型，云接口一次请求几百毫秒。
+        // 按用户选的引擎顺序逐个试，全都不行才退回本地——本地不再承担主路径
+        for engine in TranslationEngine.selected.chain() {
+            do {
+                let cloud = try await RemoteTranslation.translate(trimmed, source: source, target: target, using: engine)
+                guard cloud.lines.count == trimmed.count else {
+                    throw VolcTranslateClient.Failure(message: "返回段数与请求不一致")
+                }
+                let detected = volcSource(cloud.source) ?? source
+                return (displayName(detected), displayName(target), cloud.lines)
+            } catch {
+                Log.ocr.info("translate \(engine.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            }
+        }
         guard #available(macOS 15.0, *) else { throw OCRTranslationError.needsMacOS15 }
         let pair = "\(displayName(source)) → \(displayName(target))"
         let translated = try await SystemTranslationHost.shared.translateAll(trimmed,
@@ -106,6 +120,22 @@ enum OCRTranslator {
             throw OCRTranslationError.failed("返回段数与请求不一致")
         }
         return (displayName(source), displayName(target), translated)
+    }
+
+    /// 系统语言 → 火山引擎语言码（只列常用，其它退回语言主码）
+    static func volcCode(_ language: Locale.Language) -> String {
+        let code = language.languageCode?.identifier ?? "en"
+        switch code {
+        case "zh": return "zh"
+        case "pt": return "pt"
+        default: return code
+        }
+    }
+
+    static func volcSource(_ code: String) -> Locale.Language? {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return Locale.Language(identifier: trimmed)
     }
 
     static func translate(_ text: String) async throws -> OCRTranslationOutcome {
@@ -119,6 +149,20 @@ enum OCRTranslator {
             throw OCRTranslationError.sameLanguage
         }
 
+        for engine in TranslationEngine.selected.chain() {
+            do {
+                let cloud = try await RemoteTranslation.translate([trimmed], source: source, target: target, using: engine)
+                guard let first = cloud.lines.first else {
+                    throw VolcTranslateClient.Failure(message: "没有返回结果")
+                }
+                let detected = volcSource(cloud.source) ?? source
+                return OCRTranslationOutcome(sourceLanguage: displayName(detected),
+                                             targetLanguage: displayName(target),
+                                             translated: first)
+            } catch {
+                Log.ocr.info("translate \(engine.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            }
+        }
         guard #available(macOS 15.0, *) else { throw OCRTranslationError.needsMacOS15 }
         let pair = "\(displayName(source)) → \(displayName(target))"
         guard let translated = try await SystemTranslationHost.shared.translate(trimmed,
