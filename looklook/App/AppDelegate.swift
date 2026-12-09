@@ -97,6 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let pinClipboardItem = NSMenuItem(title: "钉剪贴板图片", action: #selector(pinClipboard), keyEquivalent: "")
         pinClipboardItem.target = self
         pinMenu.addItem(pinClipboardItem)
+        let pinTextItem = NSMenuItem(title: "钉剪贴板文字", action: #selector(pinClipboardText), keyEquivalent: "")
+        pinTextItem.target = self
+        pinMenu.addItem(pinTextItem)
         let pinFileItem = NSMenuItem(title: "钉一张图片文件…", action: #selector(pinImageFiles), keyEquivalent: "o")
         pinFileItem.target = self
         pinMenu.addItem(pinFileItem)
@@ -174,6 +177,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let alert = NSAlert()
             alert.messageText = "剪贴板里没有图片"
             alert.informativeText = "先复制一张图片，再使用这个入口。"
+            alert.addButton(withTitle: "好")
+            alert.runModal()
+            return
+        }
+    }
+
+    @objc private func pinClipboardText() {
+        guard PinManager.shared.pinClipboardText() else {
+            let alert = NSAlert()
+            alert.messageText = "剪贴板里没有文字"
+            alert.informativeText = "先复制一段文字，再使用这个入口。"
             alert.addButton(withTitle: "好")
             alert.runModal()
             return

@@ -128,6 +128,13 @@ final class PinManager {
         for window in pins { window.applyScale(1) }
     }
 
+    /// 钉剪贴板里的一段文字：排版走文字钉图，不烧成位图
+    func pinClipboardText() -> Bool {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return pin(text: text, style: AnnotationStyle.default(for: .text)) != nil
+    }
+
     func pinClipboardImage() -> Bool {
         guard let image = ClipboardService.readImage(), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return false

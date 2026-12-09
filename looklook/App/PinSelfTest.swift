@@ -63,6 +63,7 @@ enum PinSelfTest {
         if !Self.lifecycle() { failures += 1 }
         if !Self.transform() { failures += 1 }
         if !Self.output(dir) { failures += 1 }
+        if !Self.contentSwap() { failures += 1 }
 
         for window in windows {
             window.orderOut(nil)
@@ -201,6 +202,36 @@ enum PinSelfTest {
 
         imagePin.orderOut(nil)
         textPin.orderOut(nil)
+        return ok
+    }
+
+    /// 内容：钉剪贴板文字、替换内容后位置大小不变
+    private static func contentSwap() -> Bool {
+        var ok = true
+        func expect(_ condition: Bool, _ name: String) {
+            print("pin-selftest: \(name) -> \(condition ? "ok" : "FAIL")")
+            if !condition { ok = false }
+        }
+        PinManager.shared.resetAll()
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("自检文字", forType: .string)
+        expect(PinManager.shared.pinClipboardText(), "钉剪贴板文字")
+
+        guard let sample = SelfTestShot.sampleImage(width: 240, height: 160) else { return false }
+        let size = CGSize(width: 240, height: 160)
+        let window = PinWindow(content: .image(sample), baseSize: size,
+                               frame: CGRect(x: 50, y: 60, width: 240, height: 160))
+        let before = window.frame
+        window.replaceContent(.text("换成了文字", AnnotationStyle.default(for: .text)))
+        expect(window.frame == before, "替换内容后位置大小不变")
+        if case .text = window.content {} else { expect(false, "替换后内容类型是文字") }
+        expect(window.frame == before, "替换后窗口没动")
+
+        window.replaceContent(.image(sample))
+        if case .image = window.content {} else { expect(false, "能再换回图片") }
+
+        window.orderOut(nil)
+        PinManager.shared.resetAll()
         return ok
     }
 

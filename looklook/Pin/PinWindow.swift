@@ -16,8 +16,8 @@ final class PinWindow: NSPanel {
     private(set) var rotation = 0
     private(set) var flipH = false
     private(set) var flipV = false
-    /// 原始内容尺寸（点）
-    let baseSize: CGSize
+    /// 原始内容尺寸（点）；替换内容后按新窗口尺寸重算
+    private(set) var baseSize: CGSize
 
     /// 图片钉图才做旋转/翻转
     var supportsTransform: Bool { if case .image = content { return true }; return false }
@@ -45,9 +45,19 @@ final class PinWindow: NSPanel {
         hidesOnDeactivate = false
         animationBehavior = .none
 
+        installContentView()
+        contentView?.needsDisplay = true
+    }
+
+    /// 按当前内容重建内容视图，窗口尺寸不变——替换内容、初始化都走这里
+    private func installContentView() {
+        imageView = nil
+        textView = nil
+        tableView = nil
         let bounds = CGRect(origin: .zero, size: frame.size)
         switch content {
-        case .image:
+        case let .image(image):
+            _ = image
             let view = PinImageView(frame: bounds, window: self)
             contentView = view
             imageView = view
@@ -68,6 +78,17 @@ final class PinWindow: NSPanel {
             contentView.addSubview(PinBorderOverlay(frame: contentView.bounds))
         }
         contentView?.needsDisplay = true
+    }
+
+    /// 换内容但保留这张钉图的位置和大小（替换图、替换文字都走它）
+    func replaceContent(_ new: PinContent) {
+        content = new
+        // 新内容的“100%”就是当前窗口大小，缩放状态归零、旋转翻转复位
+        baseSize = CGSize(width: frame.width / max(scale, 0.01), height: frame.height / max(scale, 0.01))
+        rotation = 0
+        flipH = false
+        flipV = false
+        installContentView()
     }
 
     override var canBecomeKey: Bool { true }
@@ -168,6 +189,19 @@ final class PinWindow: NSPanel {
         menu.addItem(withTitle: copyTitle, action: #selector(copyContentAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "保存到默认目录", action: #selector(saveAction), keyEquivalent: "").target = self
         menu.addItem(withTitle: "另存为…", action: #selector(saveAsAction), keyEquivalent: "").target = self
+        let replaceRoot = NSMenuItem(title: "替换内容", action: nil, keyEquivalent: "")
+        let replaceMenu = NSMenu()
+        let clipboardImage = NSMenuItem(title: "用剪贴板图片", action: #selector(replaceWithClipboardImage), keyEquivalent: "")
+        clipboardImage.target = self
+        replaceMenu.addItem(clipboardImage)
+        let clipboardText = NSMenuItem(title: "用剪贴板文字", action: #selector(replaceWithClipboardText), keyEquivalent: "")
+        clipboardText.target = self
+        replaceMenu.addItem(clipboardText)
+        let fromFile = NSMenuItem(title: "从文件…", action: #selector(replaceFromFile), keyEquivalent: "")
+        fromFile.target = self
+        replaceMenu.addItem(fromFile)
+        replaceRoot.submenu = replaceMenu
+        menu.addItem(replaceRoot)
         menu.addItem(.separator())
         menu.addItem(withTitle: isLocked ? "解锁这张钉图" : "锁定这张钉图",
                      action: #selector(toggleLockAction), keyEquivalent: "").target = self
@@ -194,6 +228,40 @@ final class PinWindow: NSPanel {
     }
 
     @objc private func copyContentAction() { PinManager.shared.copyContent(of: self) }
+
+    // MARK: - 替换内容
+
+    @objc private func replaceWithClipboardImage() {
+        guard let image = ClipboardService.readImage(),
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+            NSSound.beep()
+            return
+        }
+        replaceContent(.image(cg))
+    }
+
+    @objc private func replaceWithClipboardText() {
+        guard let text = NSPasteboard.general.string(forType: .string),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            NSSound.beep()
+            return
+        }
+        replaceContent(.text(text, AnnotationStyle.default(for: .text)))
+    }
+
+    @objc private func replaceFromFile() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.png, .jpeg, .tiff, .heic, .bmp, .webP]
+        guard panel.runModal() == .OK, let url = panel.url,
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            NSSound.beep()
+            return
+        }
+        replaceContent(.image(image))
+    }
     @objc private func saveAction() { PinManager.shared.save(self) }
     @objc private func saveAsAction() { PinManager.shared.save(self, choosingDestination: true) }
 
