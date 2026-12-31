@@ -15,6 +15,35 @@
 | 0.4.3 | 164 | 2026-12-07 | 设置页玻璃微调三滑杆、二次截图（最多两层）、主副条各自判定底片明暗、粗细块随外观重着色 | 278 |
 | 0.4.3 | 183 | 2026-12-09 | 翻译提速（云接口）、OCR 跨列选字、钉图动作收口、单实例锁 | 自检 12 组 |
 | 0.4.4 | 187 | 2026-12-09 | 文档整理、隐私检查改白名单、README 对齐实现；对外首个带云翻译的包 | 自检 12 组 |
+| 0.4.5 | 192 | 2026-12-31 | 应用内自动更新（检查/真实进度/校验/替换重启/回滚）+ 设置新增「关于」页 | 自检 13 组（update 52 项） |
+
+## 0.4.5 · 2026-12-31 应用内自动更新
+
+把 OneZip 那套「检查更新 → 下载 → 校验 → 独立脚本替换并重启，失败回滚」移植到 looklook。详细流水见 `docs/DAILY_2026-12-31.md`。
+
+**功能**
+
+- 设置新增「关于」页：当前版本、软件更新卡片（版本胶囊 / 检查更新 / 上次检查与连接状态 / 九种结果状态）、说明文字。
+- 菜单栏在「设置…」上方新增「检查更新…」：打开 设置 → 关于 并立即检查；检查中或已下载待重启时菜单置灰。
+- 启动 1.2 秒后自动检查，7 天一次（`updateLastCheckAt` 节流）；发现新版本同一版本只弹一次（`updateLastNotifiedVersion`），弹窗按钮「查看更新 / 稍后」；手动检查不受节流与去重限制。
+- 下载用 `URLSessionDownloadDelegate` 真实字节进度（`min(written/expected, 0.995)`，真正完成才 100%），显示百分比与已下载/总大小；下载完成进入 `preparing` 校验，`ready` 后保持实际大小不显示 0 KB。
+- 校验链：`ditto -x -k` 解压 → 找 `looklook.app` → `CFBundleIdentifier == com.looklook.app` → 版本与 Release 一致（本地选择包要求大于当前版本）→ Release 带 `digest: sha256:…` 时比对 ZIP 的 SHA-256 → `codesign --verify --deep --strict` 返回 0。
+- 安装：先拦有钉图窗口开着（`PinManager.shared.count > 0`，避免重启丢钉图）、非 `.app`、父目录不可写；写 `Updates/install-update-<UUID>.sh`（0755）由 `/bin/sh` 在旧进程退出后备份旧版、换上新版、清隔离、`lsregister`、`open`、3 秒后 `pgrep` 确认新进程；失败或起不来就恢复旧版重开。成功后删 session 与脚本，只保留 `Updates/install.log`。
+- 失败兜底：固定断网提示「请检查联网状态环境，目前网络不支持GitHub连接」、HTTP 非 200、解析失败；失败卡片提供「重新下载 / 选择已下载的安装包… / 打开 GitHub 发布页」，本地 `.zip` 同样走整套校验。
+- 更新目录：`~/Library/Application Support/looklook/Updates/`；下载前清理旧 `session-*` 与 `install-update-*.sh`，不碰 `settings.json`。
+
+**自检**
+
+- 新增 `--selftest-update`：52 项全 PASS（版本规范化/比较、7 天节流、Release 解析与选包、Markdown 清理与 600 字/8 行截断、错误文案映射、钉图/权限拦截、非 zip / Bundle ID / 版本不一致 / 本地包不更新 / SHA-256 / 签名 6 类拦截、真实签名包通过、安装脚本成功与回滚分支）。
+- 新增 `--selftest-update-ui`：更新卡片九态截图（idle / checking / upToDate / available / downloading / preparing / ready / installing / failed）。
+- 新增 `--selftest-update-auto`：真实联网自动检查 → upToDate，再次启动 7 天内跳过保持 idle。
+- `--selftest-settings` 覆盖新增「关于」页（九页截图 + 落盘）；`scripts/privacy_check.py` PASS（更新器在 App/ 目录，不在 OCR 网络门禁范围里）。
+- 真实联网端到端：旧版临时副本（0.4.4 版本号 + 内置更新器）走 检查 → 真实进度 → 下载 → 校验 → 更新并重启 → 替换成功 → 缓存清理；安装包解压版本与签名校验、GitHub 回下载哈希比对见发版记录。
+
+**已知边界**
+
+- 新版本启动失败的回滚只做了脚本级沙盒实测（临时目录伪应用），未对真实安装版做破坏性实测。
+- 真实断网提示按 `URLError` 错误码映射做了单测，未拔网线实测。
 
 ## 0.4.4 · 2026-12-09 文档整理与发布
 

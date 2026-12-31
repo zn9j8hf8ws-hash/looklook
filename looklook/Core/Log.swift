@@ -13,6 +13,7 @@ enum Log {
     static let ocr = Logger(subsystem: subsystem, category: "ocr")
     /// 长截图逐帧决策：偏移、置信度、增长量。只记数字，不记像素
     static let scroll = Logger(subsystem: subsystem, category: "scroll")
+    static let update = Logger(subsystem: subsystem, category: "update")
 }
 
 enum ErrorCode {

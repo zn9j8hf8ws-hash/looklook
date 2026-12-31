@@ -42,6 +42,7 @@ CASES = [
     ("长截图", "--selftest-scroll-perf", "每帧耗时基线", ["{ev}"]),
     ("长截图", "--selftest-scroll-long", "超长流式落盘", ["{ev}"]),
     ("设置", "--selftest-settings", "设置窗口与落盘", ["{ev}"]),
+    ("更新", "--selftest-update", "版本比较、校验链、安装脚本成功与回滚", ["{ev}"]),
     ("界面", "--selftest-ui", "工具条与主题", ["{ev}"]),
 ]
 

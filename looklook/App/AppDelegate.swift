@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private var statusItem: NSStatusItem?
     private var clickThroughItem: NSMenuItem?
@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.applyStatusItemStyle()
                 self?.syncMenuStates()
             }
+        }
+        // 启动 1.2 秒后走自动检查：7 天一次；发现新版本只弹一次提示，不强制更新
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            UpdateChecker.shared.startAutomaticChecks()
         }
         Log.app.info("looklook launched")
     }
@@ -126,6 +131,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let checkUpdateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpdateItem.target = self
+        menu.addItem(checkUpdateItem)
+
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -161,6 +170,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         SettingsWindowController.shared.show()
+    }
+
+    @objc private func checkForUpdates() {
+        UpdateChecker.shared.openAboutAndCheck()
+    }
+
+    /// 检查更新进行中 / 已下载待重启时，菜单入口置灰
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(checkForUpdates) {
+            return UpdateChecker.shared.canCheck
+        }
+        return true
     }
 
     /// 把菜单栏勾选对齐到当前配置

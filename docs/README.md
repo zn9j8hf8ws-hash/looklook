@@ -15,7 +15,7 @@
 ### 决策与已知问题（**改动前必读**）
 | 文档 | 用途 |
 |---|---|
-| [DECISIONS.md](DECISIONS.md) | D-01…D-29 决策记录：为什么这么做、当时否掉了什么 |
+| [DECISIONS.md](DECISIONS.md) | D-01…D-30 决策记录：为什么这么做、当时否掉了什么 |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | 已知问题、兜底行为、边界，以及自检素材与跑法 |
 | [UI_DECISION_CONFLICTS.md](UI_DECISION_CONFLICTS.md) | UI 上互相打架的取舍与最终裁决 |
 
@@ -26,6 +26,7 @@
 | [EXECUTION_HANDBOOK.md](EXECUTION_HANDBOOK.md) | 执行手册：目录结构、命令、常见坑 |
 | [LOOKLOOK_MASTER_EXECUTION.md](LOOKLOOK_MASTER_EXECUTION.md) | 总执行计划（阶段性目标与验收口径） |
 | [PROGRESS.md](PROGRESS.md) | 项目快照与阶段状态（当前快照 2026-12-09） |
+| [DAILY_2026-12-31.md](DAILY_2026-12-31.md) | 当日改动：应用内自动更新、0.4.5 发版 |
 | [DAILY_2026-12-09.md](DAILY_2026-12-09.md) | 当日改动：翻译云化、钉图动作、0.4.4 发版 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 对外更新日志，按发布版本组织 |
 

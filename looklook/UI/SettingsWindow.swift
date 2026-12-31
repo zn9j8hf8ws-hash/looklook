@@ -7,7 +7,7 @@ import SwiftUI
 /// 设置页：左侧分组导航，右侧内容。
 /// 只放真的会生效的项——每个开关在代码里都有消费点，不做摆设。
 enum SettingsPage: Int, CaseIterable {
-    case general, appearance, shortcuts, capture, annotate, output, recording, diagnostics
+    case general, appearance, shortcuts, capture, annotate, output, recording, diagnostics, about
 
     var title: String {
         switch self {
@@ -19,6 +19,7 @@ enum SettingsPage: Int, CaseIterable {
         case .output: return "输出"
         case .recording: return "录屏"
         case .diagnostics: return "权限与诊断"
+        case .about: return "关于"
         }
     }
 
@@ -26,7 +27,7 @@ enum SettingsPage: Int, CaseIterable {
         switch self {
         case .general, .appearance, .shortcuts: return "常用"
         case .capture, .annotate, .output, .recording: return "功能"
-        case .diagnostics: return "高级"
+        case .diagnostics, .about: return "高级"
         }
     }
 
@@ -41,6 +42,7 @@ enum SettingsPage: Int, CaseIterable {
         case .output: return "square.and.arrow.down"
         case .recording: return "record.circle"
         case .diagnostics: return "stethoscope"
+        case .about: return "info.circle"
         }
     }
 
@@ -54,6 +56,7 @@ enum SettingsPage: Int, CaseIterable {
         case .output: return "保存格式、命名规则和默认目录。"
         case .recording: return "录制屏幕时的声音、鼠标、帧率和导出参数。"
         case .diagnostics: return "系统权限状态、版本号与快捷键自检。"
+        case .about: return "版本信息与软件更新。"
         }
     }
 }
@@ -374,6 +377,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         case .output: buildOutput(settings)
         case .recording: buildRecording(settings)
         case .diagnostics: buildDiagnostics()
+        case .about: buildAbout()
         }
     }
 
@@ -873,6 +877,20 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
         append(note("录制中改这些不会影响当前这段：参数在下次开始录制时读取。录制条上会显示当前实际帧率。"))
     }
 
+    private func buildAbout() {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        let version = NSTextField(labelWithString: "V\(short) (\(build))")
+        version.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        version.textColor = .secondaryLabelColor
+        append(row("当前版本", "版本号与构建号。更新只替换应用包，设置和钉图数据都保留。", control: version))
+
+        append(sectionLabel("软件更新"))
+        append(UpdateSettingsView())
+        append(note("更新只请求 GitHub 的发布接口检查版本，不上传任何数据；下载的安装包会校验版本、SHA-256 和代码签名，通过后才替换当前应用。"))
+    }
+
     private func buildDiagnostics() {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
@@ -1107,7 +1125,7 @@ final class SettingsWindow: NSPanel, NSTableViewDataSource, NSTableViewDelegate 
             update { $0.output = OutputSettings() }
         case .recording:
             update { $0.recording = RecordingSettings() }
-        case .diagnostics:
+        case .diagnostics, .about:
             return
         }
         renderPage()
@@ -1514,7 +1532,7 @@ final class SettingsInfoLabel: NSView {
 }
 
 /// 设置行：单独的类型只为让 `append` 认出「这是设置行，该进卡片」
-final class SettingsRowView: NSStackView {}
+class SettingsRowView: NSStackView {}
 
 /// 一组设置的卡片：圆角底 + 发丝边，行与行之间一条分隔线。
 final class SettingsCardView: NSView {

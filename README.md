@@ -2,9 +2,9 @@
 
 macOS 截图 / 标注 / OCR / 长截图 / 录屏工具。菜单栏常驻、没有主窗口，一个全局快捷键完成「框选 → 标注 → 长截图 / OCR / 录屏 / 钉图 / 保存」。
 
-- 当前版本 **`0.4.4 (187)`**
+- 当前版本 **`0.4.5 (192)`**
 - 纯原生：Swift + AppKit，图像处理 / OCR / 编码全部走系统框架
-- 内容不出本机：截图、标注、拼接、OCR 全在本机跑；**唯一的网络请求是翻译**，只把你要翻的那几行字发给翻译接口，不传图、不落盘
+- 内容不出本机：截图、标注、拼接、OCR 全在本机跑；**翻译之外唯一会联网的是检查更新**（只请求 GitHub 发布接口拿版本号，不上传任何数据）
 - 翻译四选一：火山引擎（需自备 AK/SK）→ B站 Index-Translate → MyMemory → 系统本地语言包，前一个不可用自动退到下一个
 - 界面材质自绘：macOS 15 没有 Liquid Glass 接口，工具条的「液态玻璃」是自己搭的
 
@@ -212,6 +212,20 @@ macOS 15 没有 Liquid Glass 接口，工具条与参数条的玻璃是自绘的
 
 版本号规则：`MARKETING_VERSION` 是功能版本，括号里是构建号；同一功能版本修 bug 只加构建号。
 
+### 2026-12-31 — `0.4.5 (192)`
+
+应用内自动更新上线（照 OneZip 的成熟实现移植），设置里新增「关于」页。详细流水见 [docs/DAILY_2026-12-31.md](docs/DAILY_2026-12-31.md)。
+
+- **启动自动检查 + 手动检查**：启动 1.2 秒后自动查一次，之后 7 天一次；也可点菜单栏「检查更新…」或 设置 → 关于 → 「检查更新」。发现新版本同一版本只弹一次提示（查看更新 / 稍后），不强制
+- **更新卡片**：当前版本胶囊、上次检查时间、连接状态（已连接 / 连接失败 / 检查中 / 未检查），结果状态覆盖 检查中 / 没有更新 / 发现新版本 / 正在下载 / 正在准备 / 下载完成 / 正在更新 / 更新失败
+- **真实下载进度**：`URLSessionDownloadDelegate` 按真实字节画进度条，显示百分比和已下载/总大小；下载完成不自动覆盖，必须点「更新并重启」
+- **完整校验链**：解压后校验 Bundle ID（`com.looklook.app`）、版本号与 Release 一致、GitHub 提供的 SHA-256、`codesign --verify --deep --strict`；任一不过就拦下。也支持手动选本地 `.zip` 安装包（同样走整套校验）
+- **安全替换与回滚**：独立 `/bin/sh` 脚本等旧进程退出后备份旧版 → 换上新版 → `open` 启动并用 `pgrep` 确认新进程活着；起不来或替换失败就恢复旧版重开；成功后清掉下载包、解压目录、旧版备份和脚本，只留 `Updates/install.log`
+- **拦截与兜底**：有钉图窗口开着时不让更新（避免重启丢钉图）；连不上 GitHub 固定提示「请检查联网状态环境，目前网络不支持GitHub连接」；失败卡片提供「重新下载 / 选择已下载的安装包… / 打开 GitHub 发布页」
+- **数据不丢**：只替换 `.app` 本体，`settings.json`、钥匙串里的火山密钥、钉图之外的配置全部保留
+- **自检**：新增 `--selftest-update`（52 项：版本比较、7 天节流、Release 解析、选包、Markdown 清理、错误文案、校验链 6 种拦截、安装脚本成功与回滚），另有 `--selftest-update-ui` 九态截图与 `--selftest-update-auto` 真实联网自动检查；`privacy_check.py` 仍通过
+
+
 ### 2026-12-09 — `0.4.4 (187)`
 
 四条待办收完 + 翻译提速，第一次对外发带云翻译的包。详细流水见 [docs/DAILY_2026-12-09.md](docs/DAILY_2026-12-09.md)。
@@ -328,7 +342,8 @@ $APP --selftest-annotate  /tmp/anno          # 标注渲染，预览/导出一�
 $APP --selftest-ui        /tmp/ui            # 工具条与参数条逐工具出图
 $APP --selftest-glass     /tmp/glass         # 液态玻璃压在彩色页/白纸上的效果（浅色 + 深色）
 $APP --selftest-beautify  /tmp/beautify      # 美化工作区
-$APP --selftest-settings  /tmp/settings      # 设置八页渲染 + 配置落盘
+$APP --selftest-settings  /tmp/settings      # 设置九页渲染 + 配置落盘
+$APP --selftest-update    /tmp/update         # 更新器：版本比较/校验链/替换脚本成功与回滚
 LOOKLOOK_GLASS_PLAIN=white $APP --selftest-settings /tmp/w   # 纯白底玻璃证据（black = 纯黑底）
 $APP --selftest-ocr       Tests/Fixtures/ocr /tmp/ocr
 $APP --selftest-ocr-ui    Tests/Fixtures/ocr /tmp/ocr-ui     # 选字面板 + 翻译浮层排版
@@ -349,7 +364,7 @@ $APP --selftest-translate "Hello world"      # 系统翻译（需已装语言包
 
 唯一会联网的是翻译，而且是**你点了「翻译」才会发**：只把这几个选中的文字发给翻译接口（火山引擎 / B站 Index-Translate / MyMemory，按可用性依次尝试），不传截图、不带上下文、不落盘；三个都不可用时退回系统 `Translation` 本地语言包，整条链路离线。填自己的火山 AK/SK 时，密钥只存本机 Keychain（service `com.looklook.app.volc`），不写配置文件也不进日志。
 
-没有埋点、没有崩溃上报、没有检查更新。设置页自检抓图只抓自己的窗口，不拍桌面。
+没有埋点、没有崩溃上报。检查更新只请求 GitHub 发布接口（`api.github.com`）拿版本号，不上传任何数据；下载的安装包先校验版本、SHA-256 和代码签名，通过且你点了「更新并重启」才会替换应用包。设置页自检抓图只抓自己的窗口，不拍桌面。
 
 ## 目录
 
@@ -365,8 +380,9 @@ project.yml     工程定义（真相源）
 
 - [CHANGELOG.md](CHANGELOG.md) 版本变更
 - [docs/README.md](docs/README.md) 文档索引（哪些是现行、哪些已归档）
+- [docs/DAILY_2026-12-31.md](docs/DAILY_2026-12-31.md) 当日改动（应用内自动更新、0.4.5 发版）
 - [docs/DAILY_2026-12-09.md](docs/DAILY_2026-12-09.md) 当日改动（翻译云化、钉图动作、0.4.4 发版）
-- [docs/DECISIONS.md](docs/DECISIONS.md) 决策记录（D-27 翻译走云接口、D-28 单实例锁、D-29 浮层贴光标）
+- [docs/DECISIONS.md](docs/DECISIONS.md) 决策记录（D-27 翻译走云接口、D-28 单实例锁、D-29 浮层贴光标、D-30 应用内自动更新）
 - [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) 已知问题与兜底行为
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md) 使用手册
 - [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) 验收标准与本机实测
