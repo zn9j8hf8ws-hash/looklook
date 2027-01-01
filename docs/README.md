@@ -26,6 +26,7 @@
 | [EXECUTION_HANDBOOK.md](EXECUTION_HANDBOOK.md) | 执行手册：目录结构、命令、常见坑 |
 | [LOOKLOOK_MASTER_EXECUTION.md](LOOKLOOK_MASTER_EXECUTION.md) | 总执行计划（阶段性目标与验收口径） |
 | [PROGRESS.md](PROGRESS.md) | 项目快照与阶段状态（当前快照 2026-12-09） |
+| [DAILY_2027-01-01.md](DAILY_2027-01-01.md) | 当日改动：修复翻译浮窗白字白底、0.4.6 发版 |
 | [DAILY_2026-12-31.md](DAILY_2026-12-31.md) | 当日改动：应用内自动更新、0.4.5 发版 |
 | [DAILY_2026-12-09.md](DAILY_2026-12-09.md) | 当日改动：翻译云化、钉图动作、0.4.4 发版 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 对外更新日志，按发布版本组织 |

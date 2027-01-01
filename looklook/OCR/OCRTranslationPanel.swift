@@ -66,14 +66,15 @@ final class OCRTranslationPanel: NSPanel, NSTextFieldDelegate {
     override var canBecomeMain: Bool { false }
 
     private func buildContent() {
-        let container = NSView()
+        let container = TranslationContainerView()
+        container.onAppearanceChange = { [weak self] in self?.refreshFieldFill() }
         container.wantsLayer = true
         container.layer?.cornerRadius = Theme.Radius.panel
         container.layer?.masksToBounds = true
 
-        let backdrop = NSView()
-        backdrop.wantsLayer = true
-        backdrop.layer?.backgroundColor = Theme.Palette.elevated.cgColor
+        // 背景色必须按面板自己的外观实时取：创建时若外面正处在亮色上下文（如亮底片工具条），
+        // 烘死的颜色会和深色外观下的白字对不上，变成白字白底。
+        let backdrop = TranslationBackdropView()
         backdrop.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(backdrop)
 
@@ -107,8 +108,8 @@ final class OCRTranslationPanel: NSPanel, NSTextFieldDelegate {
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
         scroll.wantsLayer = true
-        scroll.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.06).cgColor
         scroll.layer?.cornerRadius = Theme.Radius.control
+        refreshFieldFill()
 
         copyButton.bezelStyle = .rounded
         copyButton.controlSize = .small
@@ -252,7 +253,23 @@ final class OCRTranslationPanel: NSPanel, NSTextFieldDelegate {
     private func setSourceEditable(_ editable: Bool) {
         sourceLabel.isEditable = editable
         sourceLabel.drawsBackground = editable
-        sourceLabel.backgroundColor = editable ? NSColor.white.withAlphaComponent(0.06) : .clear
+        refreshFieldFill()
+    }
+
+    /// 原文框与译文区的淡底：深色用淡白、浅色用淡黑，并跟着面板外观重算
+    private func refreshFieldFill() {
+        let appearance = contentView?.effectiveAppearance ?? effectiveAppearance
+        appearance.performAsCurrentDrawingAppearance {
+            let fill = Self.fieldFill(for: appearance)
+            scroll.layer?.backgroundColor = fill.cgColor
+            sourceLabel.backgroundColor = sourceLabel.drawsBackground ? fill : .clear
+        }
+    }
+
+    private static func fieldFill(for appearance: NSAppearance) -> NSColor {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor.white.withAlphaComponent(0.06)
+            : NSColor.black.withAlphaComponent(0.05)
     }
 
     /// 改完停手 1.5 秒再翻，避免一边打字一边发请求
@@ -280,5 +297,49 @@ final class OCRTranslationPanel: NSPanel, NSTextFieldDelegate {
 
     override func cancelOperation(_ sender: Any?) {
         onClose?()
+    }
+}
+
+
+/// 按自己的 `effectiveAppearance` 解析动态背景色；外观变化或进入窗口时重新取色
+private final class TranslationBackdropView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) 未实现") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = Theme.Palette.elevated.cgColor
+        }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsDisplay = true
+    }
+}
+
+private final class TranslationContainerView: NSView {
+    var onAppearanceChange: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        onAppearanceChange?()
     }
 }
